@@ -1,0 +1,1809 @@
+/* ── 记忆曲线与复习（M3）──────────────────────────────────
+   所有新样式都放在这里，类名前缀 kn-mem-。
+   语义色分深浅两套：浅色下是深字配浅底，深色下是亮字配更暗更透的底。 */
+
+:root {
+  --kn-mem-good: #0f7b0f;
+  --kn-mem-good-soft: rgba(15, 123, 15, 0.11);
+  --kn-mem-good-line: rgba(15, 123, 15, 0.26);
+  --kn-mem-warn: #a86500;
+  --kn-mem-warn-soft: rgba(202, 138, 4, 0.14);
+  --kn-mem-warn-line: rgba(168, 101, 0, 0.28);
+  --kn-mem-bad: #c42b1c;
+  --kn-mem-bad-soft: rgba(196, 43, 28, 0.1);
+  --kn-mem-bad-line: rgba(196, 43, 28, 0.26);
+  --kn-mem-accent-line: rgba(15, 108, 189, 0.3);
+  --kn-mem-hint-bg: #e8f1f9;
+  --kn-mem-seg-bg: rgba(0, 0, 0, 0.05);
+  --kn-mem-seg-on: #ffffff;
+  --kn-mem-overlay-hover: rgba(0, 0, 0, 0.05);
+  --kn-mem-overlay-active: rgba(0, 0, 0, 0.09);
+  --kn-mem-tip-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  --kn-mem-mask-blur: 7px;
+}
+
+html.dark {
+  --kn-mem-good: #6ccb5f;
+  --kn-mem-good-soft: rgba(108, 203, 95, 0.14);
+  --kn-mem-good-line: rgba(108, 203, 95, 0.3);
+  --kn-mem-warn: #f2c14e;
+  --kn-mem-warn-soft: rgba(242, 193, 78, 0.13);
+  --kn-mem-warn-line: rgba(242, 193, 78, 0.3);
+  --kn-mem-bad: #ff99a4;
+  --kn-mem-bad-soft: rgba(255, 153, 164, 0.13);
+  --kn-mem-bad-line: rgba(255, 153, 164, 0.3);
+  --kn-mem-accent-line: rgba(96, 205, 255, 0.32);
+  --kn-mem-hint-bg: #26343e;
+  --kn-mem-seg-bg: rgba(255, 255, 255, 0.07);
+  --kn-mem-seg-on: rgba(255, 255, 255, 0.16);
+  --kn-mem-overlay-hover: rgba(255, 255, 255, 0.07);
+  --kn-mem-overlay-active: rgba(255, 255, 255, 0.12);
+  --kn-mem-tip-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+/* ── 通用小件 ─────────────────────────────────────────── */
+
+.kn-mem-ov,
+.kn-mem-rv,
+.kn-mem-side,
+.kn-mem-chart,
+.kn-mem-fc {
+  color: var(--kn-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-mem-card {
+  padding: 16px 20px;
+  border: 1px solid var(--kn-border);
+  border-radius: var(--kn-radius);
+  background: var(--kn-raised);
+}
+
+.kn-mem-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  margin-bottom: 12px;
+}
+
+.kn-mem-card-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kn-mem-card-head > span {
+  max-width: 62%;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-btn.kn-mem-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition:
+    background-color 160ms ease-out,
+    border-color 160ms ease-out,
+    color 160ms ease-out,
+    opacity 160ms ease-out;
+}
+
+.kn-btn.kn-mem-btn:active:not(:disabled) {
+  background: var(--kn-active);
+}
+
+.kn-btn.kn-mem-btn.is-primary:active:not(:disabled) {
+  background: var(--kn-accent);
+  filter: brightness(0.93);
+}
+
+.kn-btn.kn-mem-btn:disabled,
+.kn-btn.kn-mem-btn:disabled:hover {
+  background: var(--kn-raised);
+  opacity: 0.48;
+  filter: none;
+  cursor: default;
+}
+
+.kn-btn.kn-mem-btn.is-primary:disabled,
+.kn-btn.kn-mem-btn.is-primary:disabled:hover {
+  background: var(--kn-accent);
+}
+
+.kn-mem-btn kbd,
+.kn-mem-rate kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.2);
+  font-family: var(--kn-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.kn-mem-btn.is-primary kbd {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+html.dark .kn-mem-btn.is-primary kbd {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.kn-mem-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease-out,
+    color 160ms ease-out;
+}
+
+.kn-mem-iconbtn:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+.kn-mem-iconbtn:active {
+  background: var(--kn-active);
+}
+
+.kn-mem-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--kn-mem-seg-bg);
+}
+
+.kn-mem-seg button {
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease-out,
+    color 160ms ease-out;
+}
+
+.kn-mem-seg button:hover {
+  color: var(--kn-text);
+}
+
+.kn-mem-seg button.is-on {
+  background: var(--kn-mem-seg-on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--kn-border);
+  color: var(--kn-text);
+  font-weight: 600;
+}
+
+/* 圆点：复习实心、编辑空心、创建灰色；也用来做保持率的色点 */
+.kn-mem-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kn-accent);
+}
+
+.kn-mem-dot.is-edit {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--kn-accent);
+}
+
+.kn-mem-dot.is-create {
+  background: var(--kn-muted);
+  opacity: 0.7;
+}
+
+.kn-mem-dot.is-good {
+  background: var(--kn-mem-good);
+}
+
+.kn-mem-dot.is-warn {
+  background: var(--kn-mem-warn);
+}
+
+.kn-mem-dot.is-bad {
+  background: var(--kn-mem-bad);
+}
+
+.kn-mem-legend-dash {
+  width: 14px;
+  height: 0;
+  border-top: 1px dashed var(--kn-mem-good);
+}
+
+.kn-mem-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--kn-accent);
+}
+
+.kn-mem-swatch.is-today {
+  opacity: 1;
+}
+
+.kn-mem-swatch.is-plan {
+  opacity: 0.45;
+}
+
+.kn-mem-swatch.is-backlog {
+  background: var(--kn-mem-warn);
+  opacity: 0.9;
+}
+
+.kn-mem-legend,
+.kn-mem-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-mem-legend {
+  margin-top: 8px;
+}
+
+.kn-mem-chart-legend {
+  margin-top: 6px;
+}
+
+.kn-mem-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 保持率小条 */
+.kn-mem-bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--kn-active);
+}
+
+.kn-mem-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--kn-mem-good);
+  transition: width 200ms ease-out;
+}
+
+.kn-mem-bar > i.is-warn {
+  background: var(--kn-mem-warn);
+}
+
+.kn-mem-bar > i.is-bad {
+  background: var(--kn-mem-bad);
+}
+
+.kn-mem-bar.is-mini {
+  width: 44px;
+  height: 4px;
+}
+
+/* 空状态 */
+.kn-mem-empty,
+.kn-mem-chart.is-empty,
+.kn-mem-fc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 120px;
+  padding: 16px;
+  color: var(--kn-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.kn-mem-empty.is-small {
+  min-height: 0;
+  padding: 0;
+  font-size: 12px;
+}
+
+/* 骨架屏 */
+.kn-mem-bone {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--kn-active);
+  animation: kn-mem-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes kn-mem-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ── 记忆保持率曲线 ───────────────────────────────────── */
+
+.kn-mem-chart {
+  position: relative;
+  min-width: 0;
+}
+
+.kn-mem-chart-plot,
+.kn-mem-fc-plot {
+  position: relative;
+  width: 100%;
+}
+
+.kn-mem-chart-svg,
+.kn-mem-fc-svg {
+  display: block;
+  overflow: visible;
+  user-select: none;
+}
+
+.kn-mem-chart-grid,
+.kn-mem-fc-grid {
+  stroke: var(--kn-border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.kn-mem-chart-ylabel,
+.kn-mem-chart-xlabel,
+.kn-mem-chart-nowlabel,
+.kn-mem-fc-ylabel,
+.kn-mem-fc-xlabel {
+  fill: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-mem-chart.is-compact .kn-mem-chart-ylabel,
+.kn-mem-chart.is-compact .kn-mem-chart-xlabel {
+  font-size: 10px;
+}
+
+.kn-mem-chart-target line {
+  stroke: var(--kn-mem-good);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0.75;
+}
+
+.kn-mem-chart-target text {
+  fill: var(--kn-mem-good);
+  font-size: 11px;
+}
+
+.kn-mem-chart-line {
+  stroke: var(--kn-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1.01;
+  stroke-dashoffset: 0;
+  animation: kn-mem-draw 600ms ease-out both;
+}
+
+@keyframes kn-mem-draw {
+  from {
+    stroke-dashoffset: 1.01;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.kn-mem-chart.is-compact .kn-mem-chart-line {
+  stroke-width: 1.75;
+}
+
+.kn-mem-chart-forecast {
+  stroke: var(--kn-accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 3 4;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+
+.kn-mem-chart-event {
+  stroke: var(--kn-accent);
+  stroke-width: 1;
+  opacity: 0.26;
+  transition:
+    opacity 150ms ease-out,
+    stroke-width 150ms ease-out;
+}
+
+.kn-mem-chart-event.is-edit {
+  stroke: var(--kn-muted);
+}
+
+.kn-mem-chart-event.is-hover {
+  stroke-width: 1.5;
+  opacity: 0.6;
+}
+
+.kn-mem-chart-now {
+  stroke: var(--kn-muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.75;
+}
+
+.kn-mem-chart-dot {
+  fill: var(--kn-accent);
+  stroke: var(--kn-raised);
+  stroke-width: 1.2;
+  transition: r 150ms ease-out;
+}
+
+.kn-mem-chart-dot.is-edit {
+  fill: var(--kn-raised);
+  stroke: var(--kn-accent);
+  stroke-width: 1.5;
+}
+
+.kn-mem-chart-dot.is-create {
+  fill: var(--kn-muted);
+}
+
+.kn-mem-chart-hit,
+.kn-mem-fc-hit {
+  fill: transparent;
+  cursor: default;
+}
+
+.kn-mem-chart-tip,
+.kn-mem-fc-tip {
+  position: absolute;
+  z-index: 5;
+  min-width: 168px;
+  padding: 8px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  box-shadow: var(--kn-mem-tip-shadow);
+  font-size: 12px;
+  line-height: 1.55;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.kn-mem-fc-tip {
+  transform: translateX(-50%);
+}
+
+.kn-mem-chart-tip-date,
+.kn-mem-fc-tip-date {
+  margin-bottom: 4px;
+  color: var(--kn-muted);
+}
+
+.kn-mem-chart-tip-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.kn-mem-chart-tip-row,
+.kn-mem-fc-tip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.kn-mem-chart-tip-row > span:first-child,
+.kn-mem-fc-tip-row > span:first-child {
+  color: var(--kn-muted);
+}
+
+.kn-mem-chart-tip-row b,
+.kn-mem-fc-tip-row b {
+  font-weight: 600;
+}
+
+/* 语义色文字 */
+.kn-mem-chart .is-good,
+.kn-mem-ov .is-good,
+.kn-mem-rv .is-good,
+.kn-mem-side .is-good,
+.kn-mem-fc .is-good {
+  color: var(--kn-mem-good);
+}
+
+.kn-mem-chart .is-warn,
+.kn-mem-ov .is-warn,
+.kn-mem-rv .is-warn,
+.kn-mem-side .is-warn,
+.kn-mem-fc .is-warn {
+  color: var(--kn-mem-warn);
+}
+
+.kn-mem-chart .is-bad,
+.kn-mem-ov .is-bad,
+.kn-mem-rv .is-bad,
+.kn-mem-side .is-bad,
+.kn-mem-fc .is-bad {
+  color: var(--kn-mem-bad);
+}
+
+.kn-mem-chart-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kn-mem-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--kn-hover);
+}
+
+.kn-mem-stat-label {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-mem-stat-value {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 未来复习安排 ─────────────────────────────────────── */
+
+.kn-mem-fc {
+  min-width: 0;
+}
+
+.kn-mem-fc-summary {
+  margin-bottom: 8px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.kn-mem-fc-bar {
+  fill: var(--kn-accent);
+  opacity: 0.45;
+  transition: opacity 150ms ease-out;
+}
+
+.kn-mem-fc-bar.is-today {
+  opacity: 1;
+}
+
+.kn-mem-fc-bar.is-hover {
+  opacity: 0.8;
+}
+
+.kn-mem-fc-backlog {
+  fill: var(--kn-mem-warn);
+  opacity: 0.9;
+}
+
+/* ── 记忆总览 ─────────────────────────────────────────── */
+
+.kn-mem-ov {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--kn-surface);
+  container-type: inline-size;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+}
+
+.kn-mem-ov-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 32px 40px;
+}
+
+.kn-mem-ov-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+
+.kn-mem-ov-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kn-mem-ov-title h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.kn-mem-ov-title span {
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+.kn-mem-ov-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-mem-ov-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kn-mem-statcard {
+  padding: 12px 16px 14px;
+}
+
+.kn-mem-statcard-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-mem-statcard-value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.kn-mem-statcard-value b {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.kn-mem-statcard-value span {
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-mem-statcard-value em {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.kn-mem-statcard-value em.is-bad {
+  background: var(--kn-mem-bad-soft);
+}
+
+.kn-mem-ov-main {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.kn-mem-ov-curve {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kn-mem-atrisk {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--kn-border);
+}
+
+.kn-mem-atrisk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.kn-mem-atrisk-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kn-mem-atrisk-head span {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-mem-atrisk ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kn-mem-atrisk-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 44px 84px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+
+.kn-mem-atrisk-row:hover {
+  background: var(--kn-hover);
+}
+
+.kn-mem-atrisk-row:active {
+  background: var(--kn-active);
+}
+
+.kn-mem-atrisk-title {
+  overflow: hidden;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-mem-atrisk-pct {
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.kn-mem-atrisk-due {
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.kn-mem-atrisk-due.is-overdue {
+  color: var(--kn-mem-bad);
+  font-weight: 600;
+}
+
+.kn-mem-atrisk-none {
+  padding: 8px 0;
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+.kn-mem-ov-forecast {
+  min-width: 0;
+}
+
+/* 设置 */
+.kn-mem-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 32px;
+}
+
+.kn-mem-field {
+  display: grid;
+  grid-template-areas: "name control" "name hint";
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.kn-mem-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.kn-mem-field-name {
+  grid-area: name;
+  font-size: 13.5px;
+}
+
+.kn-mem-field-control {
+  display: flex;
+  grid-area: control;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kn-mem-field-hint {
+  grid-area: hint;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.kn-mem-field-unit {
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-mem-field output {
+  min-width: 44px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.kn-mem-field input[type="range"] {
+  flex: 1 1 auto;
+  max-width: 260px;
+  margin: 0;
+  accent-color: var(--kn-accent);
+  cursor: pointer;
+}
+
+.kn-mem-input {
+  width: 120px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.kn-mem-field.is-wide .kn-mem-input {
+  width: 100%;
+  max-width: 520px;
+}
+
+.kn-mem-input:focus {
+  border-color: var(--kn-accent);
+  box-shadow: 0 0 0 2px var(--kn-accent-soft);
+}
+
+.kn-mem-form-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--kn-border);
+}
+
+.kn-mem-form-note {
+  margin-right: auto;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+/* 数据 */
+.kn-mem-ov-data {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 28px;
+  padding: 12px 20px;
+}
+
+.kn-mem-data-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+.kn-mem-data-item b {
+  color: var(--kn-text);
+  font-weight: 600;
+}
+
+.kn-mem-data-item.is-path {
+  flex: 1 1 260px;
+}
+
+.kn-mem-data-item.is-path b {
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-mem-ov-data .kn-mem-btn {
+  margin-left: auto;
+}
+
+/* 面板窄于 900px：主体单列；更窄时统计卡两列、表单单列 */
+@container (max-width: 900px) {
+  .kn-mem-ov-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 720px) {
+  .kn-mem-ov-inner {
+    padding: 20px 20px 32px;
+  }
+
+  .kn-mem-ov-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kn-mem-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kn-mem-atrisk-row {
+    grid-template-columns: minmax(0, 1fr) 64px 44px 80px;
+    gap: 8px;
+  }
+}
+
+/* ── 复习界面 ─────────────────────────────────────────── */
+
+.kn-mem-rv {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  min-height: 0;
+  background: var(--kn-surface);
+  outline: none;
+}
+
+.kn-mem-rv-queue {
+  display: flex;
+  flex: 0 0 260px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--kn-border);
+  background: var(--kn-chrome);
+}
+
+.kn-mem-rv-queue-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 16px 8px;
+}
+
+.kn-mem-rv-queue-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kn-mem-rv-progress {
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-mem-rv-progressbar {
+  flex: none;
+  height: 3px;
+  margin: 0 16px 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--kn-active);
+}
+
+.kn-mem-rv-progressbar > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--kn-accent);
+  transition: width 220ms ease-out;
+}
+
+.kn-mem-rv-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+}
+
+.kn-mem-rv-list li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 6px;
+}
+
+.kn-mem-rv-list li.is-current {
+  background: var(--kn-hover);
+}
+
+.kn-mem-rv-list li.is-current::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--kn-accent);
+}
+
+.kn-mem-rv-list li.is-done {
+  opacity: 0.55;
+}
+
+.kn-mem-rv-idx {
+  display: inline-flex;
+  grid-row: 1 / span 2;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--kn-active);
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.kn-mem-rv-list li.is-done .kn-mem-rv-idx {
+  background: var(--kn-mem-good-soft);
+  color: var(--kn-mem-good);
+}
+
+.kn-mem-rv-item-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.kn-mem-rv-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-mem-rv-item-due {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-mem-rv-item-due.is-today {
+  color: var(--kn-mem-warn);
+  font-weight: 600;
+}
+
+.kn-mem-rv-item-due.is-overdue {
+  color: var(--kn-mem-bad);
+  font-weight: 600;
+}
+
+.kn-mem-rv-queue-empty {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 12px;
+  padding: 20px 12px;
+  border: 1px solid var(--kn-border);
+  border-radius: var(--kn-radius);
+  background: var(--kn-raised);
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+.kn-mem-rv-queue-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--kn-mem-good-soft);
+  color: var(--kn-mem-good);
+}
+
+.kn-mem-rv-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.kn-mem-rv-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px 12px;
+}
+
+.kn-mem-rv-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kn-mem-rv-head-text h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-mem-rv-path {
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-mem-rv-head-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kn-mem-rv-doc {
+  flex: 1 1 auto;
+  width: min(860px, calc(100% - 48px));
+  min-height: 0;
+  margin: 0 auto;
+  overflow: auto;
+  border: 1px solid var(--kn-border);
+  border-radius: var(--kn-radius);
+  background: var(--kn-raised);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+}
+
+.kn-mem-rv-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 40px 56px;
+}
+
+.kn-mem-rv-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 56px;
+  color: var(--kn-mem-bad);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.kn-mem-rv-idle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+/* 底部操作栏 */
+.kn-mem-rv-bar {
+  flex: none;
+  padding: 12px 24px 16px;
+}
+
+.kn-mem-rv-bar-inner {
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.kn-btn.kn-mem-rv-reveal {
+  width: 100%;
+  height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.kn-mem-rv-ratings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kn-mem-rate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 12px;
+  border: 1px solid var(--kn-mem-accent-line);
+  border-radius: var(--kn-radius);
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  cursor: pointer;
+  transition:
+    box-shadow 160ms ease-out,
+    opacity 160ms ease-out;
+}
+
+.kn-mem-rate kbd {
+  background: var(--kn-mem-overlay-hover);
+}
+
+.kn-mem-rate-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  text-align: left;
+}
+
+.kn-mem-rate-text b {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.kn-mem-rate-text span {
+  font-size: 12px;
+  line-height: 1.3;
+  opacity: 0.85;
+}
+
+.kn-mem-rate.is-r1 {
+  border-color: var(--kn-mem-bad-line);
+  background: var(--kn-mem-bad-soft);
+  color: var(--kn-mem-bad);
+}
+
+.kn-mem-rate.is-r2 {
+  border-color: var(--kn-mem-warn-line);
+  background: var(--kn-mem-warn-soft);
+  color: var(--kn-mem-warn);
+}
+
+.kn-mem-rate.is-r4 {
+  border-color: var(--kn-mem-good-line);
+  background: var(--kn-mem-good-soft);
+  color: var(--kn-mem-good);
+}
+
+.kn-mem-rate:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 99px var(--kn-mem-overlay-hover);
+}
+
+.kn-mem-rate:active:not(:disabled) {
+  box-shadow: inset 0 0 0 99px var(--kn-mem-overlay-active);
+}
+
+.kn-mem-rate:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 结果条 */
+.kn-mem-rv-bar.is-result {
+  border-top: 1px solid var(--kn-border);
+  background: var(--kn-raised);
+}
+
+.kn-mem-rv-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px auto;
+  align-items: center;
+  gap: 24px;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.kn-mem-rv-result-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kn-mem-rv-result-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.kn-mem-rv-result-title b.is-r1 {
+  color: var(--kn-mem-bad);
+}
+
+.kn-mem-rv-result-title b.is-r2 {
+  color: var(--kn-mem-warn);
+}
+
+.kn-mem-rv-result-title b.is-r3 {
+  color: var(--kn-accent);
+}
+
+.kn-mem-rv-result-title b.is-r4 {
+  color: var(--kn-mem-good);
+}
+
+.kn-mem-rv-result-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--kn-mem-good-soft);
+  color: var(--kn-mem-good);
+}
+
+.kn-mem-rv-result-row {
+  display: flex;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.kn-mem-rv-result-row > span {
+  flex: none;
+  width: 56px;
+  color: var(--kn-muted);
+}
+
+.kn-mem-rv-result-row b {
+  font-weight: 600;
+}
+
+.kn-mem-rv-result-chart {
+  min-width: 0;
+}
+
+.kn-mem-rv-next {
+  height: 40px;
+  padding: 0 22px;
+}
+
+/* 完成页 */
+.kn-mem-rv-done {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.kn-mem-rv-done-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(440px, 100%);
+  padding: 32px 28px 28px;
+  text-align: center;
+}
+
+.kn-mem-rv-done-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: var(--kn-mem-good-soft);
+  color: var(--kn-mem-good);
+}
+
+.kn-mem-rv-done-card h1 {
+  margin: 0 0 20px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.kn-mem-rv-done-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  margin-bottom: 24px;
+}
+
+.kn-mem-rv-done-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.kn-mem-rv-done-stats > div + div {
+  border-left: 1px solid var(--kn-border);
+}
+
+.kn-mem-rv-done-stats b {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.kn-mem-rv-done-stats span {
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-mem-rv-done-actions {
+  display: flex;
+  gap: 12px;
+}
+
+/* ── 只读文档 ─────────────────────────────────────────── */
+
+.kn-mem-doc {
+  position: relative;
+}
+
+.kn-mem-doc-hint {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--kn-mem-accent-line);
+  background: var(--kn-mem-hint-bg);
+  color: var(--kn-accent);
+  font-size: 12.5px;
+}
+
+.kn-mem-doc .milkdown {
+  --crepe-font-default: var(--kn-font-ui);
+  --crepe-font-title: "Segoe UI Variable Display", "Segoe UI",
+    "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Serif",
+    sans-serif;
+  --crepe-font-code: var(--kn-font-mono);
+
+  max-width: none;
+  background: transparent;
+}
+
+.kn-mem-doc .milkdown .ProseMirror {
+  padding: 28px 56px 48px;
+  font-size: 16px;
+  line-height: 1.75;
+  cursor: default;
+}
+
+/* 标题下方补间距，和编辑区保持一致（原因见 src/App.css 的「标题与正文的间距」）。 */
+.kn-mem-doc .milkdown .ProseMirror h1,
+.kn-mem-doc .milkdown .ProseMirror h2,
+.kn-mem-doc .milkdown .ProseMirror h3,
+.kn-mem-doc .milkdown .ProseMirror h4,
+.kn-mem-doc .milkdown .ProseMirror h5,
+.kn-mem-doc .milkdown .ProseMirror h6 {
+  padding-bottom: 0.25em;
+}
+
+.kn-mem-doc .milkdown .ProseMirror h1 {
+  margin-bottom: 16px;
+}
+
+.kn-mem-doc .milkdown .ProseMirror h2 {
+  margin-bottom: 14px;
+}
+
+.kn-mem-doc .milkdown .ProseMirror h3 {
+  margin-bottom: 12px;
+}
+
+.kn-mem-doc .milkdown .ProseMirror h4,
+.kn-mem-doc .milkdown .ProseMirror h5,
+.kn-mem-doc .milkdown .ProseMirror h6 {
+  margin-bottom: 8px;
+}
+
+.kn-mem-doc .milkdown .ProseMirror p {
+  line-height: 1.75;
+}
+
+.kn-mem-doc .kn-frontmatter {
+  margin: 0 0 28px;
+  overflow: hidden;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-chrome);
+}
+
+.kn-mem-doc .kn-frontmatter::before {
+  content: "YAML frontmatter";
+  display: block;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--kn-border);
+  color: var(--kn-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.kn-mem-doc .kn-frontmatter code {
+  display: block;
+  padding: 10px 14px;
+  background: none;
+  color: var(--kn-text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.kn-mem-doc .kn-wikilink {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  white-space: nowrap;
+}
+
+.kn-mem-doc .kn-tag {
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+/* 遮盖：除第一个标题外的顶层块 */
+.kn-mem-doc .kn-mem-mask {
+  filter: blur(var(--kn-mem-mask-blur));
+  cursor: pointer;
+  user-select: none;
+  transition: filter 200ms ease-out;
+}
+
+.kn-mem-doc .kn-mem-mask:hover {
+  filter: blur(5px);
+}
+
+.kn-mem-doc .kn-mem-revealed {
+  filter: none;
+  cursor: default;
+  user-select: auto;
+}
+
+.kn-mem-doc-failed {
+  padding: 24px 56px;
+  color: var(--kn-mem-bad);
+  font-size: 13px;
+}
+
+/* ── 右侧面板里的记忆小卡 ─────────────────────────────── */
+
+.kn-mem-side,
+.kn-mem-side-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 4px 0;
+}
+
+.kn-mem-side-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.kn-mem-side-row b {
+  font-weight: 600;
+}
+
+.kn-mem-side-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kn-mem-side-actions .kn-mem-btn {
+  padding: 0 10px;
+}
+
+.kn-mem-side-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px 12px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* ── 总览：记忆强度分布 ─────────────────────────────── */
+
+.kn-mem-ov-strength {
+  padding: 14px 20px 12px;
+  border: 1px solid var(--kn-border);
+  border-radius: var(--kn-radius);
+  background: var(--kn-raised);
+}
+
+.kn-mem-ov-strength-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.kn-mem-ov-strength-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kn-mem-ov-strength-head span {
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-mem-ov-strength-head b {
+  font-weight: 600;
+}
+
+.kn-mem-ov-strength-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--kn-active);
+}
+
+.kn-mem-ov-strength-bar > i {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  background: var(--kn-mem-good);
+}
+
+.kn-mem-ov-strength-bar > i.is-warn {
+  background: var(--kn-mem-warn);
+}
+
+.kn-mem-ov-strength-bar > i.is-bad {
+  background: var(--kn-mem-bad);
+}
+
+.kn-mem-ov-strength-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 8px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-mem-ov-strength-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-mem-ov-strength-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kn-mem-good);
+}
+
+.kn-mem-ov-strength-legend i.is-warn {
+  background: var(--kn-mem-warn);
+}
+
+.kn-mem-ov-strength-legend i.is-bad {
+  background: var(--kn-mem-bad);
+}
+
+/* ── 动效降级 ─────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .kn-mem-chart-line,
+  .kn-mem-bone {
+    animation: none;
+  }
+
+  .kn-mem-ov *,
+  .kn-mem-rv *,
+  .kn-mem-side *,
+  .kn-mem-doc *,
+  .kn-mem-chart *,
+  .kn-mem-fc * {
+    transition: none !important;
+  }
+}
+.kn-mem-auto-backup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-mem-auto-backup input {
+  accent-color: var(--kn-accent);
+}

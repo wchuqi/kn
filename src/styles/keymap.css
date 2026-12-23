@@ -1,0 +1,187 @@
+/* 快捷键设置页（第二期 A 项）。对话框骨架沿用 .kn-dialog / .kn-dialog-backdrop，这里只排自己的内容。 */
+
+.kn-keymap {
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(76vh, 640px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kn-keymap-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.kn-keymap-search:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 1px;
+}
+
+.kn-keymap-list {
+  flex: 1;
+  min-height: 200px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.kn-keymap-group + .kn-keymap-group {
+  margin-top: 10px;
+}
+
+.kn-keymap-group-label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--kn-muted);
+}
+
+.kn-keymap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 5px;
+}
+
+.kn-keymap-row:hover {
+  background: color-mix(in srgb, var(--kn-text) 5%, transparent);
+}
+
+.kn-keymap-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.kn-keymap-lock {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--kn-text) 8%, transparent);
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-keymap-asking {
+  color: var(--kn-accent);
+  font-size: 12px;
+}
+
+.kn-keymap-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 84px;
+  justify-content: flex-end;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.kn-keymap-key:hover:not(:disabled) {
+  border-color: var(--kn-border);
+  background: var(--kn-raised);
+}
+
+.kn-keymap-key:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.kn-keymap-key:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 1px;
+}
+
+.kn-keymap-keys {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.kn-keymap-keys kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--kn-border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--kn-raised);
+  font-family: var(--kn-font-mono);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+.kn-keymap-keys.is-asking kbd,
+.kn-keymap-keys.is-asking {
+  color: var(--kn-accent);
+}
+
+.kn-keymap-none {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-keymap-clear {
+  padding: 2px 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-keymap-clear:hover {
+  background: color-mix(in srgb, var(--kn-text) 8%, transparent);
+  color: var(--kn-text);
+}
+
+.kn-keymap-empty {
+  margin: 12px 0;
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+.kn-keymap-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--kn-border);
+}
+
+.kn-keymap-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-keymap-reset {
+  padding: 4px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.kn-keymap-reset:hover {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}

@@ -1,0 +1,405 @@
+/* ── 强调色 ───────────────────────────────────────────────
+   每种强调色有浅色和深色两套；`html[data-accent]` 选中其中一套。
+   `App.css` 里 :root / html.dark 的 --kn-accent 是兜底（脚本还没跑起来时用湖蓝）。 */
+
+:root {
+  --kn-accent-blue-light: #0f6cbd;
+  --kn-accent-blue-dark: #60cdff;
+  --kn-accent-green-light: #107c41;
+  --kn-accent-green-dark: #6ccb5f;
+  --kn-accent-violet-light: #6b4fbb;
+  --kn-accent-violet-dark: #b4a0ff;
+  --kn-accent-orange-light: #c2500a;
+  --kn-accent-orange-dark: #ff9a4a;
+  --kn-accent-rose-light: #b4234e;
+  --kn-accent-rose-dark: #ff8fb0;
+}
+
+html {
+  --kn-accent-text: #ffffff;
+  --kn-accent-soft: color-mix(in srgb, var(--kn-accent) 13%, transparent);
+}
+
+html.dark {
+  --kn-accent-text: #0b1418;
+  --kn-accent-soft: color-mix(in srgb, var(--kn-accent) 16%, transparent);
+}
+
+html[data-accent="blue"] {
+  --kn-accent: var(--kn-accent-blue-light);
+}
+html.dark[data-accent="blue"] {
+  --kn-accent: var(--kn-accent-blue-dark);
+}
+html[data-accent="green"] {
+  --kn-accent: var(--kn-accent-green-light);
+}
+html.dark[data-accent="green"] {
+  --kn-accent: var(--kn-accent-green-dark);
+}
+html[data-accent="violet"] {
+  --kn-accent: var(--kn-accent-violet-light);
+}
+html.dark[data-accent="violet"] {
+  --kn-accent: var(--kn-accent-violet-dark);
+}
+html[data-accent="orange"] {
+  --kn-accent: var(--kn-accent-orange-light);
+}
+html.dark[data-accent="orange"] {
+  --kn-accent: var(--kn-accent-orange-dark);
+}
+html[data-accent="rose"] {
+  --kn-accent: var(--kn-accent-rose-light);
+}
+html.dark[data-accent="rose"] {
+  --kn-accent: var(--kn-accent-rose-dark);
+}
+
+/* ── 外观对话框 ─────────────────────────────────────────── */
+
+.kn-appearance {
+  position: relative;
+  /* 比 .kn-dialog 的默认宽度宽一点：三张模式卡要排得开。 */
+  width: min(452px, calc(100% - 48px));
+  /* 加上自定义颜色一行后整张卡更高：窗口矮时在卡内滚动，别让居中把标题与关闭钮顶出去。 */
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+
+/* 标题栏右侧的菜单往左展开，免得伸出窗口。 */
+.kn-menu.is-right {
+  left: auto;
+  right: 0;
+}
+
+.kn-menu-item svg {
+  flex: none;
+}
+
+.kn-mode-card:focus-visible,
+.kn-accent-swatch:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 2px;
+}
+
+.kn-appearance-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.kn-appearance-section {
+  margin-top: 18px;
+}
+
+.kn-appearance-label {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kn-muted);
+}
+
+/* 正文排版：三档预设做成单选胶囊，选中的用强调色描边，跟上面的模式卡一致。 */
+.kn-doc-preset {
+  padding: 5px 12px;
+  border: 1px solid var(--kn-border);
+  border-radius: 999px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--kn-text);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.kn-doc-preset:hover {
+  background: var(--kn-hover);
+}
+
+.kn-doc-preset[aria-checked="true"] {
+  border-color: var(--kn-accent);
+  box-shadow: inset 0 0 0 1px var(--kn-accent);
+}
+
+.kn-doc-preset:focus-visible,
+.kn-doc-align-btn:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 2px;
+}
+
+.kn-doc-align-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kn-doc-align-label {
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-doc-align {
+  display: flex;
+  gap: 4px;
+}
+
+.kn-doc-align-btn {
+  min-width: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--kn-text);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.kn-doc-align-btn:hover {
+  background: var(--kn-hover);
+}
+
+.kn-doc-align-btn[aria-checked="true"] {
+  border-color: var(--kn-accent);
+  box-shadow: inset 0 0 0 1px var(--kn-accent);
+}
+
+.kn-doc-reset {
+  margin-left: auto;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+
+.kn-doc-reset:hover {
+  color: var(--kn-accent);
+  background: var(--kn-hover);
+}
+
+.kn-mode-grid {
+  display: grid;
+  /* minmax(0, 1fr)：否则卡片里的迷你预览会把列宽撑开，文字跟着溢出。 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kn-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 7px 9px;
+  border: 1px solid var(--kn-border);
+  border-radius: var(--kn-radius);
+  background: none;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.kn-mode-card:hover {
+  background: var(--kn-hover);
+}
+
+.kn-mode-card[aria-checked="true"] {
+  border-color: var(--kn-accent);
+  box-shadow: inset 0 0 0 1px var(--kn-accent);
+}
+
+/* 迷你窗口预览：左边的侧栏、右边的三行文字和一条强调色。 */
+.kn-mode-preview {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  width: 100%;
+  height: 52px;
+  border-radius: 5px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(128, 128, 128, 0.28);
+}
+
+.kn-mode-preview::before {
+  content: "";
+  grid-row: 1 / -1;
+  background: #e4e4e4;
+}
+
+.kn-mode-preview::after {
+  content: "";
+  grid-row: 1 / -1;
+  background:
+    linear-gradient(var(--kn-accent), var(--kn-accent)) 12px 10px / 34% 4px no-repeat,
+    linear-gradient(#bdbdbd, #bdbdbd) 12px 22px / 70% 3px no-repeat,
+    linear-gradient(#bdbdbd, #bdbdbd) 12px 31px / 56% 3px no-repeat,
+    linear-gradient(#bdbdbd, #bdbdbd) 12px 40px / 64% 3px no-repeat,
+    #f7f7f7;
+}
+
+.kn-mode-preview.is-dark::before {
+  background: #2c2c2c;
+}
+
+.kn-mode-preview.is-dark::after {
+  background:
+    linear-gradient(var(--kn-accent), var(--kn-accent)) 12px 10px / 34% 4px no-repeat,
+    linear-gradient(#5a5a5a, #5a5a5a) 12px 22px / 70% 3px no-repeat,
+    linear-gradient(#5a5a5a, #5a5a5a) 12px 31px / 56% 3px no-repeat,
+    linear-gradient(#5a5a5a, #5a5a5a) 12px 40px / 64% 3px no-repeat,
+    #1f1f1f;
+}
+
+/* 「跟随系统」：左半边浅色，右半边深色。 */
+.kn-mode-preview.is-system::before {
+  background: linear-gradient(90deg, #e4e4e4 50%, #2c2c2c 50%);
+}
+
+.kn-mode-preview.is-system::after {
+  background:
+    linear-gradient(var(--kn-accent), var(--kn-accent)) 12px 10px / 34% 4px no-repeat,
+    linear-gradient(#bdbdbd, #bdbdbd) 12px 22px / 70% 3px no-repeat,
+    linear-gradient(#bdbdbd, #bdbdbd) 12px 31px / 56% 3px no-repeat,
+    linear-gradient(#bdbdbd, #bdbdbd) 12px 40px / 64% 3px no-repeat,
+    linear-gradient(90deg, #f7f7f7 50%, #1f1f1f 50%);
+}
+
+.kn-accent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.kn-accent-swatch {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: box-shadow 120ms ease, transform 120ms ease;
+}
+
+.kn-accent-swatch:hover {
+  transform: scale(1.06);
+}
+
+.kn-accent-swatch[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--kn-raised), 0 0 0 4px var(--kn-accent);
+}
+
+.kn-accent-swatch[data-accent="blue"] {
+  background: var(--kn-accent-blue-light);
+}
+html.dark .kn-accent-swatch[data-accent="blue"] {
+  background: var(--kn-accent-blue-dark);
+}
+.kn-accent-swatch[data-accent="green"] {
+  background: var(--kn-accent-green-light);
+}
+html.dark .kn-accent-swatch[data-accent="green"] {
+  background: var(--kn-accent-green-dark);
+}
+.kn-accent-swatch[data-accent="violet"] {
+  background: var(--kn-accent-violet-light);
+}
+html.dark .kn-accent-swatch[data-accent="violet"] {
+  background: var(--kn-accent-violet-dark);
+}
+.kn-accent-swatch[data-accent="orange"] {
+  background: var(--kn-accent-orange-light);
+}
+html.dark .kn-accent-swatch[data-accent="orange"] {
+  background: var(--kn-accent-orange-dark);
+}
+.kn-accent-swatch[data-accent="rose"] {
+  background: var(--kn-accent-rose-light);
+}
+html.dark .kn-accent-swatch[data-accent="rose"] {
+  background: var(--kn-accent-rose-dark);
+}
+
+.kn-accent-name {
+  margin-left: 4px;
+  font-size: 13px;
+  color: var(--kn-muted);
+}
+
+/* 正文排版的控件沿用空间面板那套几何（同一张对话框里两组控件要长得一样）。 */
+.kn-doc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-doc-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.kn-doc-slider-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-doc-slider-row input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--kn-accent);
+}
+
+.kn-doc-slider-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* 纸色一行（正文排版段）：小色块 + 名字，选中时描边。 */
+.kn-doc-paper-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.kn-doc-paper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-doc-paper-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-doc-paper-btn[aria-checked="true"] {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+.kn-doc-paper-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--kn-border);
+}

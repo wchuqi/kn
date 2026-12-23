@@ -1,0 +1,935 @@
+/* AI 写作助手：编辑区右下角的入口、右侧对话面板、设置对话框。 */
+
+/* ── 入口按钮 ─────────────────────────────────────────── */
+
+.kn-ai-fab {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 12px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+.kn-ai-fab:hover {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+/* 选中文字后浮出来的「AI」小按钮。 */
+.kn-ai-selection {
+  position: fixed;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 13px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  animation: kn-pop 120ms ease-out;
+}
+
+.kn-ai-selection:hover {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+/* ── 写作面板：右侧一整列，按对话排 ─────────────────────── */
+
+.kn-ai-panel {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: clamp(360px, 28vw, 460px);
+  min-height: 0;
+  border-left: 1px solid var(--kn-border);
+  background: var(--kn-surface);
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.07);
+  animation: kn-ai-dock 0.16s ease-out;
+}
+
+@keyframes kn-ai-dock {
+  from {
+    transform: translateX(18px);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .kn-ai-panel {
+    width: clamp(300px, 34vw, 400px);
+  }
+}
+
+.kn-ai-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-ai-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.kn-ai-model {
+  margin-left: auto;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--kn-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-ai-model:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+.kn-ai-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+
+.kn-ai-icon-btn:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+/* 上下文范围：只给选中 / 整篇。 */
+.kn-ai-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-ai-scope {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.kn-ai-scope:hover:not(:disabled) {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+.kn-ai-scope.is-active {
+  border-color: transparent;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+.kn-ai-scope:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.kn-ai-context {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+/* 对话记录：占满中间，自己滚。 */
+.kn-ai-thread {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+}
+
+.kn-ai-empty {
+  margin: auto;
+  max-width: 260px;
+  text-align: center;
+}
+
+.kn-ai-empty-title {
+  margin: 0 0 6px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.kn-ai-empty-text {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--kn-muted);
+}
+
+.kn-ai-empty .kn-ai-chips,
+.kn-ai-empty .kn-ai-templates {
+  justify-content: center;
+}
+
+/* 一轮消息：问靠右、答占满。 */
+.kn-ai-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kn-ai-msg.is-ask {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 7px 11px;
+  border-radius: 10px 10px 2px 10px;
+  background: var(--kn-hover);
+  color: var(--kn-text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kn-ai-msg.is-reply {
+  align-self: stretch;
+  max-width: 100%;
+}
+
+.kn-ai-output {
+  margin: 0;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.72;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--kn-text);
+}
+
+.kn-ai-output.is-image {
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-ai-asset {
+  color: var(--kn-accent);
+  word-break: break-all;
+}
+
+.kn-ai-cursor {
+  color: var(--kn-accent);
+  animation: kn-ai-blink 1s steps(1) infinite;
+}
+
+@keyframes kn-ai-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.kn-ai-thinking {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+  animation: kn-ai-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes kn-ai-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.kn-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-ai-actions .kn-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.kn-ai-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-ai-status.is-bad {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--kn-danger) 10%, transparent);
+  color: var(--kn-danger);
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+/* ── AI 整理笔记：结果卡片 ─────────────────────────────── */
+
+.kn-organize {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--kn-border);
+  border-radius: 10px;
+  background: var(--kn-raised);
+}
+
+.kn-organize-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kn-organize-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--kn-text);
+}
+
+.kn-organize-title svg {
+  color: var(--kn-accent);
+}
+
+.kn-organize-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+
+.kn-organize-close:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+.kn-organize-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+  animation: kn-ai-pulse 1.4s ease-in-out infinite;
+}
+
+.kn-organize-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.kn-organize-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--kn-text);
+  cursor: pointer;
+}
+
+.kn-organize-row input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--kn-accent);
+}
+
+.kn-organize-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kn-muted);
+}
+
+.kn-organize-note {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--kn-muted);
+}
+
+.kn-organize-summary {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.kn-organize-summary:focus {
+  outline: none;
+  border-color: var(--kn-accent);
+}
+
+.kn-organize-summary:disabled {
+  opacity: 0.6;
+}
+
+.kn-organize-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kn-organize-text {
+  word-break: break-word;
+}
+
+.kn-organize-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-organize-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--kn-border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-organize-tag.is-on {
+  border-color: color-mix(in srgb, var(--kn-accent) 45%, var(--kn-border));
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+.kn-organize-tag:disabled {
+  cursor: default;
+}
+
+.kn-organize-tag.is-had {
+  opacity: 0.75;
+}
+
+.kn-organize-had {
+  font-size: 10px;
+  color: var(--kn-muted);
+}
+
+.kn-organize-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-organize-actions .kn-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.kn-organize-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--kn-accent);
+}
+
+/* ── 输入区：底部固定，输入框随内容长高 ────────────────── */
+
+.kn-ai-composer {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-top: 1px solid var(--kn-border);
+}
+
+/* 输入 @ 后浮在输入框上方的笔记选择器。 */
+.kn-ai-mention-list {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 100%;
+  margin-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 8px;
+  background: var(--kn-raised);
+  box-shadow: var(--kn-shadow-pop, 0 12px 28px rgba(0, 0, 0, 0.22));
+  z-index: 4;
+}
+
+.kn-ai-mention-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--kn-text);
+  text-align: left;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.kn-ai-mention-item:hover,
+.kn-ai-mention-item.is-active {
+  background: var(--kn-accent-soft);
+}
+
+.kn-ai-mention-title {
+  flex: none;
+  font-weight: 600;
+}
+
+.kn-ai-mention-rel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+/* 用户消息里 @ 引用的笔记标签。 */
+.kn-ai-ref {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--kn-accent) 16%, transparent);
+  color: var(--kn-accent);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 回答里的出处：对得上这次资料的能点开，对不上的标成未核实。 */
+.kn-ai-cite {
+  margin: 0 1px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--kn-accent) 13%, transparent);
+  color: var(--kn-accent);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.kn-ai-cite:hover {
+  background: color-mix(in srgb, var(--kn-accent) 24%, transparent);
+}
+
+.kn-ai-cite.is-unverified {
+  background: color-mix(in srgb, var(--kn-danger) 10%, transparent);
+  color: var(--kn-muted);
+  cursor: help;
+}
+
+/* 回答下面的「参考」一排：这次真的交给模型的笔记。 */
+.kn-ai-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-ai-sources-label {
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+.kn-ai-source {
+  max-width: 180px;
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 1px solid var(--kn-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.kn-ai-source:hover {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+.kn-ai-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  max-height: 168px;
+  padding: 8px 10px;
+  resize: none;
+  overflow-y: auto;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 8px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  outline: none;
+}
+
+.kn-ai-input:focus {
+  border-color: var(--kn-accent);
+  box-shadow: 0 0 0 2px var(--kn-accent-soft);
+}
+
+.kn-ai-compose-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+.kn-ai-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  cursor: pointer;
+  color: var(--kn-text);
+}
+
+.kn-ai-toggle input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--kn-accent);
+  cursor: pointer;
+}
+
+.kn-ai-rounds {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-ai-clear {
+  margin-left: auto;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.kn-ai-clear:hover:not(:disabled) {
+  color: var(--kn-accent);
+}
+
+.kn-ai-clear:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.kn-ai-sendbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-ai-sendbar .kn-btn {
+  flex: none;
+  white-space: nowrap;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+/* 生成中把「发送」换成「停止」：点一下就能收手，半截回复留在原处。 */
+.kn-ai-sendbar .kn-btn.is-stop {
+  border-color: color-mix(in srgb, var(--kn-danger) 35%, var(--kn-border));
+  background: color-mix(in srgb, var(--kn-danger) 8%, transparent);
+  color: var(--kn-danger);
+}
+
+.kn-ai-sendbar .kn-btn.is-stop:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--kn-danger) 14%, transparent);
+}
+
+.kn-ai-hint {
+  margin-left: auto;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--kn-muted);
+}
+
+.kn-ai-template-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-ai-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--kn-border);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-ai-chip:hover:not(:disabled) {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+.kn-ai-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.kn-ai-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-ai-template-add {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--kn-border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.kn-ai-template-add:hover:not(:disabled) {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+/* ── 设置对话框 ───────────────────────────────────────── */
+
+.kn-ai-dialog {
+  position: relative;
+  width: min(520px, calc(100% - 48px));
+}
+
+/* 两类模型各占一组字段，堆起来比窗口高：中间滚动，底部按钮不动。 */
+.kn-ai-body {
+  display: flex;
+  flex-direction: column;
+  max-height: min(60vh, 560px);
+  margin-right: -6px;
+  padding-right: 6px;
+  overflow-y: auto;
+}
+
+.kn-ai-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.kn-ai-label {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--kn-muted);
+}
+
+/* 两类模型的小标题：跟字段标签区分开，扫一眼就知道这一组是写作还是生图。 */
+.kn-ai-group {
+  margin-bottom: 0;
+  font-size: 13.5px;
+  color: var(--kn-text);
+}
+
+.kn-ai-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kn-ai-row {
+  display: flex;
+  gap: 10px;
+}
+
+.kn-ai-row .kn-ai-field {
+  flex: 1 1 0;
+}
+
+.kn-ai-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-ai-preset {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 13px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-ai-preset:hover {
+  border-color: var(--kn-accent);
+}
+
+.kn-ai-preset.is-active {
+  border-color: transparent;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-ai-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-ai-key .kn-dialog-input {
+  flex: 1 1 auto;
+}
+
+/* 模型行下面那一行：拉取按钮 + 一句说明。 */
+.kn-ai-models-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-ai-models-bar .kn-btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.kn-ai-models-hint {
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+.kn-ai-note {
+  margin: 14px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--kn-muted);
+}
+
+.kn-ai-test {
+  min-height: 20px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.kn-ai-test-text.is-ok {
+  color: var(--kn-accent);
+}
+
+.kn-ai-test-text.is-bad {
+  color: var(--kn-danger);
+}
+
+.kn-ai-actions-gap {
+  flex: 1 1 auto;
+}

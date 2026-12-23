@@ -1,0 +1,230 @@
+/**
+ * 写作视图：专注模式、打字机滚动、编辑区列宽。
+ *
+ * 三者都只改外观，不动文档内容。开关状态由 `app`/`store` 管，
+ * 贴到 `#kn-editor` 上的 class 分别是 `is-focus` / `is-typewriter` /
+ * `is-wide` / `is-full`。
+ */
+
+/* ── 编辑区列宽 ───────────────────────────────────────── */
+
+/* 标准档沿用 Crepe 的 900px；宽档和铺满档只放宽外层容器，排版尺度不变。 */
+.kn-editor.is-wide .milkdown {
+  max-width: 1160px;
+}
+
+.kn-editor.is-full .milkdown {
+  max-width: none;
+}
+
+.kn-editor.is-full .milkdown .ProseMirror {
+  padding-left: 72px;
+  padding-right: 72px;
+}
+
+/* ── 专注模式 ─────────────────────────────────────────── */
+
+/*
+ * 用透明度压暗而不是改颜色：深色和浅色下都成立，也不用为五档强调色各写一遍。
+ * `:has()` 在 WebView2（Chromium 105+）里可用，和这个项目其余部分的要求一致。
+ */
+.kn-editor.is-focus .milkdown .ProseMirror > * {
+  opacity: 0.28;
+  transition: opacity 160ms ease;
+}
+
+.kn-editor.is-focus .milkdown .ProseMirror > .kn-focused,
+.kn-editor.is-focus .milkdown .ProseMirror > .ProseMirror-selectednode {
+  opacity: 1;
+}
+
+/* 悬停时也给一点反馈，方便在压暗状态下找段落。 */
+.kn-editor.is-focus .milkdown .ProseMirror > *:hover {
+  opacity: 0.62;
+}
+
+.kn-editor.is-focus .milkdown .ProseMirror > .kn-focused:hover {
+  opacity: 1;
+}
+
+/* 专注模式下隐藏光标所在块以外的浮动工具条（Crepe 的块手柄）。 */
+.kn-editor.is-focus .milkdown .crepe-block-handle,
+.kn-editor.is-focus .milkdown .milkdown-block-handle {
+  opacity: 0;
+}
+
+/* ── 打字机滚动 ───────────────────────────────────────── */
+
+/*
+ * 光标行要能停在编辑区偏上的位置，底部就得留出足够的滚动余量；
+ * 这个内边距由控制器按开关写到 `.kn-editor-area` 的 --kn-typewriter-pad 上
+ * （写死的值在窗口高度不同时会失效）。这里给一个兜底值。
+ */
+.kn-editor-area {
+  --kn-typewriter-pad: 0px;
+}
+
+.kn-editor.is-typewriter .milkdown .ProseMirror {
+  padding-bottom: calc(160px + var(--kn-typewriter-pad));
+}
+
+/* 打字机模式配合专注模式时，当前段落再亮一点，视线更好跟。 */
+.kn-editor.is-typewriter.is-focus .milkdown .ProseMirror > .kn-focused {
+  opacity: 1;
+}
+
+/* ── 动效开关 ─────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .kn-editor.is-focus .milkdown .ProseMirror > * {
+    transition: none;
+  }
+}
+
+/* ── 页面缩放 ─────────────────────────────────────────── */
+
+/*
+ * 整页缩放用 CSS zoom（ArcMD pagezoom.go:14-158）：App 把比例写到
+ * --kn-page-zoom，正文 .ProseMirror 跟着缩放；50%–200%，步进 10%。
+ *
+ * 只缩放 .ProseMirror，不缩放外层 .milkdown：Crepe 的块手柄用
+ * floating-ui 按视口坐标在 .milkdown 里绝对定位，外层一 zoom 就会被
+ * 再乘一次倍率，120% 时手柄被推到编辑区右边之外，还撑出横向滚动条。
+ * .milkdown 仍管列宽（900 / 1160 / none），zoom 后物理列宽不变。
+ */
+.kn-editor .milkdown .ProseMirror {
+  zoom: var(--kn-page-zoom, 1);
+}
+
+/*
+ * 缩放时先把 Crepe 的块手柄收起来：floating-ui 的 flip 在 CSS zoom 下
+ * 会把手柄翻到编辑区右边之外，撑出横向滚动条（100% 时手柄照常）。
+ */
+.kn-app.is-page-zoomed .kn-editor .milkdown-block-handle {
+  display: none;
+}
+
+/* 更多菜单里的「页面缩放」行：−  %  ＋ 胶囊（ArcMD moremenu.go:367-463 inline stepper）。 */
+.kn-menu-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px 0 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.kn-menu-zoom-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kn-zoom-capsule {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 28px;
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1px solid var(--kn-border);
+  border-radius: 7.5px;
+  background: var(--kn-hover);
+}
+
+.kn-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5.5px;
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+
+.kn-zoom-btn:hover:not(:disabled) {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+.kn-zoom-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.kn-zoom-reset {
+  min-width: 50px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5.5px;
+  background: transparent;
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kn-zoom-reset:hover:not(:disabled) {
+  background: var(--kn-hover);
+}
+
+.kn-zoom-reset:disabled {
+  cursor: default;
+}
+
+.kn-zoom-reset.is-modified {
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+/* ── 页面缩放：右上角的百分比胶囊 + pageZoomMenu ─────────── */
+
+/*
+ * 缩放不等于 100% 时，编辑区右上角浮一个百分比胶囊（ArcMD
+ * pagezoom.go:153-177 pageZoomButton）：28 高、padding 0 8、圆角 7、
+ * 12px / 500、accent 底；100% 时整个不渲染，保持标题栏安静。
+ */
+.kn-zoom-pill-anchor {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 6;
+}
+
+.kn-zoom-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 7px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.kn-zoom-pill:hover {
+  background: var(--kn-hover);
+}
+
+/* 点胶囊展开的 pageZoomMenu（ArcMD pagezoom.go:123-151）：贴着胶囊往左展开。 */
+.kn-zoom-pop {
+  top: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  min-width: 150px;
+}

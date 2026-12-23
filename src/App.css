@@ -1,0 +1,3535 @@
+/* ── 打包字体：Maple Mono NF CN ───────────────────────────────
+   官方 v7.9 release（NF-CN 变体，含中日韩字符与 Nerd Font 图标），
+   ttf2woff2 转出 400/600/700 与斜体四个字重。许可证见 assets/fonts/OFL.txt。
+   系统里也装了同名字体时优先用应用自带这份，保证换机器显示一致。 */
+
+@font-face {
+  font-family: "Maple Mono NF CN Web";
+  src: url("/fonts/MapleMonoNF-CN-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Maple Mono NF CN Web";
+  src: url("/fonts/MapleMonoNF-CN-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Maple Mono NF CN Web";
+  src: url("/fonts/MapleMonoNF-CN-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Maple Mono NF CN Web";
+  src: url("/fonts/MapleMonoNF-CN-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --kn-titlebar-h: 32px;
+  /* 底部横条高 36（ArcMD §4.4）：KN 用状态栏承载这条横带。 */
+  --kn-radius: 8px;
+
+  /* 动效取值全部来自 ArcMD 源码：dbEaseOut = ui.CubicBezier(0.16, 1, 0.3, 1)
+     （internal/dbview/motion.go），时长族 110 / 120 / 150 / 180 / 200 ms 见 PLAN.md §47。 */
+  --kn-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --kn-dur-fast: 110ms;
+  --kn-dur: 120ms;
+  --kn-dur-pop: 150ms;
+  --kn-dur-fold: 180ms;
+  --kn-dur-row: 200ms;
+  --kn-dur-press: 220ms;
+  --kn-dur-quick: 90ms;
+
+  /* ArcMD 的材质阶梯（internal/app/theme.go:462-522）：一个连续量 --kn-darkness
+     说这套皮有多暗（浅 0、深 1，空间主题给中间值），材质用它插值算出来。
+     hoverFill 0.045→0.07、separator/active 0.09→0.12、glass 0.74→0.13、
+     glassHover 0.90→0.20；墨色通道浅色是黑、深色是白，玻璃层始终是白。
+     没有空间主题时这里给的是两端值，`styles/space.css` 与 spaceTheme.ts 会覆盖成连续值。 */
+  --kn-darkness: 0;
+  --kn-ink-rgb: 0 0 0;
+  --kn-glass: rgb(255 255 255 / calc(0.74 - 0.61 * var(--kn-darkness)));
+  --kn-glass-hover: rgb(255 255 255 / calc(0.90 - 0.70 * var(--kn-darkness)));
+  --kn-separator: rgb(var(--kn-ink-rgb) / calc(0.09 + 0.03 * var(--kn-darkness)));
+  /* ArcMD modalScrim（theme.go:1849-1855）：浅色 rgba(20,19,17,0.28) → 深色 black 0.56。 */
+  --kn-scrim: rgb(var(--kn-ink-rgb) / calc(0.28 + 0.28 * var(--kn-darkness)));
+
+  /* 界面正文字体：默认走系统自带的中文字体（微软雅黑 / Segoe UI），
+     中文的字距和字形都按系统调好的来，不会像等宽字体那样字间显得空。
+     想改回等宽：把 --kn-font-ui 换成 "Maple Mono NF CN Web" 即可。 */
+  --kn-font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "Microsoft YaHei", "PingFang SC", "Noto Sans", sans-serif;
+  /* 代码、路径、版本号这类要等宽的地方继续用 Maple Mono。 */
+  --kn-font-mono: "Maple Mono NF CN Web", "Maple Mono NF CN", "Cascadia Mono",
+    "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+
+  --kn-chrome: rgba(243, 243, 243, 0.72);
+  --kn-surface: rgba(255, 255, 255, 0.88);
+  --kn-raised: #ffffff;
+  --kn-border: rgba(0, 0, 0, 0.09);
+  --kn-border-strong: rgba(0, 0, 0, 0.18);
+  --kn-text: #1c1c1c;
+  --kn-muted: #666666;
+  /* ArcMD hoverFill：浅 black 0.045 → 深 white 0.07。 */
+  --kn-hover: rgb(var(--kn-ink-rgb) / calc(0.045 + 0.025 * var(--kn-darkness)));
+  --kn-active: rgb(var(--kn-ink-rgb) / calc(0.09 + 0.03 * var(--kn-darkness)));
+  --kn-accent: #0f6cbd;
+  --kn-accent-text: #ffffff;
+  --kn-accent-soft: rgba(15, 108, 189, 0.13);
+  /* 界面骨架（标题栏 / 侧栏 / 状态栏）用的强调色。默认就是用户选的强调色，
+     开了空间主题后由 `styles/space.css` 换成空间推导出的那套（WCAG 4.5:1）。 */
+  --kn-chrome-accent: var(--kn-accent);
+  --kn-chrome-accent-text: var(--kn-accent-text);
+  --kn-chrome-accent-soft: var(--kn-accent-soft);
+  --kn-danger: #c42b1c;
+  --kn-shadow: 0 10px 28px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(0, 0, 0, 0.08);
+
+  color-scheme: light;
+  font-family: var(--kn-font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--kn-text);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html.dark {
+  --kn-darkness: 1;
+  --kn-ink-rgb: 255 255 255;
+  --kn-chrome: rgba(32, 32, 32, 0.72);
+  --kn-surface: rgba(28, 28, 28, 0.9);
+  --kn-raised: #2b2b2b;
+  --kn-border: rgba(255, 255, 255, 0.09);
+  --kn-border-strong: rgba(255, 255, 255, 0.2);
+  --kn-text: #f0f0f0;
+  --kn-muted: #a8a8a8;
+  /* hover / active 由上面的公式算（darkness 已是 1）。 */
+  --kn-accent: #60cdff;
+  --kn-accent-text: #0b1418;
+  --kn-accent-soft: rgba(96, 205, 255, 0.16);
+  --kn-chrome-accent: var(--kn-accent);
+  --kn-chrome-accent-text: var(--kn-accent-text);
+  --kn-chrome-accent-soft: var(--kn-accent-soft);
+  --kn-danger: #ff99a4;
+  --kn-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
+
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent; /* 窗口是透明的，底色交给云母材质 */
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* 界面字体统一：表单控件、代码类标签默认不继承字体，全部拉回应用字体。 */
+button,
+input,
+select,
+textarea,
+kbd,
+code,
+pre,
+samp,
+tt {
+  font-family: inherit;
+}
+
+button:focus-visible,
+[tabindex]:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 1px;
+}
+
+/* 细滚动条：只有悬停或滚动时才明显 */
+.kn-tree,
+.kn-editor {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+}
+
+/* ── 应用外壳 ─────────────────────────────────────────── */
+
+.kn-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--kn-radius);
+  background: transparent;
+}
+
+.kn-app.is-maximized {
+  border-radius: 0;
+}
+
+.kn-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+/*
+ * 文件树默认收起，只由标题栏按钮 / Ctrl+B 展开，不再响应左边缘悬停。
+ * 右侧面板仍保留右边缘临时浮出：换上 .is-peek 后绝对定位浮在正文上面，
+ * 所以正文宽度不变、不会跳；鼠标离开面板时组件直接卸载，面板就收回去了。
+ */
+.kn-sidebar-slot,
+.kn-right-slot {
+  display: flex;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.kn-sidebar-slot.is-peek,
+.kn-right-slot.is-peek {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 40;
+  box-shadow: 0 0 0 1px var(--kn-border), 0 18px 48px rgba(0, 0, 0, 0.24);
+}
+
+.kn-right-slot.is-peek {
+  right: 0;
+  animation: kn-peek-right var(--kn-dur) var(--kn-ease-out);
+}
+
+@keyframes kn-peek-right {
+  from {
+    transform: translateX(14px);
+    opacity: 0.5;
+  }
+}
+
+.kn-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--kn-surface);
+}
+
+/*
+ * 写作区：左边紧贴着大纲列（ArticleOutline），右边是可弹性的正文列。
+ * 大纲不是右侧辅助面板（记忆 / 反向链接 / 标签仍在那里），也不盖住正文：
+ * 它是主区内部的一列，和正文一起分配主区的宽度。列本身最小宽 0，
+ * 窗口被压窄时先让正文列收，窄到放不下时大纲改成浮层（见下方 @media）。
+ */
+.kn-workbench {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.kn-editor {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/*
+ * 编辑区外面套了一层，专门给打字机模式放底部留白（`--kn-typewriter-pad`）。
+ * 这一层必须自己撑满 `.kn-main` 并把高度传下去，否则 `.kn-editor` 会长到内容高度、
+ * `overflow-y: auto` 形同虚设，长文既出不了滚动条，打字机也滚不动。
+ */
+.kn-editor-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kn-editor-hint {
+  position: absolute;
+  top: 120px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0 24px;
+  text-align: center;
+  color: var(--kn-muted);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+/* 欢迎页盖在主区域上时，把底下的空编辑器藏起来，免得占位文字透出来。 */
+.kn-main.is-hidden {
+  visibility: hidden;
+}
+
+.kn-editor.is-hidden {
+  visibility: hidden;
+}
+
+/* 记忆总览与复习界面盖在编辑区上面；编辑器保持挂载，只是不显示。 */
+.kn-memory-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--kn-surface);
+}
+
+.kn-memory-stage > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.kn-memory-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+/* ── 标题栏 ───────────────────────────────────────────── */
+
+.kn-titlebar {
+  flex: 0 0 var(--kn-titlebar-h);
+  display: flex;
+  align-items: center;
+  background: var(--kn-chrome);
+  border-bottom: 1px solid var(--kn-border);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kn-titlebar-left {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.kn-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--kn-text);
+  cursor: pointer;
+}
+
+.kn-icon-btn:hover {
+  background: var(--kn-hover);
+}
+
+.kn-icon-btn:active {
+  background: var(--kn-active);
+}
+
+.kn-menu-anchor {
+  position: relative;
+}
+
+.kn-vault-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kn-vault-btn:hover {
+  background: var(--kn-hover);
+}
+
+.kn-vault-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--kn-chrome-accent);
+}
+
+.kn-window-controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-self: stretch;
+}
+
+.kn-win-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--kn-text);
+  cursor: pointer;
+}
+
+.kn-win-btn:hover {
+  background: var(--kn-hover);
+}
+
+.kn-win-btn.is-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
+/* ── 菜单 ─────────────────────────────────────────────── */
+
+.kn-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  min-width: 176px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  box-shadow: var(--kn-shadow);
+  animation: kn-pop var(--kn-dur) var(--kn-ease-out);
+}
+
+.kn-context-menu {
+  position: fixed;
+}
+
+.kn-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-menu-item:hover {
+  background: var(--kn-hover);
+}
+
+.kn-menu-item:disabled {
+  color: var(--kn-muted);
+  cursor: default;
+}
+
+.kn-menu-item:disabled:hover {
+  background: none;
+}
+
+.kn-menu-item.is-danger {
+  color: var(--kn-danger);
+}
+
+.kn-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--kn-border);
+}
+
+/* 文件夹「排序方式」子菜单（ArcMD sidebar.go:3062-3085 sortMenu）：就地展开三项单选。 */
+.kn-menu-sub-toggle {
+  justify-content: flex-start;
+}
+
+.kn-menu-sub-arrow {
+  margin-left: auto;
+  opacity: 0.55;
+  transition: transform var(--kn-dur) var(--kn-ease-out);
+}
+
+.kn-menu-sub-toggle.is-open .kn-menu-sub-arrow {
+  transform: rotate(90deg);
+}
+
+.kn-menu-subitems {
+  display: flex;
+  flex-direction: column;
+}
+
+.kn-submenu-item {
+  padding-left: 13px;
+}
+
+.kn-menu-sub-check {
+  width: 14px;
+  flex: 0 0 14px;
+  opacity: 0;
+  color: var(--kn-chrome-accent);
+}
+
+.kn-submenu-item.is-checked .kn-menu-sub-check {
+  opacity: 1;
+}
+
+/* 库菜单：最近打开的那几项要放得下路径。 */
+.kn-vault-menu {
+  width: 330px;
+}
+
+.kn-menu-label {
+  margin: 6px 10px 2px;
+  font-size: 11px;
+  color: var(--kn-muted);
+}
+
+.kn-vault-entry {
+  height: auto;
+  padding: 5px 10px;
+}
+
+.kn-vault-entry-name {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-vault-entry.is-current .kn-vault-entry-name {
+  font-weight: 600;
+}
+
+.kn-vault-entry-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--kn-muted);
+  text-align: right;
+}
+
+/* 菜单里的勾选位：不选时也占位，标签才不会左右跳。 */
+.kn-menu-check {
+  width: 14px;
+  font-size: 11px;
+  line-height: 1;
+  /* 菜单底色是 raised，勾选符要用强调色本身；accent-text 是「强调色上的字」。 */
+  color: var(--kn-chrome-accent);
+}
+
+.kn-menu-key {
+  margin-left: auto;
+  padding-left: 16px;
+  font-size: 11px;
+  color: var(--kn-text-dim);
+}
+
+/* ── 侧栏与文件树 ─────────────────────────────────────── */
+
+.kn-sidebar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* 空间坞独立浮在左下角，不占文件树的布局；给树尾留出坞的高度，别让最后一行被盖住。 */
+  padding-bottom: 44px;
+  background: var(--kn-chrome);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kn-sidebar-head {
+  flex: 0 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 0 14px;
+}
+
+.kn-sidebar-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--kn-muted);
+}
+
+.kn-sidebar-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.kn-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 2px 4px 12px;
+  overflow-y: auto;
+}
+
+.kn-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding-right: 10px;
+  border-radius: 5px;
+  font-size: 13px;
+  cursor: default;
+  user-select: none;
+}
+
+/* 行间距 2 px（ArcMD §4.4）：相邻两行之间留 2px，首行仍贴树顶。 */
+.kn-tree-row + .kn-tree-row {
+  margin-top: 2px;
+}
+
+.kn-tree-row:hover {
+  background: var(--kn-hover);
+}
+
+.kn-tree-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--kn-chrome-accent);
+}
+
+.kn-tree-row.is-active {
+  background: var(--kn-chrome-accent-soft);
+  font-weight: 500;
+}
+
+/* 文件树里最近点选的文件夹/笔记：没有打开成标签页时，标出新建会落在哪儿。 */
+.kn-tree-row.is-focus {
+  background: var(--kn-hover);
+  box-shadow: inset 0 0 0 1px var(--kn-border-strong);
+}
+
+.kn-tree-row.is-editing {
+  background: none;
+}
+
+/* ── 拖拽移动 ─────────────────────────────────────────── */
+
+/* 正在拖的那一行：留个位置，但明显淡下去。 */
+.kn-tree-row.is-drag-source {
+  opacity: 0.45;
+}
+
+/* 松手会放进去的文件夹。 */
+.kn-tree-row.is-drop-target {
+  background: var(--kn-chrome-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--kn-chrome-accent);
+}
+
+/* 拖到树的空白处 = 移到库根目录，整块树给个提示。 */
+.kn-tree.is-drop-root {
+  border-radius: 6px;
+  background: var(--kn-chrome-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--kn-accent);
+}
+
+body.is-tree-dragging,
+body.is-tree-dragging * {
+  cursor: grabbing !important;
+}
+
+/* 跟着指针走的小标签。位置由控制器直接改 transform，不走 React 重渲染。 */
+.kn-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 5px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  box-shadow: var(--kn-shadow);
+  color: var(--kn-text);
+  font-size: 13px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.kn-drag-ghost.is-invalid {
+  opacity: 0.5;
+}
+
+.kn-drag-ghost span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-tree-twisty {
+  flex: 0 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--kn-muted);
+}
+
+.kn-tree-icon {
+  flex: 0 0 auto;
+  color: var(--kn-muted);
+}
+
+.kn-tree-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 文件树行尾的记忆强度点 */
+.kn-tree-mem {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kn-mem-good, #3fa56b);
+}
+
+.kn-tree-mem.is-yellow {
+  background: var(--kn-mem-warn, #d69a1f);
+}
+
+.kn-tree-mem.is-red {
+  background: var(--kn-mem-bad, #e05245);
+}
+
+.kn-tree-row .kn-dot {
+  flex: 0 0 auto;
+}
+
+.kn-tree-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--kn-accent);
+  border-radius: 5px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.kn-tree-empty {
+  margin: 0;
+  padding: 18px 12px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.kn-splitter {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 4px;
+  margin: 0 -2px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.kn-splitter:hover,
+.kn-splitter:focus-visible {
+  background: var(--kn-accent-soft);
+  outline: none;
+}
+
+/* ── 欢迎页 ───────────────────────────────────────────── */
+
+.kn-welcome {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--kn-surface);
+}
+
+.kn-welcome-card {
+  box-sizing: border-box;
+  width: min(600px, calc(100% - 48px));
+  max-height: calc(100% - 32px);
+  padding: 24px 28px;
+  overflow-y: auto;
+  text-align: center;
+}
+
+.kn-welcome-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+.kn-welcome-title {
+  margin: 14px 0 2px;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.kn-welcome-sub {
+  margin: 0 0 24px;
+  color: var(--kn-muted);
+}
+
+.kn-welcome-note {
+  margin: 0;
+  color: var(--kn-muted);
+}
+
+.kn-welcome-error {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(196, 43, 28, 0.1);
+  color: var(--kn-danger);
+  font-size: 13px;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+.kn-welcome-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.kn-welcome-guide {
+  margin-top: 24px;
+  padding: 14px 16px;
+  border: 1px solid var(--kn-border);
+  border-radius: 10px;
+  background: var(--kn-raised);
+  text-align: left;
+}
+
+.kn-welcome-guide h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.kn-welcome-guide ul {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kn-welcome-guide li {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 8px;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-welcome-guide b {
+  color: var(--kn-text);
+}
+
+.kn-welcome-recent {
+  margin-top: 28px;
+  text-align: left;
+}
+
+.kn-welcome-recent-title {
+  margin: 0 0 6px;
+  padding-left: 8px;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-welcome-recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kn-welcome-recent button {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-welcome-recent button:hover {
+  background: var(--kn-hover);
+}
+
+.kn-welcome-recent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.kn-welcome-recent-path {
+  grid-column: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+/* ── 按钮、对话框、提示 ───────────────────────────────── */
+
+.kn-btn {
+  height: 32px;
+  padding: 0 18px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.kn-btn:hover {
+  background: var(--kn-hover);
+}
+
+.kn-btn.is-primary {
+  border-color: transparent;
+  background: var(--kn-accent);
+  color: var(--kn-accent-text);
+}
+
+.kn-btn.is-primary:hover {
+  filter: brightness(1.08);
+}
+
+.kn-btn.is-primary.is-danger {
+  background: var(--kn-danger);
+  color: #ffffff;
+}
+
+.kn-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.kn-conflict-backdrop {
+  z-index: 110;
+}
+
+.kn-conflict-backdrop.is-suspended {
+  visibility: hidden;
+}
+
+.kn-graph-load-error {
+  width: fit-content;
+  margin: auto;
+  padding: 14px 20px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  box-shadow: var(--kn-shadow);
+}
+
+.kn-graph-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(4px);
+}
+
+.kn-graph {
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, 100%);
+  height: min(800px, 100%);
+  min-height: 360px;
+  overflow: hidden;
+  border: 1px solid var(--kn-border);
+  border-radius: 12px;
+  background: var(--kn-surface);
+  box-shadow: var(--kn-shadow);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .kn-graph {
+    background: var(--kn-raised);
+  }
+
+  .kn-graph-backdrop {
+    backdrop-filter: none;
+    background: rgba(0, 0, 0, 0.55);
+  }
+}
+
+.kn-graph-head,
+.kn-graph-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-graph-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--kn-accent);
+}
+
+.kn-graph-heading h2,
+.kn-graph-heading p {
+  margin: 0;
+}
+
+.kn-graph-heading h2 {
+  color: var(--kn-text);
+  font-size: 15px;
+}
+
+.kn-graph-heading p {
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-graph-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  max-width: 420px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 9px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  color: var(--kn-muted);
+}
+
+.kn-graph-search input {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.kn-graph-search kbd {
+  flex: 0 0 auto;
+  color: var(--kn-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.kn-graph-canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  background-image: radial-gradient(var(--kn-border-strong) 0.7px, transparent 0.7px);
+  background-size: 20px 20px;
+}
+
+.kn-graph-canvas-wrap.is-panning {
+  cursor: grabbing;
+}
+
+.kn-graph-canvas {
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.kn-graph-edge {
+  stroke: var(--kn-accent);
+  stroke-opacity: 0.3;
+  transition: opacity var(--kn-dur) var(--kn-ease-out);
+}
+
+.kn-graph-edge.is-dim {
+  opacity: 0.08;
+}
+
+.kn-graph-node {
+  cursor: pointer;
+  transition: opacity var(--kn-dur) var(--kn-ease-out);
+}
+
+.kn-graph-node circle {
+  fill: var(--kn-accent);
+  fill-opacity: 0.72;
+  stroke: var(--kn-surface);
+  stroke-width: 2;
+}
+
+.kn-graph-node.is-memory-green circle {
+  fill: var(--kn-mem-good, #3fa56b);
+}
+
+.kn-graph-node.is-memory-yellow circle {
+  fill: var(--kn-mem-warn, #d69a1f);
+}
+
+.kn-graph-node.is-memory-red circle {
+  fill: var(--kn-mem-bad, #e05245);
+}
+
+.kn-graph-node text {
+  fill: var(--kn-text);
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--kn-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.kn-graph-node.is-active circle {
+  fill: #e59b28;
+  stroke: #fff1cf;
+  stroke-width: 3;
+}
+
+.kn-graph-node.is-active.is-memory-green circle {
+  fill: var(--kn-mem-good, #3fa56b);
+  stroke: #e7fff0;
+}
+
+.kn-graph-node.is-active.is-memory-yellow circle {
+  fill: var(--kn-mem-warn, #d69a1f);
+  stroke: #fff5dd;
+}
+
+.kn-graph-node.is-active.is-memory-red circle {
+  fill: var(--kn-mem-bad, #e05245);
+  stroke: #fff0ed;
+}
+
+.kn-graph-node.is-dim {
+  opacity: 0.18;
+}
+
+.kn-graph-node:focus-visible circle {
+  stroke: var(--kn-text);
+}
+
+.kn-graph-empty {
+  display: grid;
+  flex: 1 1 auto;
+  place-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--kn-muted);
+  text-align: center;
+}
+
+.kn-graph-truncated {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  margin: 0;
+  color: var(--kn-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.kn-graph-foot {
+  justify-content: space-between;
+  border-top: 1px solid var(--kn-border);
+  border-bottom: 0;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-graph-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.kn-graph-actions > .kn-btn {
+  flex: 0 0 auto;
+}
+
+.kn-graph-actions > .kn-btn.is-primary {
+  min-width: 132px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.kn-graph-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--kn-muted);
+  white-space: nowrap;
+}
+
+.kn-graph-legend::before {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 50%;
+  content: "";
+}
+
+.kn-graph-legend.is-green::before {
+  background: var(--kn-mem-good, #3fa56b);
+}
+
+.kn-graph-legend.is-yellow::before {
+  background: var(--kn-mem-warn, #d69a1f);
+}
+
+.kn-graph-legend.is-red::before {
+  background: var(--kn-mem-bad, #e05245);
+}
+
+.kn-graph-reset {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 11px;
+  white-space: nowrap;
+}
+
+.kn-graph-legend.is-green {
+  color: var(--kn-mem-good, #3fa56b);
+}
+
+.kn-graph-legend.is-yellow {
+  color: var(--kn-mem-warn, #d69a1f);
+}
+
+.kn-graph-legend.is-red {
+  color: var(--kn-mem-bad, #e05245);
+}
+
+@media (max-width: 780px) {
+  .kn-graph-backdrop {
+    padding: 12px;
+  }
+
+  .kn-graph {
+    width: 100%;
+    height: calc(100% - 8px);
+    min-height: 300px;
+  }
+
+  .kn-graph-head,
+  .kn-graph-foot {
+    flex-wrap: wrap;
+  }
+
+  .kn-graph-search {
+    order: 1;
+    max-width: none;
+    flex-basis: calc(100% - 50px);
+    margin-left: 0;
+  }
+
+  .kn-graph-foot {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .kn-graph-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .kn-graph-legend {
+    font-size: 10px;
+  }
+}
+
+.kn-conflict {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(1050px, calc(100% - 48px));
+  max-height: calc(100% - 48px);
+}
+
+.kn-conflict-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-height: 0;
+}
+
+.kn-conflict-compare article {
+  min-width: 0;
+}
+
+.kn-conflict-compare h3 {
+  margin: 0 0 5px;
+  font-size: 12px;
+}
+
+.kn-conflict-compare pre {
+  box-sizing: border-box;
+  max-height: min(48vh, 520px);
+  min-height: 180px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--kn-border);
+  border-radius: 7px;
+  background: var(--kn-surface);
+  font: 12px/1.65 var(--kn-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kn-conflict-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.kn-conflict-note {
+  margin: 10px 0 0;
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .kn-conflict-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.kn-dialog {
+  width: min(400px, calc(100% - 48px));
+  padding: 22px 22px 18px;
+  border-radius: 10px;
+  background: var(--kn-raised);
+  box-shadow: var(--kn-shadow);
+  animation: kn-pop var(--kn-dur-pop) var(--kn-ease-out);
+}
+
+.kn-dialog-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.kn-dialog-message {
+  margin: 0 0 14px;
+  color: var(--kn-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.kn-dialog-field {
+  display: block;
+}
+
+.kn-dialog-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-dialog-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font: inherit;
+  outline: none;
+}
+
+.kn-dialog-textarea {
+  min-height: 132px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.kn-dialog-input:focus {
+  border-color: var(--kn-accent);
+  box-shadow: 0 0 0 2px var(--kn-accent-soft);
+}
+
+.kn-dialog-input.is-error {
+  border-color: var(--kn-danger);
+}
+
+.kn-dialog-error {
+  margin: 6px 0 0;
+  color: var(--kn-danger);
+  font-size: 12px;
+}
+
+.kn-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.kn-toast {
+  position: fixed;
+  left: 50%;
+  /* 放在顶部：底部中间是复习页的打分按钮，提示不能盖住它们。 */
+  top: 56px;
+  z-index: 90;
+  max-width: min(560px, calc(100% - 48px));
+  padding: 9px 16px;
+  border-radius: 8px;
+  background: var(--kn-raised);
+  box-shadow: var(--kn-shadow);
+  font-size: 13px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: kn-rise var(--kn-dur) var(--kn-ease-out);
+}
+
+/* ── 窗口缩放边框 ─────────────────────────────────────── */
+
+.kn-resize {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+}
+
+.kn-resize > div {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.kn-resize-North,
+.kn-resize-South {
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  cursor: ns-resize;
+}
+
+.kn-resize-North {
+  top: 0;
+}
+
+.kn-resize-South {
+  bottom: 0;
+}
+
+.kn-resize-West,
+.kn-resize-East {
+  top: 8px;
+  bottom: 8px;
+  width: 4px;
+  cursor: ew-resize;
+}
+
+.kn-resize-West {
+  left: 0;
+}
+
+.kn-resize-East {
+  right: 0;
+}
+
+.kn-resize-NorthEast,
+.kn-resize-NorthWest,
+.kn-resize-SouthEast,
+.kn-resize-SouthWest {
+  width: 10px;
+  height: 10px;
+}
+
+.kn-resize-NorthEast {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.kn-resize-NorthWest {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.kn-resize-SouthEast {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+.kn-resize-SouthWest {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+@keyframes kn-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes kn-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kn-menu,
+  .kn-dialog,
+  .kn-toast {
+    animation: none;
+  }
+}
+
+/* ── 编辑区 ───────────────────────────────────────────── */
+
+.kn-editor .milkdown {
+  /* 正文和标题用界面字体，代码块仍然等宽。 */
+  --crepe-font-default: var(--kn-font-ui);
+  --crepe-font-title: "Segoe UI Variable Display", "Segoe UI",
+    "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Serif",
+    sans-serif;
+  --crepe-font-code: var(--kn-font-mono);
+
+  max-width: 900px;
+  margin: 0 auto;
+  /* 纸色与文字色走设置里的变量（`src/lib/docStyle.ts`），明暗各一套值。 */
+  background: var(--kn-doc-paper-light, transparent);
+  color: var(--kn-doc-ink-light, inherit);
+}
+
+html.dark .kn-editor .milkdown {
+  background: var(--kn-doc-paper-dark, transparent);
+  color: var(--kn-doc-ink-dark, inherit);
+}
+
+.kn-editor .milkdown .ProseMirror {
+  padding: 40px 56px 160px;
+  /* 排版走设置里的 CSS 变量（`src/lib/docStyle.ts`），没设置过就是改动前的实测值。 */
+  font-size: var(--kn-doc-size, 16px);
+  line-height: var(--kn-doc-leading, 1.75);
+  font-weight: var(--kn-doc-weight, 400);
+}
+
+.kn-editor .milkdown .ProseMirror p {
+  line-height: var(--kn-doc-leading, 1.75);
+}
+
+/* 标题色与普通引用块的次要色（ArcMD StylePalette 的 HeadingText / Muted）。
+   引用卡片自带配色，不受这里的次要色影响。 */
+.kn-editor .milkdown .ProseMirror h1,
+.kn-editor .milkdown .ProseMirror h2,
+.kn-editor .milkdown .ProseMirror h3,
+.kn-editor .milkdown .ProseMirror h4,
+.kn-editor .milkdown .ProseMirror h5,
+.kn-editor .milkdown .ProseMirror h6 {
+  color: var(--kn-doc-heading-light, inherit);
+}
+
+html.dark .kn-editor .milkdown .ProseMirror h1,
+html.dark .kn-editor .milkdown .ProseMirror h2,
+html.dark .kn-editor .milkdown .ProseMirror h3,
+html.dark .kn-editor .milkdown .ProseMirror h4,
+html.dark .kn-editor .milkdown .ProseMirror h5,
+html.dark .kn-editor .milkdown .ProseMirror h6 {
+  color: var(--kn-doc-heading-dark, inherit);
+}
+
+.kn-editor .milkdown .ProseMirror blockquote:not(.kn-callout) {
+  color: var(--kn-doc-muted-light, inherit);
+}
+
+html.dark .kn-editor .milkdown .ProseMirror blockquote:not(.kn-callout) {
+  color: var(--kn-doc-muted-dark, inherit);
+}
+
+/* ── 标题与正文的间距 ───────────────────────────────────────
+   Crepe 的 reset 只给标题留了 `margin-top`，下面一点空隙都没有：
+   标题和紧跟其后的正文贴在一起，正文看着像被标题「吸」了上去。
+标题越大越明显（h1 字号 2.625em，字面几乎顶到下沿），所以下面按级别补一份间距。
+上面留得比下面多，标题才是跟着上一段走的，不会显得孤立。 */
+
+.kn-editor .milkdown .ProseMirror h1,
+.kn-editor .milkdown .ProseMirror h2,
+.kn-editor .milkdown .ProseMirror h3,
+.kn-editor .milkdown .ProseMirror h4,
+.kn-editor .milkdown .ProseMirror h5,
+.kn-editor .milkdown .ProseMirror h6 {
+  padding-bottom: 0.25em;
+  /* 标题字重也走设置：Crepe 原样是 400（层级靠字号拉），想要更粗在这里统一给。 */
+  font-weight: var(--kn-doc-heading-weight, 400);
+}
+
+.kn-editor .milkdown .ProseMirror h1 {
+  margin-bottom: 16px;
+}
+
+.kn-editor .milkdown .ProseMirror h2 {
+  margin-bottom: 14px;
+}
+
+.kn-editor .milkdown .ProseMirror h3 {
+  margin-bottom: 12px;
+}
+
+/* h4 以下字号和正文接近，只补一点点，多了反而断开层级。 */
+.kn-editor .milkdown .ProseMirror h4,
+.kn-editor .milkdown .ProseMirror h5,
+.kn-editor .milkdown .ProseMirror h6 {
+  margin-bottom: 8px;
+}
+
+/* 自定义节点的样式要压过 `.milkdown * { margin: 0; padding: 0 }` */
+
+.kn-editor .kn-frontmatter {
+  margin: 0 0 28px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-chrome);
+  overflow: hidden;
+}
+
+.kn-editor .kn-frontmatter::before {
+  content: "YAML frontmatter";
+  display: block;
+  padding: 6px 14px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--kn-muted);
+  border-bottom: 1px solid var(--kn-border);
+  user-select: none;
+}
+
+.kn-editor .kn-frontmatter code {
+  display: block;
+  padding: 10px 14px;
+  background: none;
+  color: var(--kn-text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.kn-editor .kn-wikilink {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ── Mermaid 图 ─────────────────────────────────────────────
+   图是 `renderPreview` 交给代码块的 HTMLElement（见 src/editor/mermaid.ts）。
+   mermaid 输出的 svg 会带写死的 width/height，mermaid.ts 里已经清掉换成自适应，
+   这里再兜一层：宽度撑满、太高就自己滚。像那种十几步的时序图能到 700px 以上，
+   不限高就会把整篇笔记顶下去，最后几条消息还得靠滚页面才看得到。 */
+
+.kn-editor .kn-mermaid {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px 8px;
+  border-radius: 8px;
+  background: var(--kn-chrome);
+}
+
+.kn-editor .kn-mermaid svg {
+  display: block;
+  margin: 0 auto;
+}
+
+/* 画图期间：别闪一下空白，占个位子说明在做事。 */
+.kn-editor .kn-mermaid.is-loading,
+.kn-editor .kn-mermaid.is-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+
+.kn-editor .kn-mermaid.is-empty {
+  background: none;
+  border: 1px dashed var(--kn-border);
+}
+
+/* 语法错误：说清楚哪一行、哪一段，不要把 mermaid 那一长串文法糊上来。 */
+.kn-editor .kn-mermaid.is-error {
+  background: none;
+  border: 1px solid var(--kn-border);
+  padding: 12px 14px;
+}
+
+.kn-editor .kn-mermaid-error-line {
+  color: var(--kn-danger);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.kn-editor .kn-mermaid-error-detail {
+  margin: 0;
+  font-family: var(--kn-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--kn-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kn-editor .kn-wikilink.ProseMirror-selectednode {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 1px;
+}
+
+.kn-editor .kn-tag {
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  cursor: pointer;
+}
+
+/* ── callout（`> [!NOTE]`）─────────────────────────────────
+   装饰器只往引用块上加类名，源码一个字节都没动（详见 PLAN §32）。
+   颜色按 data-callout 分五种；小标题由装饰器写在 data-label 上。
+
+   选择器一律写成 `.kn-editor .milkdown .ProseMirror …`（0,4,0 起）：Crepe 主题是运行时
+   注入的 `.milkdown .ProseMirror blockquote`（0,2,1），App.css 先加载，权重相等或更低
+   一定输。实测被压住的是 `padding-left: 40px`、`padding-top/bottom: 0` 和
+   `blockquote::before { content: ""; position: absolute; width: 4px; … }`——小标题因此不显示。 */
+
+.kn-editor .milkdown .ProseMirror .kn-callout {
+  --kn-callout-ink: var(--kn-accent);
+  box-sizing: border-box;
+  margin: 18px 0;
+  padding: 11px 16px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--kn-callout-ink) 22%, transparent);
+  border-left: 3px solid var(--kn-callout-ink);
+  background: color-mix(in srgb, var(--kn-callout-ink) 7%, transparent);
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout[data-callout="tip"] {
+  --kn-callout-ink: #107c41;
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout[data-callout="important"] {
+  --kn-callout-ink: #6b4fbb;
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout[data-callout="warning"] {
+  --kn-callout-ink: #b7791f;
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout[data-callout="caution"] {
+  --kn-callout-ink: var(--kn-danger);
+}
+
+html.dark .kn-editor .milkdown .ProseMirror .kn-callout[data-callout="tip"] {
+  --kn-callout-ink: #6ccb5f;
+}
+
+html.dark .kn-editor .milkdown .ProseMirror .kn-callout[data-callout="important"] {
+  --kn-callout-ink: #b4a0ff;
+}
+
+html.dark .kn-editor .milkdown .ProseMirror .kn-callout[data-callout="warning"] {
+  --kn-callout-ink: #ff9a4a;
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout::before {
+  content: attr(data-label);
+  display: block;
+  /* Crepe 的引用条和这里抢同一个伪元素，逐条复位成普通文本行。 */
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  background: none;
+  margin-bottom: 4px;
+  font-family: var(--kn-font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  color: var(--kn-callout-ink);
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout > p:first-of-type {
+  margin-top: 0;
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout > p:last-of-type {
+  margin-bottom: 0;
+}
+
+/* 光标不在这个卡片里时，`[!NOTE]` 收起来（卡片已经用小标题说明了）；
+   光标进来就原样显示，能照常逐字改。 */
+.kn-editor .milkdown .ProseMirror .kn-callout-marker:not(.is-editing) {
+  display: none;
+}
+
+.kn-editor .milkdown .ProseMirror .kn-callout-marker.is-editing {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--kn-callout-ink) 16%, transparent);
+  color: var(--kn-callout-ink);
+  font-family: var(--kn-font-mono);
+  font-size: 0.85em;
+}
+
+/* ── 列表符号、表格 ───────────────────────────────────────
+   列表符号跟着强调色走（Arc 的观感：一行蓝点）；表格斑马纹 + 表头加重。 */
+
+.kn-editor .milkdown .ProseMirror li::marker {
+  color: var(--kn-accent);
+}
+
+/* Crepe 的表格实体是 `table.children > tbody > tr[data-is-header]`：表头没有 thead，
+   是 tbody 里第一行加 `data-is-header`，所以选择器直接盯这个属性，而不是 `thead th`。 */
+.kn-editor .milkdown .ProseMirror .table-wrapper table.children {
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.kn-editor .milkdown .ProseMirror table.children tr[data-is-header] th {
+  font-weight: var(--kn-doc-table-header-weight, 600);
+  background: color-mix(in srgb, var(--kn-text) 5%, transparent);
+}
+
+.kn-editor .milkdown .ProseMirror table.children tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--kn-text) 3%, transparent);
+}
+
+/* 单元格对齐：设置里的「表格对齐」，表头一起跟着，免得表头居中、内容却靠左。
+   markdown 里写 `:---:` 的列会带内联 style，那条优先级更高，列自己的对齐不会被覆盖。 */
+.kn-editor .milkdown .ProseMirror table.children th,
+.kn-editor .milkdown .ProseMirror table.children td {
+  text-align: var(--kn-doc-table-align, left);
+}
+
+/* ── 代码块行号 ───────────────────────────────────────────
+   Crepe 的代码块是 node view：可见的 `<pre>` 只是它画出来的静态 DOM（装饰器插不进去），
+   代码文字又是高亮器运行期异步替换进去的（形状不保证稳定，counter 没有可靠落点）。
+   行号由 `codeGutter.ts` 的视图插件写成 `data-kn-numbers`，
+   这里用 `content: attr(...)` + `white-space: pre` 画到左侧。
+   line-height 必须和代码行一致，acceptance 里有一项就在比对这两个 computed 值。 */
+
+.kn-editor .milkdown .ProseMirror .milkdown-code-block pre {
+  position: relative;
+  padding-left: 46px;
+}
+
+/* 行号挂 `code::before`（不是 `pre::before`）：这样它继承代码自己的 font/line-height，
+   两者的 computed line-height 永远相等，不用手写数字去猜对齐。
+   `float: left` + `margin-left: -46px` 把它放进 `pre` 的 padding 区，
+   和代码第一行同顶，也不会让代码绕排。 */
+.kn-editor .milkdown .ProseMirror .milkdown-code-block pre > code[data-kn-numbers]::before {
+  content: attr(data-kn-numbers);
+  float: left;
+  width: 34px;
+  margin-left: -46px;
+  text-align: right;
+  white-space: pre;
+  color: color-mix(in srgb, var(--kn-text) 38%, transparent);
+  pointer-events: none;
+  user-select: none;
+}
+
+
+/* ── 标题栏右侧按钮 ───────────────────────────────────── */
+
+.kn-titlebar-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+
+.kn-icon-btn.is-on {
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+/* ── 右侧面板 ─────────────────────────────────────────── */
+
+.kn-right {
+  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--kn-border);
+  background: var(--kn-chrome);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+}
+
+.kn-panel-section {
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: none;
+  color: var(--kn-muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-panel-head:hover {
+  background: var(--kn-hover);
+}
+
+.kn-panel-title {
+  flex: 1 1 auto;
+  color: var(--kn-text);
+  font-weight: 600;
+}
+
+.kn-panel-count {
+  flex: 0 0 auto;
+  color: var(--kn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-panel-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0 6px 8px;
+}
+
+.kn-panel-empty {
+  margin: 0;
+  padding: 6px 8px 8px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.kn-panel-filter {
+  box-sizing: border-box;
+  width: calc(100% - 12px);
+  margin: 2px 6px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.kn-panel-filter:focus {
+  border-color: var(--kn-accent);
+  outline: 2px solid var(--kn-accent-soft);
+}
+
+.kn-panel-more {
+  margin: 4px 8px 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-panel-more:hover {
+  background: var(--kn-hover);
+}
+
+/* ── 写作区左边的大纲列（ArcMD internal/editor/outline.go）───────────────
+   取值出处：宽 248（outline.go:30）；行高 28、字号 14、缩进 12、圆角 6、
+   指示条内缩 6（: 默认密度 metrics）；面板顶部 12、左右内边距 16 / 12、
+   底部 16、间距 8；非当前项沿用正文墨色 72% 不透明度，当前项用强调色 +
+   8% 强调底色 + 2.5px 指示条（left:1，top/bottom:barInset，圆角 1.5）。
+   不沿用 ArcMD 的名字 / 图标，只是同一套几何与材质阶梯。 */
+.kn-outline-rail {
+  box-sizing: border-box;
+  flex: 0 0 248px;
+  width: 248px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 12px 16px 16px;
+  gap: 8px;
+  background: var(--kn-surface);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.35) transparent;
+}
+
+/* 文件树收起时，空间坞仍固定在左下角；它只盖住大纲列底部预留的空白，不压住任何条目。 */
+.kn-app.is-dock-floating .kn-outline-rail {
+  padding-bottom: 60px;
+}
+
+.kn-outline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: color-mix(in srgb, var(--kn-text) 72%, transparent);
+}
+
+.kn-outline-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--kn-text) 50%, transparent);
+}
+
+.kn-outline-overflow {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.35) transparent;
+  /* 顶 / 底各 6 给当前项的指示条留位置，避免被滚动容器裁掉。 */
+  padding: 6px 0;
+}
+
+.kn-outline-empty {
+  margin: 4px 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--kn-text) 50%, transparent);
+}
+
+.kn-outline-item {
+  display: block;
+  position: relative;
+  flex: 0 0 28px;
+  height: 28px;
+  line-height: 28px;
+  width: 100%;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: color-mix(in srgb, var(--kn-text) 72%, transparent);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.kn-outline-item:hover {
+  background: color-mix(in srgb, var(--kn-text) 5%, transparent);
+}
+
+.kn-outline-item.is-active {
+  background: color-mix(in srgb, var(--kn-accent) 8%, transparent);
+  color: var(--kn-accent);
+}
+
+/* 当前项的左侧指示条：2.5px 宽，向内缩 6（答案在 padding 以外的伪元素上）。 */
+.kn-outline-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: 1.5px;
+  background: var(--kn-accent);
+}
+
+/* 键盘可达性：按钮本身保留焦点框，但用主题的强调色。 */
+.kn-outline-item:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: -2px;
+}
+
+/*
+ * 窄窗：正文被压到放不下时，大纲悬浮在左侧（覆盖在正文上、底部留一条边），
+ * 不占正文宽度；这是 ArcMD outline.go:30-34 的 minPage 600 规则。
+ * 1200 宽的默认窗口远高于这个阈值，走常驻列。
+ */
+@media (max-width: 760px) {
+  .kn-outline-rail {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    bottom: 8px;
+    z-index: 8;
+    width: 200px;
+    flex-basis: 200px;
+    border: 1px solid var(--kn-border);
+    border-radius: 8px;
+    box-shadow: var(--kn-shadow, 0 8px 24px rgba(0, 0, 0, 0.16));
+  }
+}
+
+.kn-backlink {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-backlink:hover {
+  background: var(--kn-hover);
+}
+
+.kn-backlink-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--kn-muted);
+}
+
+.kn-backlink-title {
+  color: var(--kn-text);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-backlink-rel {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--kn-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.kn-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 999px;
+  background: var(--kn-raised);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-tag-chip:hover {
+  border-color: var(--kn-accent);
+  color: var(--kn-accent);
+}
+
+.kn-tag-count {
+  color: var(--kn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 命令面板 ─────────────────────────────────────────── */
+
+.kn-palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: var(--kn-scrim);
+  animation: kn-fade var(--kn-dur) var(--kn-ease-out);
+}
+
+.kn-palette {
+  display: flex;
+  flex-direction: column;
+  width: min(680px, calc(100% - 32px));
+  max-height: calc(100vh - 96px);
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 26px;
+  /* ArcMD 的命令面板是毛玻璃（§4.2）：面板半透明 + 背景模糊，顶上再压一道柔和高光。 */
+  background: color-mix(in srgb, var(--kn-raised) 72%, transparent);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: var(--kn-shadow), inset 0 1px 0 rgb(255 255 255 / calc(0.55 - 0.35 * var(--kn-darkness)));
+  overflow: hidden;
+  animation: kn-pop var(--kn-dur) var(--kn-ease-out);
+}
+
+.kn-palette-input {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--kn-border);
+  color: var(--kn-muted);
+}
+
+.kn-palette-input input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.kn-palette-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+  position: relative;
+  min-height: 0;
+  max-height: max(80px, calc(100vh - 190px));
+}
+
+.kn-palette-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  /* ArcMD palette.go:1091：活动行圆角 7、强调色 16%，底色切换 90ms 用同一曲线。 */
+  border-radius: 7px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--kn-dur-quick) var(--kn-ease-out),
+    transform var(--kn-dur-press) var(--kn-ease-out);
+}
+
+.kn-palette-item.is-active {
+  /* ArcMD palette.go:1091：活动行是强调色 16% 的淡蓝（#E4EDFA 那一档），不是灰。 */
+  background: none;
+}
+
+/* 选中胶囊：ArcMD 用一个共享元素在行之间滑过去（palette.go:1091，90ms EaseOut）。 */
+.kn-palette-pill {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--kn-accent) 16%, transparent);
+  pointer-events: none;
+  transition: transform var(--kn-dur-quick) var(--kn-ease-out), height var(--kn-dur-quick) var(--kn-ease-out);
+}
+
+/* 分组小标签（ArcMD palette.go:1094：FontSize 11 / TextMuted / Width 64）。 */
+.kn-palette-kind {
+  flex: none;
+  width: 64px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--kn-muted);
+}
+
+.kn-palette-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--kn-muted);
+}
+
+.kn-palette-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--kn-text);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-palette-rel,
+.kn-palette-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--kn-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-palette-line {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  /* 对齐 kind 字列（64）后面的标题，不再是为行首图标留的 22px。 */
+  padding-left: 74px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.kn-palette-lineno {
+  flex: 0 0 auto;
+  min-width: 2em;
+  text-align: right;
+  color: var(--kn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-palette-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-palette-text mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-palette-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--kn-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ── [[ 补全浮层 ─────────────────────────────────────── */
+
+.kn-suggest {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 8px;
+  background: var(--kn-raised);
+  box-shadow: var(--kn-shadow);
+  overflow-y: auto;
+  animation: kn-pop var(--kn-dur-quick) var(--kn-ease-out);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+}
+
+.kn-suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--kn-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-suggest-item.is-active {
+  background: var(--kn-hover);
+}
+
+.kn-suggest-title {
+  color: var(--kn-text);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-suggest-title.is-emoji {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.kn-suggest-rel {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--kn-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-suggest-empty {
+  padding: 8px 10px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@keyframes kn-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kn-palette-backdrop,
+  .kn-palette,
+  .kn-suggest {
+    animation: none;
+  }
+}
+
+/* ── 按压反馈 ─────────────────────────────────────────── */
+/* ArcMD 用 Pressed(Scale(.92)) + dbSpringPress（internal/dbview/motion.go）；
+   CSS 的 :active 只做即时缩放，弹簧曲线不复现，见 PLAN.md §47。 */
+.kn-sidebar-new:active,
+.kn-dock-dot:active,
+.kn-home-card:active,
+.kn-home-search:active,
+.kn-home-primary:active,
+.kn-menu-item:active,
+.kn-palette-item:active,
+.kn-mode-btn:active,
+.kn-doc-preset:active,
+.kn-space-btn:active,
+.kn-accent-btn:active,
+.kn-doc-align-btn:active,
+.kn-doc-reset:active {
+  transform: scale(0.92);
+}
+
+/* ── §53 细节：图标尺寸纪律 + 新骨架与首页的动效回路 ──────────────────────
+   图标只认三档：主控 16（标题栏按钮、46px 置顶卡、空间坞加号）、
+   行内 15（菜单项、搜索胶囊、库名、空间坞未选）、小控 14（22px 工具按钮、行内提示）；
+   空间坞选中照 ArcMD spaceBarGlyph 用 17 px 强调色；
+   过渡用 ArcMD 的 dbEaseOut 与 110ms 档（internal/dbview/motion.go），
+   按压沿用上面那组 Scale(.92)。 */
+.kn-sidebar-new,
+.kn-dock-dot,
+.kn-home-card,
+.kn-home-search,
+.kn-home-primary {
+  transition:
+    background-color var(--kn-dur-fast) var(--kn-ease-out),
+    border-color var(--kn-dur-fast) var(--kn-ease-out),
+    color var(--kn-dur-fast) var(--kn-ease-out),
+    opacity var(--kn-dur-fast) var(--kn-ease-out),
+    transform var(--kn-dur-fast) var(--kn-ease-out);
+}
+
+/* ── §49 步骤①：玻璃窗口 ───────────────────────────────────────────────
+   窗口本身就是 transparent + mica（src-tauri/tauri.conf.json:22-26），这里把面板改成
+   浮在玻璃上的圆角卡片：四周留白 10、主区圆角 10、1px 细边，标题栏与状态栏直接透出玻璃。
+   圆角与描边的出处是 ArcMD 的主文档卡（internal/app/view.go:734：Key("card") + Radius(10) +
+   1px 边）；ArcMD 的侧栏与右栏不是卡片，所以侧栏在玻璃模式下只透出玻璃、不加卡片描边
+   （右栏是 KN 自己的内容面板，保留卡片）。根节点上的 .kn-glass 由设置里的「玻璃窗口」
+   开关控制（默认开）。 */
+html.kn-glass .kn-app {
+  padding: 10px;
+  gap: 10px;
+}
+
+html.kn-glass .kn-app.is-maximized {
+  padding: 6px;
+  gap: 6px;
+}
+
+html.kn-glass .kn-titlebar {
+  background: transparent;
+  border-bottom: none;
+}
+
+html.kn-glass .kn-body {
+  gap: 10px;
+}
+
+html.kn-glass .kn-main,
+html.kn-glass .kn-right,
+html.kn-glass .kn-memory-stage {
+  border-radius: 10px;
+  border: 1px solid var(--kn-border);
+  box-shadow: 0 4px 14px rgb(0 0 0 / calc(0.1 + 0.25 * var(--kn-darkness)));
+  overflow: hidden;
+}
+
+html.kn-glass .kn-sidebar {
+  background: transparent;
+}
+
+html.kn-glass .kn-sidebar-slot.is-peek,
+html.kn-glass .kn-right-slot.is-peek {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* ── §49 步骤②③：标题栏导航、面包屑、侧栏骨架与首页 ────────────────────
+   标题栏按 ArcMD 收到 32 px、按钮 30×30 r8（internal/app/contextmenu_test.go:44、
+   internal/app/view.go:1181）；侧栏顶部的置顶卡 46 px（internal/app/sidebar.go:263）、
+   空间坞圆点 30×30 r8；主区分成卡片的圆角是 10（internal/app/view.go:734）。 */
+.kn-titlebar {
+  gap: 4px;
+  padding: 0 6px;
+  /* 侧栏常显时让到主区左缘（App.tsx 写 --kn-titlebar-inset），收起/浮出时为 0。 */
+  padding-left: calc(6px + var(--kn-titlebar-inset, 0px));
+}
+
+.kn-titlebar .kn-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.kn-titlebar .kn-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.kn-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.kn-crumb-sep {
+  color: var(--kn-muted);
+  opacity: 0.5;
+}
+
+.kn-crumb-page {
+  min-width: 0;
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+/* 空间树头（ArcMD internal/app/sidebar.go:1674 spaceHeader）：高 36、r12、
+   paddingEnd 5、图标盒 26×26、标题 13px/600、墨色 muted。 */
+.kn-space-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0 10px 2px;
+  padding: 0 5px 0 10px;
+  border-radius: 12px;
+  color: var(--kn-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kn-space-head-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--kn-chrome-accent);
+}
+
+.kn-space-head-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 空间头行内改名（ArcMD spaceEditMenu「重命名空间…」）：沿用树行输入框的 22 高 / r5 强调色描边。 */
+.kn-space-name-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--kn-accent);
+  border-radius: 5px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* ArcMD sidebar.go:1674-1782：悬停铺底；右侧 24×24 的更多按钮平时透明，hover / 聚焦 / 展开才亮。 */
+.kn-space-head:hover {
+  background: var(--kn-hover);
+}
+
+.kn-space-head-more {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.kn-space-head-more:hover {
+  background: var(--kn-hover);
+}
+
+.kn-space-head:hover .kn-space-head-more,
+.kn-space-head-more:focus-visible,
+.kn-space-head-more[aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* ArcMD sidebar.go:1482-1504 divider：置顶区与今日列表间的 18 高槽。
+   发丝线两侧各缩 18：容器左右各留 10（与行内边距一致）+ ::after 再缩 8；
+   separator 取 light black .09 / dark white .12（theme.go:515-517）。 */
+.kn-space-divider {
+  position: relative;
+  flex: 0 0 auto;
+  height: 18px;
+  margin: 0 10px;
+}
+
+.kn-space-divider::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.09);
+}
+
+html.dark .kn-space-divider::after,
+html[data-space-dark="1"] .kn-space-divider::after {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.kn-sidebar-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: calc(100% - 20px);
+  height: 28px;
+  margin: 4px 10px 6px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--kn-border);
+  background: transparent;
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+
+.kn-sidebar-new:hover:not(:disabled) {
+  border-color: var(--kn-accent);
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+/* 空间坞 = ArcMD spaceBar（internal/app/sidebar.go:2821-2837）：底栏高 36、r10、
+   横排 gap 2；中间的列表 34 高、space-evenly 均布，多了横向滚动；
+   space 按钮 30×30 r8，未选 15 px / .42、hover .8，选中 17 px 强调色、不铺底。 */
+.kn-sidebar-dock {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 6px;
+  border-radius: 10px;
+}
+
+/* 空间坞从侧栏里独立出来：固定在窗口左下角，文件树收起时也常显。
+   宽度跟侧栏一致（收起时最多 260），高度 36；容器不吃指针，只有坞本身可点。 */
+.kn-space-dock {
+  position: absolute;
+  z-index: 30;
+  height: 36px;
+  pointer-events: none;
+}
+
+.kn-space-dock .kn-sidebar-dock {
+  pointer-events: auto;
+}
+
+.kn-space-dock .kn-icon-picker {
+  pointer-events: auto;
+}
+
+.kn-app.is-dock-floating .kn-space-dock {
+  max-width: 260px;
+}
+
+.kn-dock-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.kn-dock-list::-webkit-scrollbar {
+  display: none;
+}
+
+.kn-dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 2px;
+  height: 34px;
+  min-width: 100%;
+  flex: 0 0 auto;
+}
+
+.kn-dock-dot {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--kn-muted);
+  opacity: 0.42;
+  cursor: pointer;
+}
+
+.kn-dock-dot:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+  opacity: 0.8;
+}
+
+.kn-dock-dot.is-current {
+  background: transparent;
+  color: var(--kn-accent);
+  opacity: 1;
+}
+
+.kn-dock-dot.kn-dock-add {
+  opacity: 0.72;
+}
+
+.kn-dock-dot.kn-dock-add:hover {
+  opacity: 1;
+}
+
+/* 空间坞左侧的资料库按钮（ArcMD internal/app/library.go:1189-1260 libraryFootButton / libraryGlyph）：
+   30×30 r8，图案是 28 DIP 的 libraryGlyph（盒 + 云 + 点 + 三角），不随 .kn-dock-dot 的 0.42 透明度变淡。 */
+.kn-dock-dot.kn-dock-library {
+  opacity: 1;
+}
+
+.kn-dock-dot.kn-dock-library:hover {
+  opacity: 1;
+}
+
+.kn-dock-library .kn-lib-ink {
+  fill: rgba(0, 0, 0, 0.26);
+}
+
+.kn-dock-library .kn-lib-slot {
+  fill: rgba(255, 255, 255, 0.7);
+}
+
+html.dark .kn-dock-library .kn-lib-ink,
+html[data-space-dark="1"] .kn-dock-library .kn-lib-ink {
+  fill: rgba(255, 255, 255, 0.55);
+}
+
+html.dark .kn-dock-library .kn-lib-slot,
+html[data-space-dark="1"] .kn-dock-library .kn-lib-slot {
+  fill: rgba(0, 0, 0, 0.5);
+}
+
+.kn-home {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 28px 32px 44px;
+}
+
+.kn-home-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.kn-home-greet {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.kn-home-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--kn-muted);
+}
+
+.kn-home-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--kn-border);
+  background: var(--kn-surface);
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: text;
+}
+
+.kn-home-search:hover {
+  border-color: var(--kn-accent);
+  color: var(--kn-text);
+}
+
+.kn-home-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.kn-home-primary {
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: var(--kn-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kn-home-label {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--kn-muted);
+}
+
+.kn-home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 10px;
+}
+
+.kn-home-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--kn-border);
+  background: var(--kn-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-home-card:hover {
+  border-color: var(--kn-accent);
+}
+
+.kn-home-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.kn-home-card-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--kn-muted);
+}
+
+.kn-home-empty {
+  margin: 0;
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px dashed var(--kn-border);
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-main.is-home .kn-editor-area,
+.kn-main.is-home .kn-editor-hint {
+  display: none;
+}
+
+/* ── §54 首页「文件夹近况」卡 ─────────────────────────────────────────
+   取值出处：internal/app/spacehome.go:1739-1829（标题行与小节）、:1847-1951（卡体与柱状图）、
+   internal/app/theme.go:2415-2522（浅色/深色各四档色板，索引 (i%4+4)%4）。
+   ArcMD 的卡还显示总字数，KN 的索引只有篇数与 mtime，所以副行改说「近 7 天 N 篇更新」。 */
+.kn-home-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.kn-home-label-row .kn-home-label {
+  margin: 0;
+}
+
+.kn-home-link {
+  padding: 2px 6px;
+  margin-right: -6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--kn-accent);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color var(--kn-dur-fast) var(--kn-ease-out);
+}
+
+.kn-home-link:hover {
+  background: var(--kn-hover);
+}
+
+.kn-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* 内容窄了自动降列（ArcMD：<860 → 2 列、<480 → 1 列） */
+.kn-home-inner {
+  container-type: inline-size;
+}
+
+@container (max-width: 860px) {
+  .kn-folder-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 480px) {
+  .kn-folder-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.kn-folder-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 文件夹舌片 64×20 r8；两张探出的纸 34×20 与 34×22 r5（spacehome.go:1857-1868） */
+.kn-folder-tab,
+.kn-folder-sheet {
+  position: absolute;
+  pointer-events: none;
+}
+
+.kn-folder-tab {
+  left: 14px;
+  top: 0;
+  width: 64px;
+  height: 20px;
+  border-radius: 8px;
+  background: var(--kn-fc-tab);
+}
+
+.kn-folder-sheet {
+  box-sizing: border-box;
+  right: 52px;
+  top: 4px;
+  width: 34px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--kn-fc-paper);
+  border: 1px solid var(--kn-fc-rule);
+  transition: transform var(--kn-dur-fast) var(--kn-ease-out);
+}
+
+.kn-folder-sheet2 {
+  right: 32px;
+  top: 2px;
+  width: 34px;
+  height: 22px;
+}
+
+/* 悬停时两张纸抬 3.5 px（spacehome.go:1861 的 liftY = -3.5 * lift） */
+.kn-folder-card:hover .kn-folder-sheet {
+  transform: translateY(-3.5px);
+}
+
+.kn-folder-card:hover .kn-folder-sheet2 {
+  transform: translateY(-4.2px);
+}
+
+/* 卡体：r16 / padding 16 / gap 10 / 1px 边 / 0,4,14 阴影 / 170° 渐变（spacehome.go:1871-1893） */
+.kn-folder-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--kn-fc-edge);
+  background: linear-gradient(170deg, var(--kn-fc-plate-top), var(--kn-fc-plate-bot));
+  box-shadow: 0 4px 14px rgb(0 0 0 / calc(0.06 + 0.22 * var(--kn-darkness)));
+  transition:
+    border-color var(--kn-dur-fast) var(--kn-ease-out),
+    transform var(--kn-dur-fast) var(--kn-ease-out);
+}
+
+.kn-folder-card:hover .kn-folder-body {
+  border-color: var(--kn-fc-edge-active);
+}
+
+.kn-folder-card:active .kn-folder-body {
+  transform: scale(0.985);
+}
+
+.kn-folder-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+/* 状态点 6×6 r3，活动时用色板的 dot 色（spacehome.go:1898-1909） */
+.kn-folder-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--kn-faint);
+}
+
+.kn-folder-dot.is-active {
+  background: var(--kn-fc-dot);
+}
+
+.kn-folder-status {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--kn-faint);
+}
+
+.kn-folder-dot.is-active ~ .kn-folder-status {
+  color: var(--kn-fc-dot);
+}
+
+.kn-folder-meta {
+  font-size: 12px;
+  color: var(--kn-muted);
+}
+
+/* 14 天柱状图：容器 28 高、gap 3、圆角 2（spacehome.go:1920-1951） */
+.kn-folder-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 28px;
+}
+
+.kn-folder-bar {
+  flex: 1;
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--kn-fc-bar);
+  transition: height var(--kn-dur-fast) var(--kn-ease-out);
+}
+
+.kn-folder-bar.is-old {
+  opacity: 0.48;
+}
+
+.kn-folder-bar.is-zero {
+  opacity: 0.32;
+}
+
+.kn-folder-chip {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--kn-hover);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--kn-muted);
+}
+
+/* ── 四档色板（internal/app/theme.go:2415-2522，浅色）────────────────── */
+.kn-folder-h0 {
+  --kn-fc-tab: #e0c098;
+  --kn-fc-plate-top: rgba(252, 245, 235, 0.88);
+  --kn-fc-plate-bot: rgba(246, 237, 224, 0.82);
+  --kn-fc-edge: rgba(182, 124, 62, 0.24);
+  --kn-fc-edge-active: rgba(168, 104, 42, 0.75);
+  --kn-fc-bar: #be7a36;
+  --kn-fc-dot: #c27c34;
+  --kn-fc-paper: rgba(255, 255, 255, 0.94);
+  --kn-fc-rule: rgba(20, 22, 30, 0.12);
+}
+
+.kn-folder-h1 {
+  --kn-fc-tab: #b2d4b8;
+  --kn-fc-plate-top: rgba(238, 248, 240, 0.88);
+  --kn-fc-plate-bot: rgba(228, 242, 232, 0.82);
+  --kn-fc-edge: rgba(76, 142, 92, 0.24);
+  --kn-fc-edge-active: rgba(56, 124, 74, 0.75);
+  --kn-fc-bar: #4a925c;
+  --kn-fc-dot: #408e54;
+  --kn-fc-paper: rgba(255, 255, 255, 0.94);
+  --kn-fc-rule: rgba(20, 22, 30, 0.12);
+}
+
+.kn-folder-h2 {
+  --kn-fc-tab: #e2b8b4;
+  --kn-fc-plate-top: rgba(252, 241, 240, 0.88);
+  --kn-fc-plate-bot: rgba(246, 232, 231, 0.82);
+  --kn-fc-edge: rgba(184, 96, 92, 0.24);
+  --kn-fc-edge-active: rgba(168, 78, 74, 0.75);
+  --kn-fc-bar: #ba5e58;
+  --kn-fc-dot: #c05e58;
+  --kn-fc-paper: rgba(255, 255, 255, 0.94);
+  --kn-fc-rule: rgba(20, 22, 30, 0.12);
+}
+
+.kn-folder-h3 {
+  --kn-fc-tab: #bcc2e6;
+  --kn-fc-plate-top: rgba(240, 242, 252, 0.88);
+  --kn-fc-plate-bot: rgba(231, 235, 248, 0.82);
+  --kn-fc-edge: rgba(96, 108, 178, 0.24);
+  --kn-fc-edge-active: rgba(76, 88, 162, 0.75);
+  --kn-fc-bar: #5e6cba;
+  --kn-fc-dot: #5866b6;
+  --kn-fc-paper: rgba(255, 255, 255, 0.94);
+  --kn-fc-rule: rgba(20, 22, 30, 0.12);
+}
+
+/* ── 四档色板（深色，theme.go:2421-2457）──────────────────────────── */
+html.dark .kn-folder-h0 {
+  --kn-fc-tab: #6c4a2a;
+  --kn-fc-plate-top: rgba(74, 52, 34, 0.88);
+  --kn-fc-plate-bot: rgba(46, 36, 30, 0.84);
+  --kn-fc-edge: rgba(186, 128, 72, 0.24);
+  --kn-fc-edge-active: rgba(214, 152, 92, 0.72);
+  --kn-fc-bar: #c98648;
+  --kn-fc-dot: #da9a56;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .kn-folder-h1 {
+  --kn-fc-tab: #3e6042;
+  --kn-fc-plate-top: rgba(42, 66, 48, 0.88);
+  --kn-fc-plate-bot: rgba(32, 44, 38, 0.84);
+  --kn-fc-edge: rgba(112, 174, 124, 0.24);
+  --kn-fc-edge-active: rgba(136, 198, 148, 0.72);
+  --kn-fc-bar: #74b280;
+  --kn-fc-dot: #80c48c;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .kn-folder-h2 {
+  --kn-fc-tab: #70403e;
+  --kn-fc-plate-top: rgba(76, 46, 48, 0.88);
+  --kn-fc-plate-bot: rgba(46, 34, 38, 0.84);
+  --kn-fc-edge: rgba(198, 114, 110, 0.24);
+  --kn-fc-edge-active: rgba(224, 138, 134, 0.72);
+  --kn-fc-bar: #c46c68;
+  --kn-fc-dot: #d87c76;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .kn-folder-h3 {
+  --kn-fc-tab: #484c74;
+  --kn-fc-plate-top: rgba(50, 54, 82, 0.88);
+  --kn-fc-plate-bot: rgba(34, 38, 56, 0.84);
+  --kn-fc-edge: rgba(132, 142, 206, 0.24);
+  --kn-fc-edge-active: rgba(162, 172, 232, 0.72);
+  --kn-fc-bar: #8894d6;
+  --kn-fc-dot: #9aa6e8;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+/* ── §57 首页对齐 ArcMD ──────────────────────────────────────────────
+   出处：internal/app/spacehome.go:749-787（内宽 1080 / pad 28 36 / 段间距 20）、
+   :871-998（页眉行 space-between/align end/gap 16 可换行、日期行 13px、问候语 30px/600 Songti、
+   搜索胶囊 228×36 r18、记一笔幽灵按钮 36 高 r9 + N 键帽 17×17 r4）、
+   :1558-1592（最近编辑 4 列 gap 16、最多 4 张、标题 16.5/650）、
+   :1648-1692（卡高 142、r16、padding 11 13 10 13、标题行 13.5/600、副行 11px）、
+   :1870-1960（文件夹卡 body r16/padding 16/gap 10、末行「最近：…」11.5px）。 */
+.kn-home { padding: 28px 36px 24px; }
+.kn-home-inner { max-width: 1080px; gap: 20px; }
+.kn-home-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.kn-home-head-copy { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 220px; }
+.kn-home-greet { margin: 0; font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif; font-size: 30px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.kn-home-meta { margin: 0; font-size: 13px; color: var(--kn-muted); }
+.kn-home-head-tools { display: flex; align-items: center; gap: 10px; flex: none; }
+.kn-home-search { display: flex; align-items: center; gap: 8px; width: 228px; height: 36px; padding: 0 4px 0 13px; border-radius: 18px; border: 1px solid var(--kn-border); background: var(--kn-hover); color: var(--kn-muted); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; transition: background-color var(--kn-dur) var(--kn-ease-out), border-color var(--kn-dur) var(--kn-ease-out); }
+.kn-home-search:hover { background: var(--kn-glass); border-color: var(--kn-border-strong); color: var(--kn-text); }
+.kn-home-search-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kn-home-search-go { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px; background: var(--kn-accent); color: var(--kn-accent-text); flex: none; }
+.kn-home-record { position: relative; }
+.kn-home-primary { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 9px; border: 1px solid var(--kn-border); border-radius: 9px; background: transparent; color: var(--kn-text); font: inherit; font-size: 12.5px; font-weight: 550; cursor: pointer; transition: background-color var(--kn-dur) var(--kn-ease-out); }
+.kn-home-primary:hover { background: var(--kn-hover); }
+.kn-home-primary > svg { color: var(--kn-accent); }
+.kn-home-kbd { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 4px; border: 1px solid var(--kn-border-strong); font: inherit; font-size: 10.5px; font-weight: 500; color: var(--kn-muted); }
+.kn-home-record-backdrop { position: fixed; inset: 0; z-index: 40; }
+.kn-home-record-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 41; display: flex; flex-direction: column; gap: 2px; min-width: 220px; padding: 6px; border-radius: 12px; border: 1px solid var(--kn-border); background: var(--kn-raised); box-shadow: var(--kn-shadow); }
+.kn-home-record-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; border: none; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.kn-home-record-item:hover { background: var(--kn-hover); }
+.kn-home-record-name { font-size: 13px; font-weight: 550; }
+.kn-home-record-desc { font-size: 11.5px; color: var(--kn-muted); }
+.kn-home-section { display: flex; flex-direction: column; gap: 10px; }
+.kn-home-label-row { margin-top: 0; align-items: baseline; }
+.kn-home-label { margin: 0; font-size: 16.5px; font-weight: 650; letter-spacing: 0; color: var(--kn-text); }
+.kn-home-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+@container (max-width: 860px) { .kn-home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 480px) { .kn-home-grid { grid-template-columns: minmax(0, 1fr); } }
+.kn-home-card { display: flex; flex-direction: column; gap: 8px; height: 142px; padding: 11px 13px 10px; border-radius: 16px; border: 1px solid var(--kn-border); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 4px 14px rgb(var(--kn-ink-rgb) / calc(0.04 + 0.05 * var(--kn-darkness))); transition: transform var(--kn-dur-fold) var(--kn-ease-out), border-color var(--kn-dur-fold) var(--kn-ease-out), box-shadow var(--kn-dur-fold) var(--kn-ease-out); }
+.kn-home-card:hover { transform: translateY(-2.5px); border-color: var(--kn-border-strong); box-shadow: 0 8px 20px -2px rgb(var(--kn-ink-rgb) / calc(0.06 + 0.08 * var(--kn-darkness))); }
+.kn-home-card:active, .kn-home-search:active, .kn-home-primary:active { transform: scale(0.96); }
+.kn-home-card-preview { flex: 1 1 auto; min-height: 0; overflow: hidden; font-size: 12.5px; line-height: 1.65; color: var(--kn-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; word-break: break-word; }
+.kn-home-card-meta { display: flex; flex-direction: column; gap: 2px; flex: none; }
+.kn-home-card-title-row { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--kn-muted); }
+.kn-home-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: var(--kn-text); }
+.kn-home-card-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--kn-muted); }
+.kn-folder-recent { font-size: 11.5px; color: var(--kn-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) { .kn-home { padding: 20px; } .kn-home-head-tools { flex-wrap: wrap; } }
+
+/* ── 提示条上的动作：ArcMD app.go offerUndo 的「撤销」──────── */
+
+.kn-toast-action {
+  margin-left: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--kn-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.kn-toast-action:hover {
+  text-decoration: underline;
+}
+
+/* ── 在所有文档中查找和替换（ArcMD replace.go:242-350）──────── */
+
+.kn-dialog.kn-replaceall {
+  box-sizing: border-box;
+  width: min(620px, calc(100% - 48px));
+  max-height: min(520px, calc(100% - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kn-replaceall-title {
+  margin: 0;
+}
+
+.kn-replaceall-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kn-replaceall-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-replaceall-label {
+  flex: none;
+  width: 36px;
+  font-size: 12px;
+  color: var(--kn-muted);
+}
+
+.kn-replaceall-row .kn-dialog-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.kn-replaceall-list {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kn-replaceall-hint {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--kn-muted);
+}
+
+.kn-replace-hit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-replace-hit:hover {
+  background: var(--kn-hover);
+}
+
+.kn-replace-hit-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kn-replace-hit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kn-replace-hit-title {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.kn-replace-hit-place {
+  font-size: 12px;
+  color: var(--kn-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-replace-hit-snippet {
+  font-size: 12px;
+  color: var(--kn-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kn-replace-hit-snippet mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-replace-hit-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--kn-muted);
+}
+
+.kn-replaceall-actions {
+  align-items: center;
+}
+
+.kn-replaceall-summary {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--kn-muted);
+}

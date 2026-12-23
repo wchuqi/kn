@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KN</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <!-- 界面字体：正文用到的 Regular 先拉，省掉首屏等字体的一小段空窗。 -->
+    <link
+      rel="preload"
+      href="/fonts/MapleMonoNF-CN-Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script>
+      // 首帧之前先把上次的主题贴上，免得启动时闪一下白；真正的设置由控制器随后接管。
+      (function () {
+        try {
+          var root = document.documentElement;
+          if (localStorage.getItem("kn-theme") === "dark") root.classList.add("dark");
+          var accent = localStorage.getItem("kn-accent");
+          if (accent) root.dataset.accent = accent;
+          // 空间洗染：颜色是算好的 CSS 变量表，首帧直接贴上，省掉一次「先素后色」的跳。
+          var space = localStorage.getItem("kn-space-vars");
+          if (space) {
+            var vars = JSON.parse(space);
+            for (var key in vars) root.style.setProperty(key, vars[key]);
+            root.dataset.space = vars["--kn-space-on"] === "1" ? "custom" : "none";
+            root.dataset.spaceDark = vars["--kn-space-look-dark"] === "1" ? "1" : "0";
+          }
+        } catch (error) {
+          /* localStorage 不可用时按浅色起步 */
+        }
+      })();
+    </script>
+  </head>
+
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

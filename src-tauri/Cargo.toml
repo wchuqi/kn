@@ -1,0 +1,47 @@
+[package]
+name = "kn"
+version = "0.1.0"
+description = "KN — 本地优先的 Markdown 知识库"
+authors = ["you"]
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "kn_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "8"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+# AI 助手的 HTTP 请求放在 Rust 侧发：WebView 里 fetch 会被 CORS 挡住。
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls", "charset", "system-proxy"] }
+tauri-plugin-notification = "2"
+keyring = { version = "3", features = ["windows-native"] }
+futures-util = "0.3"
+# 「停止生成」要在等网络回包的间隙也能醒过来看一眼标记，需要一个定时器。
+tokio = { version = "1", features = ["time", "macros"] }
+
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# 日常出安装包用这套：不修 LTO，代码生成并行，改一行前端也能 1 分钟内重新打出 setup.exe。
+# 想要更小的体积可以临时把 lto 改成 "thin"、codegen-units 改成 1 再打一次发布包。
+[profile.release]
+incremental = true
+codegen-units = 16
+lto = false
+opt-level = 2
+panic = "abort"
+strip = true

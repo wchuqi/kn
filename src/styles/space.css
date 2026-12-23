@@ -1,0 +1,1165 @@
+/* ── 空间主题：窗口底色的洗染 ───────────────────────────────
+   ArcMD 的 space theme 落到 KN 的样子：整窗铺一层 1–3 色的渐变（颜色、浓度、
+   明暗、时间梯度都算在 `src/lib/spaceTheme.ts` 里，结果写进 `--kn-space-*`），
+   渐变上盖一层颗粒；标题栏 / 侧栏改成半透明，让洗色透上来；正文变成
+   一张浮在洗色上的圆角纸卡片。
+   没有 `data-space` 或 `data-space="none"` 时，这里的所有规则都不生效——
+   看到的就是 KN 原来的云母外观。 */
+
+:root {
+  /* 颗粒：一张 SVG 湍流噪声平铺。浅色主题用 multiply 压暗、深色用 screen 提亮，
+     对应 ArcMD 的「白噪点，浅色压暗、深色提亮」。 */
+  --kn-grain-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+html[data-space]:not([data-space="none"]) .kn-app {
+  position: relative;
+  background: var(--kn-space-wash, transparent);
+}
+
+/* 颗粒两层（ArcMD theme.go:360-371）：压暗层用 multiply、不偏移；提亮层用 screen、
+   错开半格（180/2），两层各自的强度按 √ 分摊，深浅主题与中间调的颗粒强度一致。 */
+html[data-space]:not([data-space="none"]) .kn-app::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--kn-grain-url);
+  background-size: 180px 180px;
+  opacity: var(--kn-space-noise-dark, 0);
+  mix-blend-mode: multiply;
+}
+
+html[data-space]:not([data-space="none"]) .kn-app::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--kn-grain-url);
+  background-size: 180px 180px;
+  /* 错开半格，免得两层的噪点落在同一处互相抵消。 */
+  background-position: 90px 90px;
+  opacity: var(--kn-space-noise-light, 0);
+  mix-blend-mode: screen;
+}
+
+/* 内容压在颗粒之上。 */
+html[data-space]:not([data-space="none"]) .kn-titlebar,
+html[data-space]:not([data-space="none"]) .kn-body {
+  position: relative;
+  z-index: 1;
+}
+
+/* 标题栏里挂着下拉菜单（`.kn-menu` z-index 50 在标题栏的层叠上下文里）。
+   标题栏和内容区都是 z-index 1 时，后面的 `.kn-body` 会盖住菜单；给标题栏抬一层。 */
+html[data-space]:not([data-space="none"]) .kn-titlebar {
+  z-index: 3;
+}
+
+/* 外观 token：洗染打开时，界面骨架色换成「洗色透上来」的版本。 */
+html[data-space]:not([data-space="none"]) {
+  /* 标题栏 / 侧栏 / 状态栏：用洗色的半透明版本，而不是纸色——ArcMD 里
+     这些骨架是「被空间色洗过的振动材质」，纸色会把染色冲淡。 */
+  --kn-chrome: var(--kn-space-chrome, rgba(243, 243, 243, 0.72));
+  --kn-chrome-accent: var(--kn-space-accent, var(--kn-accent));
+  --kn-chrome-accent-text: var(--kn-space-accent-text, var(--kn-accent-text));
+  --kn-chrome-accent-soft: color-mix(
+    in srgb,
+    var(--kn-space-accent, var(--kn-accent)) 16%,
+    transparent
+  );
+  --kn-card-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+html.dark[data-space]:not([data-space="none"]) {
+  --kn-chrome: var(--kn-space-chrome, rgba(32, 32, 32, 0.72));
+  --kn-card-shadow: 0 10px 34px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+/* 洗色浓的时候骨架会偏暗或偏亮，骨架上的文字用「按骨架实测对比度算出来」的那对，
+   而不是主题固定的那对。只作用于直接坐在洗色上的三块——`.kn-titlebar` 里挂着菜单，
+   菜单有自己的浮起底色，跟着翻转会出现浅色字压白底。 */
+html[data-space]:not([data-space="none"]) .kn-titlebar,
+html[data-space]:not([data-space="none"]) .kn-sidebar {
+  --kn-text: var(--kn-space-ink, #1c1c1c);
+  --kn-muted: var(--kn-space-ink-muted, #666666);
+  /* 边框跟墨色走，而不是跟着纸的 html.dark：太阳周期的暗阶段 html 还是浅色，
+     黑色 9% 的边框在暗洗色上看不见。 */
+  --kn-border: color-mix(in srgb, var(--kn-text) 14%, transparent);
+  --kn-border-strong: color-mix(in srgb, var(--kn-text) 26%, transparent);
+  color: var(--kn-text);
+}
+
+/* 标题栏里的菜单是浮层，有自己的浮起底色；把墨色还原成按 html.dark 的那一套。 */
+/* 标题栏里的菜单是浮层：底色还是纸色（--kn-raised），墨色与边框还原成按 html.dark 的那套。 */
+html[data-space]:not([data-space="none"]) .kn-titlebar .kn-menu {
+  --kn-text: #1c1c1c;
+  --kn-muted: #666666;
+  --kn-border: rgba(0, 0, 0, 0.09);
+  --kn-border-strong: rgba(0, 0, 0, 0.18);
+}
+
+html.dark[data-space]:not([data-space="none"]) .kn-titlebar .kn-menu {
+  --kn-text: #f0f0f0;
+  --kn-muted: #a8a8a8;
+  --kn-border: rgba(255, 255, 255, 0.09);
+  --kn-border-strong: rgba(255, 255, 255, 0.2);
+}
+
+/* 侧栏里的菜单与标题栏同理：菜单有自己的浮起底色（--kn-raised），墨色还原成
+   按 html.dark 的那一套，不跟着侧栏的洗色墨色走（深色空间阶段会是浅字压白底）。 */
+html[data-space]:not([data-space="none"]) .kn-sidebar .kn-menu {
+  --kn-text: #1c1c1c;
+  --kn-muted: #666666;
+  --kn-border: rgba(0, 0, 0, 0.09);
+  --kn-border-strong: rgba(0, 0, 0, 0.18);
+}
+
+html.dark[data-space]:not([data-space="none"]) .kn-sidebar .kn-menu {
+  --kn-text: #f0f0f0;
+  --kn-muted: #a8a8a8;
+  --kn-border: rgba(255, 255, 255, 0.09);
+  --kn-border-strong: rgba(255, 255, 255, 0.2);
+}
+
+/* 正文：一张浮在洗色上的圆角纸卡片。 */
+html[data-space]:not([data-space="none"]) .kn-body {
+  padding: 6px 10px 10px;
+  gap: 10px;
+}
+
+/* 主文档卡片 10 px：ArcMD internal/app/view.go:734 Radius(10)，与 §51/§52 玻璃模式一致；
+   空间主题不能让主区变成 12。 */
+html[data-space]:not([data-space="none"]) .kn-main {
+  border-radius: 10px;
+  box-shadow: var(--kn-card-shadow);
+  overflow: hidden;
+}
+
+/* 文档卡片照 ArcMD documentTheme（internal/app/theme.go:811-828）：浅色纯白纸 #FFFFFF、深色 #1F2023；
+   首页仍是 Space Desk 的玻璃桌面（.kn-main.is-home 的规则在后面覆盖）。 */
+html[data-space]:not([data-space="none"]) .kn-main:not(.is-home) {
+  background: var(--kn-doc-paper, #ffffff);
+}
+
+/* 文件夹 glyph（ArcMD internal/app/folderglyph.go）：16×20 的双面板文件夹，坐在树行的图标位上。 */
+.kn-tree-folder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+}
+
+/* 「＋ 新建」照 ArcMD newDocRow / dashedSlotColors（sidebar.go:1509-1570、theme.go:640-646）：
+   虚线框、透明底，hover 才浮起 3.5% 墨色并把虚线加深到 32%。 */
+html[data-space]:not([data-space="none"]) .kn-sidebar-new {
+  background: transparent;
+  color: var(--kn-text);
+  border-color: color-mix(in srgb, var(--kn-text) 14%, transparent);
+}
+
+html[data-space]:not([data-space="none"]) .kn-sidebar-new:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--kn-text) 3.5%, transparent);
+  border-color: color-mix(in srgb, var(--kn-text) 32%, transparent);
+  color: var(--kn-text);
+}
+
+html[data-space]:not([data-space="none"]) .kn-dock-dot:not(.is-current):hover {
+  background: var(--kn-space-glass-hover, var(--kn-hover));
+  color: var(--kn-text);
+}
+
+html[data-space]:not([data-space="none"]) .kn-dock-dot.is-current {
+  background: transparent;
+  color: var(--kn-chrome-accent);
+}
+
+/* ── 首页 Space Desk（ArcMD internal/app/theme.go:2194-2340，spacehome.go）────────
+   空间主题下首页不是纸卡，而是透出天空的玻璃桌面；调色板由 spaceTheme.ts 的
+   --kn-space-desk-* 给出，深色阶段（data-space-dark=1）整套换深玻璃。 */
+html[data-space]:not([data-space="none"]) .kn-main.is-home {
+  --kn-text: var(--kn-space-desk-ink, #1c1c1c);
+  --kn-muted: var(--kn-space-desk-muted, #666666);
+  --kn-border: var(--kn-space-desk-border, rgba(0, 0, 0, 0.09));
+  --kn-border-strong: var(--kn-space-desk-border-hover, rgba(0, 0, 0, 0.18));
+  --kn-surface: var(--kn-space-desk-card, rgba(255, 255, 255, 0.62));
+  --kn-raised: var(--kn-space-desk-card-hover, rgba(255, 255, 255, 0.82));
+  --kn-hover: var(--kn-space-desk-card-hover, var(--kn-hover));
+  --kn-accent: var(--kn-space-desk-accent, var(--kn-accent));
+  --kn-accent-text: var(--kn-space-desk-accent-text, var(--kn-accent-text));
+  --kn-accent-soft: color-mix(in srgb, var(--kn-space-desk-accent, var(--kn-accent)) 16%, transparent);
+  color: var(--kn-space-desk-ink, var(--kn-text));
+  background:
+    linear-gradient(132deg, var(--kn-space-desk-sheen, rgba(255, 255, 255, 0.4)), transparent 46%),
+    linear-gradient(162deg, var(--kn-space-desk-glass-top, rgba(255, 255, 255, 0.48)), var(--kn-space-desk-glass-bottom, rgba(255, 255, 255, 0.34)));
+}
+
+html[data-space]:not([data-space="none"]) .kn-main.is-home .kn-home-primary {
+  color: var(--kn-space-desk-accent-text, #fff);
+}
+
+html[data-space]:not([data-space="none"]) .kn-main.is-home .kn-home-card {
+  background: var(--kn-space-desk-card, rgba(255, 255, 255, 0.62));
+}
+
+html[data-space]:not([data-space="none"]) .kn-main.is-home .kn-home-card:hover {
+  background: var(--kn-space-desk-card-hover, rgba(255, 255, 255, 0.82));
+}
+
+/* 文件夹近况卡的四档色板在深色骨架阶段换深色一套（与 html.dark 同一组值，theme.go:2421-2457）。 */
+html[data-space-dark="1"] .kn-folder-h0 {
+  --kn-fc-tab: #6c4a2a;
+  --kn-fc-plate-top: rgba(74, 52, 34, 0.88);
+  --kn-fc-plate-bot: rgba(46, 36, 30, 0.84);
+  --kn-fc-edge: rgba(186, 128, 72, 0.24);
+  --kn-fc-edge-active: rgba(214, 152, 92, 0.72);
+  --kn-fc-bar: #c98648;
+  --kn-fc-dot: #da9a56;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+html[data-space-dark="1"] .kn-folder-h1 {
+  --kn-fc-tab: #3e6042;
+  --kn-fc-plate-top: rgba(42, 66, 48, 0.88);
+  --kn-fc-plate-bot: rgba(32, 44, 38, 0.84);
+  --kn-fc-edge: rgba(112, 174, 124, 0.24);
+  --kn-fc-edge-active: rgba(136, 198, 148, 0.72);
+  --kn-fc-bar: #74b280;
+  --kn-fc-dot: #80c48c;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+html[data-space-dark="1"] .kn-folder-h2 {
+  --kn-fc-tab: #70403e;
+  --kn-fc-plate-top: rgba(76, 46, 48, 0.88);
+  --kn-fc-plate-bot: rgba(46, 34, 38, 0.84);
+  --kn-fc-edge: rgba(198, 114, 110, 0.24);
+  --kn-fc-edge-active: rgba(224, 138, 134, 0.72);
+  --kn-fc-bar: #c46c68;
+  --kn-fc-dot: #d87c76;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+html[data-space-dark="1"] .kn-folder-h3 {
+  --kn-fc-tab: #484c74;
+  --kn-fc-plate-top: rgba(50, 54, 82, 0.88);
+  --kn-fc-plate-bot: rgba(34, 38, 56, 0.84);
+  --kn-fc-edge: rgba(132, 142, 206, 0.24);
+  --kn-fc-edge-active: rgba(162, 172, 232, 0.72);
+  --kn-fc-bar: #8894d6;
+  --kn-fc-dot: #9aa6e8;
+  --kn-fc-paper: rgba(46, 50, 62, 0.94);
+  --kn-fc-rule: rgba(255, 255, 255, 0.14);
+}
+
+/* ── 外观对话框里的空间主题控件 ─────────────────────────── */
+
+.kn-space-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-space-swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.35);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.kn-space-swatch:hover {
+  transform: scale(1.06);
+}
+
+.kn-space-swatch[aria-checked="true"] {
+  box-shadow:
+    0 0 0 2px var(--kn-raised),
+    0 0 0 4px var(--kn-accent);
+}
+
+.kn-space-swatch[aria-checked="true"]:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 4px;
+}
+
+.kn-space-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.kn-space-slider-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-space-slider-row input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--kn-accent);
+}
+
+.kn-space-slider-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-space-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+
+.kn-space-check input {
+  accent-color: var(--kn-accent);
+}
+
+.kn-space-empty {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-space-name {
+  margin-left: 4px;
+  font-size: 13px;
+  color: var(--kn-muted);
+}
+
+.kn-space-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kn-space-custom-label {
+  width: 44px;
+  font-size: 12.5px;
+  color: var(--kn-muted);
+}
+
+.kn-space-color {
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+
+.kn-space-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.kn-space-color::-webkit-color-swatch {
+  border: none;
+  border-radius: 7px;
+}
+
+.kn-space-color-step {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.kn-space-color-step:hover:not(:disabled) {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+.kn-space-color-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 空间主题的滚动条跟墨色走（细、透明轨道）：太阳周期的暗阶段 html 仍是浅色，
+   不处理的话首页右侧会是一条白色系统滚动条。 */
+html[data-space]:not([data-space="none"]) {
+  scrollbar-color: color-mix(in srgb, var(--kn-space-ink, #1c1c1c) 30%, transparent) transparent;
+}
+
+html[data-space]:not([data-space="none"]) .kn-home,
+html[data-space]:not([data-space="none"]) .kn-tree {
+  scrollbar-width: thin;
+}
+
+
+/* ── 侧栏收藏瓷砖（ArcMD internal/app/favorites.go）────────────────────────
+   47 px 高、13 圆角、8 间距、16 图标 + 10px 名称；列数由 Sidebar.tsx 的
+   favoriteColumns() 按宽度算（favoriteLayout：最多 4 列，瓷砖至少 47 宽）。
+   填色取 theme.go:597-609 favoriteFill/favoriteRim：
+   浅色 black .045（hover .09，打开 white .38 + 2px 内圈 black .17）；
+   深色 white .08（hover .15，打开 white .13 + 2px 内圈 white .14）。 */
+.kn-favorites {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0 10px;
+}
+
+.kn-favorite-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 47px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 13px;
+  background: rgba(0, 0, 0, 0.045);
+  color: inherit;
+  cursor: pointer;
+}
+
+.kn-favorite-tile:hover {
+  background: rgba(0, 0, 0, 0.09);
+}
+
+.kn-favorite-tile.is-active {
+  background: rgba(255, 255, 255, 0.38);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.17);
+}
+
+.kn-favorite-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--kn-text, currentColor) 76%, transparent);
+}
+
+/* 收藏瓷砖右键菜单的改名输入（ArcMD favorites.go:327-345 renameUnder）：瓷砖下方 6 px、200 宽。 */
+.kn-favorite-cell {
+  position: relative;
+  min-width: 0;
+}
+
+.kn-favorite-rename {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: 200px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12.5px;
+  box-shadow: var(--kn-shadow);
+}
+
+.kn-favorite-rename:focus {
+  outline: none;
+  border-color: var(--kn-chrome-accent);
+}
+
+html.dark .kn-favorite-tile,
+html[data-space-dark="1"] .kn-favorite-tile {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+html.dark .kn-favorite-tile:hover,
+html[data-space-dark="1"] .kn-favorite-tile:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+html.dark .kn-favorite-tile.is-active,
+html[data-space-dark="1"] .kn-favorite-tile.is-active {
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
+
+/* 首页页眉统计行（ArcMD spacehome.go:871-998）：日期 faint、pulse 另一档，间隔 10。 */
+.kn-home-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.kn-home-meta-date {
+  opacity: 0.7;
+}
+
+/* ── 首页「写作足迹」热力图（ArcMD spacehome.go:894-956 开关、1487-1556 抽屉、1694-1730 卡、2509-2725 日历）── */
+.kn-home-footprint-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.kn-home-footprint-toggle:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+.kn-home-footprint-toggle.is-open {
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+.kn-home-footprint {
+  flex: none;
+  width: 100%;
+  animation: kn-heat-in 360ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes kn-heat-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.kn-heat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 20px;
+  border: 1px solid var(--kn-border);
+  border-radius: 20px;
+  box-shadow: 0 4px 14px rgb(var(--kn-ink-rgb) / calc(0.04 + 0.05 * var(--kn-darkness)));
+}
+.kn-heat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.kn-heat-title-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kn-heat-title {
+  color: var(--kn-text);
+  font-size: 16px;
+  font-weight: 650;
+}
+.kn-heat-hint {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  opacity: 0.75;
+}
+.kn-heat-head-right {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+}
+.kn-heat-meta {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+.kn-heat-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--kn-border);
+  border-radius: 12px;
+  background: var(--kn-hover);
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+.kn-heat-close:hover {
+  background: var(--kn-surface);
+  border-color: var(--kn-border-strong);
+}
+.kn-heat-cal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.kn-heat-months {
+  position: relative;
+  flex: none;
+  height: 17px;
+}
+.kn-heat-month {
+  position: absolute;
+  top: 0;
+  color: var(--kn-muted);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+.kn-heat-body {
+  display: flex;
+  align-items: flex-start;
+}
+.kn-heat-weekdays {
+  display: grid;
+  flex: none;
+}
+.kn-heat-weekdays span {
+  align-self: center;
+  color: var(--kn-muted);
+  font-size: 10.5px;
+  line-height: 1;
+  opacity: 0.75;
+}
+.kn-heat-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, auto);
+  cursor: pointer;
+}
+.kn-heat-cell {
+  box-sizing: border-box;
+  border: 1px solid var(--kn-heat-border);
+}
+.kn-heat-cell.is-today {
+  border-color: var(--kn-accent);
+  box-shadow: 0 0 0 0.6px var(--kn-accent);
+}
+.kn-heat-cell.is-selected {
+  border-color: var(--kn-text);
+  box-shadow: 0 0 0 0.8px var(--kn-text);
+}
+.kn-heat-cell.is-hover {
+  border-color: var(--kn-text);
+  box-shadow: 0 0 0 0.6px var(--kn-text);
+}
+.kn-heat-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 1px;
+}
+.kn-heat-readout-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.kn-heat-readout {
+  color: var(--kn-text);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.kn-heat-doc {
+  max-width: 130px;
+  padding: 1px 7px;
+  border: 1px solid var(--kn-border);
+  border-radius: 5px;
+  background: var(--kn-hover);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kn-heat-doc:hover {
+  background: var(--kn-surface);
+  border-color: var(--kn-border-strong);
+}
+.kn-heat-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--kn-accent) 45%, transparent);
+  border-radius: 11px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kn-heat-legend {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+}
+.kn-heat-legend-text {
+  margin: 0 2px;
+  color: var(--kn-muted);
+  font-size: 11px;
+  opacity: 0.75;
+}
+.kn-heat-swatch {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--kn-heat-border);
+  border-radius: 2.5px;
+}
+/* 热力档（ArcMD theme.go:2153-2192 spaceDeskHeatPalette）：spaceCssVars 按空间首色的 HSB 算好 --kn-heat-0..4 与 --kn-heat-border，
+   写进 html 的 inline style（优先于下面的选择器）；无色 / 低饱和 / 低浓度时是无彩 greens（同 ArcMD 的 chromatic 判断）。 */
+:root {
+  --kn-heat-0: #ebedf0;
+  --kn-heat-1: #9be9a8;
+  --kn-heat-2: #40c463;
+  --kn-heat-3: #30a14e;
+  --kn-heat-4: #216e39;
+  --kn-heat-border: rgba(27, 31, 35, 0.1);
+}
+html.dark,
+html[data-space-dark="1"] {
+  --kn-heat-0: #2a2e37;
+  --kn-heat-1: #0e4429;
+  --kn-heat-2: #006d32;
+  --kn-heat-3: #26a641;
+  --kn-heat-4: #39d353;
+  --kn-heat-border: rgba(255, 255, 255, 0.08);
+}
+.kn-heat-l0 {
+  background: var(--kn-heat-0);
+}
+.kn-heat-l1 {
+  background: var(--kn-heat-1);
+}
+.kn-heat-l2 {
+  background: var(--kn-heat-2);
+}
+.kn-heat-l3 {
+  background: var(--kn-heat-3);
+}
+.kn-heat-l4 {
+  background: var(--kn-heat-4);
+}
+
+/* 空间图标选择器（ArcMD internal/app/spaceicons.go:133-381）：272×310、r18，贴在选中的空间坞图标上方 10。 */
+.kn-icon-picker {
+  position: fixed;
+  box-sizing: border-box;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: 272px;
+  height: 310px;
+  padding: 10px 10px 8px;
+  border: 0.5px solid var(--kn-border);
+  border-radius: 18px;
+  background: var(--kn-raised);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  color: var(--kn-text);
+}
+.kn-icon-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 26px;
+}
+.kn-icon-picker-tabs {
+  display: flex;
+  gap: 4px;
+}
+.kn-icon-picker-tab {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.kn-icon-picker-tab.is-active {
+  background: color-mix(in srgb, var(--kn-text) 10%, transparent);
+  color: var(--kn-text);
+}
+.kn-icon-picker-remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+.kn-icon-picker-remove:hover:not(:disabled) {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+.kn-icon-picker-remove:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.kn-icon-picker-search {
+  box-sizing: border-box;
+  flex: none;
+  height: 26px;
+  margin-top: 8px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--kn-text) 14%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--kn-bg, var(--kn-glass)) 30%, transparent);
+  color: var(--kn-text);
+  font: inherit;
+  outline: none;
+}
+.kn-icon-picker-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: 32px;
+  align-content: start;
+  margin-top: 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.kn-icon-cell {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--kn-text);
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+.kn-icon-cell:hover {
+  background: color-mix(in srgb, var(--kn-text) 8%, transparent);
+}
+.kn-icon-cell.is-on {
+  background: color-mix(in srgb, var(--kn-text) 16%, transparent);
+}
+.kn-icon-cell.is-symbol:hover {
+  background: color-mix(in srgb, var(--kn-text) 10%, transparent);
+}
+.kn-icon-cell.is-symbol.is-on {
+  background: color-mix(in srgb, var(--kn-text) 16%, transparent);
+}
+.kn-icon-picker-grid.is-symbols {
+  gap: 8px;
+  align-content: start;
+}
+.kn-icon-picker-empty {
+  grid-column: 1 / -1;
+  padding: 24px 0;
+  color: var(--kn-muted);
+  font-size: 12px;
+  text-align: center;
+}
+.kn-icon-picker-cats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 26px;
+  margin-top: 2px;
+  border-top: 1px solid color-mix(in srgb, var(--kn-text) 8%, transparent);
+}
+.kn-icon-cat {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.72;
+  cursor: pointer;
+}
+.kn-icon-cat:hover {
+  opacity: 1;
+}
+.kn-space-emoji {
+  line-height: 1;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+}
+/* 没选图标时的显示名首字母（ArcMD spaceGlyph 的 monogram 档，sidebar.go:1652-1665）：字重 650、字号 size*0.85。 */
+.kn-space-mono {
+  line-height: 1;
+  font-weight: 650;
+}
+
+/* 最近删除（ArcMD library.go:982-1160 的 libTrash 页）：520 宽对话框；行 = 图标 + 文件名 / 原相对路径·删除时间 + 恢复 / 彻底删除。 */
+.kn-dialog.kn-trash {
+  position: relative;
+  box-sizing: border-box;
+  width: min(520px, calc(100% - 48px));
+  max-height: min(560px, calc(100vh - 80px));
+  overflow: auto;
+}
+.kn-trash-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.kn-trash-hint {
+  margin: 0 0 10px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.kn-trash-empty {
+  margin: 0;
+  padding: 44px 0;
+  text-align: center;
+  color: var(--kn-muted);
+  font-size: 13px;
+}
+.kn-trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kn-trash-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+.kn-trash-item:hover {
+  background: var(--kn-hover);
+}
+.kn-trash-item-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--kn-muted);
+}
+.kn-trash-item-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.kn-trash-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kn-trash-meta {
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kn-trash-act {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.kn-trash-act:hover {
+  background: var(--kn-hover);
+}
+.kn-trash-act.is-danger {
+  color: var(--kn-danger);
+}
+
+/* 清理未引用附件（ArcMD attachments_cleanup.go:510-600）：520 宽对话框；头与行 = checkbox + 相对路径 + 大小 + 显示按钮。 */
+.kn-dialog.kn-cleanup {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(520px, calc(100% - 48px));
+  max-height: min(600px, calc(100vh - 80px));
+  overflow: auto;
+}
+.kn-cleanup-hint {
+  margin: 0;
+  color: var(--kn-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.kn-cleanup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kn-cleanup-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.kn-cleanup-check input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--kn-accent);
+}
+.kn-cleanup-count {
+  color: var(--kn-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.kn-cleanup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 300px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.kn-cleanup-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 8px;
+}
+.kn-cleanup-item:hover {
+  background: var(--kn-hover);
+}
+.kn-cleanup-item .kn-cleanup-check {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.kn-cleanup-rel {
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kn-cleanup-size {
+  flex: none;
+  color: var(--kn-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.kn-cleanup-reveal {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+.kn-cleanup-reveal:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+/* 自定义默认附件目录名对话框（ArcMD attachmentdir.go:476-522 assetsDirNameView 的宽 380 面板）。 */
+.kn-dialog.kn-assetsname {
+  box-sizing: border-box;
+  width: min(380px, calc(100% - 48px));
+}
+.kn-assetsname-title {
+  margin: 0;
+}
+.kn-assetsname-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--kn-muted);
+}
+.kn-assetsname-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--kn-danger);
+}
+.kn-assetsname-actions {
+  align-items: center;
+}
+.kn-assetsname-reset {
+  margin-right: auto;
+}
+
+.kn-dialog.kn-tagrename { box-sizing: border-box; width: min(380px, calc(100% - 48px)); }
+.kn-tagrename-title { margin: 0; }
+.kn-tagrename-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--kn-muted); }
+.kn-tagrename-warn { margin: 0; font-size: 12px; line-height: 1.5; color: var(--kn-danger); }

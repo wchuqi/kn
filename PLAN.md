@@ -1,0 +1,2188 @@
+# KN 知识库 · 项目规划
+
+定位：本地优先的 Markdown 知识库——Typora 级的所见即所得编辑、Obsidian 级的双链知识管理，再加一套基于记忆曲线的自动复习规划。文档始终是硬盘上的 `.md` 文件，不锁定用户。项目代号 KN（对应 `D:\kn`），正式名称待定。
+
+## 1. 已确认的决策（2026-12-09）
+
+| 项 | 决定 | 说明 |
+|---|---|---|
+| 桌面外壳 | Tauri 2.13，Rust 后端 | 只面向 Win11，WebView2 是系统组件；安装包约 10MB 量级，常驻内存低 |
+| 前端 | React + TypeScript + Vite | |
+| 编辑器内核 | Milkdown Crepe 7.25（MIT） | M0 验证通过后正式采用；不达标则换 Tiptap 或 CodeMirror 6 混合模式 |
+| 复习粒度 | 整篇文档 | 章节级、问答卡片留到后续 |
+| 记忆算法 | FSRS（ts-fsrs 6.0，MIT） | Anki 在用的开源间隔重复算法 |
+| 存储与索引 | SQLite + FTS5 | 单文件，放库内 `.kn/` |
+| 界面 | Tailwind + Radix + Lucide | 主题变量化 |
+| 平台 | Windows 11 | |
+
+环境：Node 22.23、pnpm 12.8、Git 2.56、Rust 1.96、Python 3.14；WebView2 158 已装；npm 走 npmmirror。
+
+## 2. 功能范围
+
+### 2.1 编辑（对标 Typora）
+
+Typora 的核心是没有预览窗、没有模式切换，敲完语法立刻变成排版，再加上专注/打字机模式、大纲、主题、导出。
+
+**P0**
+
+- 即时渲染；标题、粗斜体、删除线、引用、分割线、行内代码、链接
+- 有序、无序、任务列表；Tab / Shift+Tab 缩进
+- 表格（插入、增删行列）
+- 代码块：语法高亮、选语言、一键复制
+- KaTeX 公式：行内 `$...$`、块级 `$$...$$`
+- 图片：粘贴或拖拽入库到 `assets/`，可缩放、可加图注
+- YAML front matter：解析并保留
+- 斜杠菜单 `/`、块拖拽手柄、选区工具栏、链接悬浮编辑
+- 大纲面板、字数统计
+- 专注模式、打字机模式
+- 浅色/深色主题；字号、行高、页宽可调；自定义 CSS
+- 自动保存、外部修改检测
+
+**P1**
+
+- Mermaid 图表
+- 脚注悬停预览
+- 表格拖拽调列宽
+- 中英文自动空格、智能标点
+- 导出 PDF / HTML
+- 源码模式切换
+
+### 2.2 知识库（对标 Obsidian）
+
+**P0**
+
+- 库就是普通文件夹；文件树（新建、重命名、移动、删除；移动支持拖拽，见第 14 节）
+- 多标签页
+- `[[双向链接]]`：自动补全、未创建的链接标红、点击即创建
+- 反向链接面板
+- `#标签` 与标签面板
+- 全局搜索（支持中文）、快速切换 Ctrl+P、命令面板
+- 文件监听，外部改动实时刷新
+
+**P1**
+
+- 关系图谱（按记忆强度着色）
+- 每日笔记、模板、分栏、书签置顶
+
+默认兼容 Obsidian 库：`[[...]]`、frontmatter、附件目录都按 Obsidian 的习惯，可以直接打开现有库。
+
+### 2.3 记忆曲线与复习
+
+**模型。** 每个笔记有一条记忆状态：稳定性 S（记忆能撑多少天）、难度 D、上次接触时间、下次到期时间。保留率按 FSRS 的遗忘曲线衰减，R(t) = (1 + F·t/S)^C。每次复习或编辑后 S 增大，曲线变得更平缓。这根"先陡降、每次接触后回升并变缓"的锯齿线就是文档的记忆曲线。
+
+**文档事件如何变成记忆**
+
+- 创建 → 初次编码，给初始稳定性。
+- 编辑 → 一次隐式复习。连续编辑合并成一次（30 分钟内算同一次），改动量太小的纠错不算，默认按"记得"计。
+- 显式复习 → 打分：忘记 / 模糊 / 记得 / 太简单。
+- 首次打开已有的库 → 按文件创建时间和最后修改时间回溯出初始曲线。文件系统只留这两个时间，中间的编辑历史拿不到，之后的每次编辑才会被记录。
+- 排除规则 → 太短的便签、指定文件夹、frontmatter 标记的笔记不参与复习。
+
+**复习规划**
+
+- 目标保留率（默认 90%）→ 到期日就是保留率降到目标的那天。
+- 今日待复习列表，按保留率从低到高排，每日上限可设。
+- 未来 30/90 天到期分布图和日历；某天超额时自动把最不紧急的顺延。
+- 可选定时提醒（Windows 通知；当前仅 KN 运行时有效）。
+
+**复习界面**
+
+- 回忆模式：正文默认模糊遮挡，逐段点击揭开，看完打分；四个按钮上直接显示下次间隔。
+- 打分后立即显示该笔记的记忆曲线：历史衰减、每次编辑/复习的回升点、未来预测、目标线。
+- 总览面板：今日待复习、连续天数、平均保留率、濒临遗忘清单。
+- 文件树和图谱里每个笔记带一个记忆强度指示（绿/黄/红）。
+
+## 3. 架构
+
+```
+D:\kn
+├─ PLAN.md           本文件
+├─ src-tauri/        Rust 后端：窗口、文件读写、文件监听、SQLite 索引、复习数据
+├─ src/              React 前端
+│  ├─ editor/        Milkdown 封装 + 自研插件（wikilink、tag、frontmatter、mermaid）
+│  ├─ features/      文件树、标签页、搜索、反向链接、大纲、图谱、复习、总览
+│  ├─ ui/            设计系统与主题变量
+│  └─ lib/           IPC、状态管理、记忆算法
+└─ sample-vault/     测试用示例库
+```
+
+- 笔记本体永远是 `.md`。
+- 索引、复习数据、配置放库内 `.kn/`，删掉可以重建。复习日志是唯一不可再生的数据，需要备份提示。
+- 中文搜索用 FTS5 加按字或双字切分。
+- 前后端通过 Tauri command 通信；文件变更由 Rust `notify` 监听后推事件给前端。
+
+## 4. 里程碑
+
+### M0 编辑器验证（已完成）
+
+用 Milkdown Crepe 搭最小可写应用，拿一篇约 3 万字、含表格/公式/代码/图片的长文实测：
+
+- 中文输入法
+- 大文档流畅度
+- 存盘后 Markdown 是否保持一致（往返保真）
+- wikilink 和 frontmatter 自研插件是否可行
+
+不达标就换 Tiptap 或 CodeMirror 6 混合模式。结论写在本文件第 7 节。
+
+### M1 骨架 + 库 + 编辑器（已完成）
+
+Tauri 工程、Win11 风格窗口（云母材质、圆角、自定义标题栏）、打开/新建库、文件树、标签页、编辑器、自动保存、图片粘贴。
+
+验收：建库、写笔记、关掉重开内容不丢。
+
+### M2 知识库能力（已完成）
+
+双链、反向链接、标签、大纲、搜索、快速切换、命令面板、文件监听。
+
+验收：1 万篇笔记的库，搜索在 100ms 内，双链跳转顺畅。
+
+### M3 记忆曲线与复习（已完成）
+
+记忆模型、事件日志、调度算法（单测覆盖）、复习界面、曲线图、总览面板、到期预测与负载均衡、文件树记忆指示。
+
+验收：写一篇笔记、改几次，曲线正确回升；打分后到期日正确变化；预测图与实际一致。
+
+### M4 打磨与发布
+
+外观（已完成）：主题模式（跟随系统 / 浅色 / 深色）、五档强调色。
+写作视图（已完成，见第 12 节）：专注模式（F8）、打字机模式（F9）、三档编辑区列宽。
+安装包（已完成，见第 13 节）：KN 自己的图标、NSIS 安装包（setup.exe）、卸载程序、桌面与开始菜单快捷方式。
+其余待做：动效细节、自动更新、端到端测试、性能压测、代码签名。
+
+验收：干净安装 → 建库 → 写作 → 复习，全流程走通。
+
+### M5 写作视图（已完成）
+
+专注模式、打字机模式、三档编辑区列宽（标准 900px / 宽 1160px / 铺满）。键位跟 Typora 走：F8 专注、F9 打字机；Ctrl+Shift+F 留给全文搜索。
+
+验收：长文能滚、专注块跟着光标走、打字机把光标行定在编辑区上方三分之一、三档列宽宽度真不一样、重启后开关还在。
+
+### 后续
+
+关系图谱与插件系统；完善提醒在应用关闭时的调度、端到端测试和长文/大库压测。
+
+## 5. 风险
+
+1. **编辑器手感**是最大风险，所以 M0 先单独验证，不达标立刻换内核，不带病往下走。
+2. Milkdown **没有官方 wikilink 和 frontmatter 插件**，需要自研（remark 解析 + ProseMirror 节点 + 序列化往返）。
+3. **Markdown 往返保真**：编辑器存盘可能改动原格式（空行、列表符号、HTML 块）。底线是语义不变。
+4. 大文档、大库性能：懒加载、虚拟列表、增量索引。
+5. Windows 文件系统：长路径、OneDrive 占位文件、大小写不敏感、监听重复事件。
+6. `.kn/` 里的 SQLite 与网盘同步冲突：用 WAL 和忙等待，数据库损坏可重建。
+7. 未签名的安装包会触发 SmartScreen 提示，发布阶段再考虑代码签名。
+
+## 6. 参考
+
+- [Typora 功能页](https://www.typora.net/)
+- [Milkdown Crepe 文档](https://milkdown.dev/docs/api/crepe)
+- [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs)
+- [Moonkale 规格：Milkdown 下的 wikilink 行为](https://mathstruct.org/Moonkale/specifications/012)
+
+## 7. M0 结论
+
+结论：Milkdown Crepe 达标，不换内核。实测脚本 `scripts/m0-bench.mjs`，样例生成脚本 `scripts/gen-samples.mjs`，报告 `samples/reports/m0-report.json`，截图 `samples/reports/m0-kitchen-sink.png`、`samples/reports/m0-long.png`。环境：Tauri + WebView2，Windows 11。
+
+| 项目 | 结果 |
+| --- | --- |
+| 启动加载 | 36,917 字符长文 257 ms，无报错 |
+| 往返保真（preserveSource: true） | 厨房水槽与长文（含 14 张图片、14 个块级公式、14 个代码块、14 个表格）均逐字节相等、幂等、语义相等 |
+| 往返保真（preserveSource: false） | 语义相等且幂等，但文本被重排（每篇 6 处差异：表格补空格、`---` 变 `***`、脚注定义位置变化） |
+| setMarkdown / getMarkdown（长文） | set p50 115.7 ms（p95 157），get p50 39.7 ms（p95 56） |
+| setMarkdown / getMarkdown（厨房水槽） | set p50 12.3 ms，get p50 4.3 ms |
+| 输入延迟 | beforeinput 到 DOM 变更 p50 4.3–4.8 ms、p95 6.1–6.8 ms、最大 21.3 ms；到下一帧 p50 26–27 ms（等两个 rAF 周期的上界） |
+| 中文输入法 | 合成与提交正确（“你好”），合成期间 DOM 与 Markdown 同步出现拼音 |
+| 图片 | 图片节点渲染并加载成功（把 src 临时换成开发服务器路径后 naturalWidth > 0） |
+| 自动保存 | 标记落盘，单次保存 4.2 ms |
+| 控制台错误 | 0 |
+
+要点：
+
+- 正式版固定用 `preserveSource: true`，否则存盘会重排原文格式。
+- 自研 wikilink（`[[目标|别名]]`）与 frontmatter 节点可行：解析出 3 个双链（含别名），frontmatter 原文保留，渲染为卡片。
+- 180 次输入全部生效，0 次丢失，无异常样本。
+- 合成期间调用 `setMarkdown` 会被 Milkdown 推迟到合成结束后约 50 ms 才应用（实测 600 ms 后内容正确）。M0 的 `src/editor/createEditor.ts` 丢弃了这个调用的布尔返回值，M1 切换文件时必须把它传出来并处理。
+- 图片只验证了语法往返和节点渲染。文档相对路径（`assets/example.png`）的解析还没做，M1 要补上。
+- 3.7 万字长文整篇 setMarkdown 约 0.12 s，不影响日常输入；10 万字以上的文档在 M1 再测一次，必要时做分块加载。
+- 实测会改动 `samples/work.md`，脚本跑完会自动从 `samples/long.md` 还原。
+
+## 8. M1 结论
+
+结论：M1 验收通过。验收脚本 `scripts/m1-accept.mjs` 在真实的 Tauri 窗口（WebView2）里把主流程走了一遍，33 项全部通过；`pnpm build`（类型检查 + Vite 生产构建）通过。报告 `samples/reports/m1-report.json`，截图 `samples/reports/m1-welcome.png`、`m1-main-light.png`、`m1-main-dark.png`、`m1-relaunch.png`，测试库 `samples/m1-vault`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 启动与欢迎页 | 首次启动停在欢迎页，底下的空编辑器不显示；打开库后进入主界面 |
+| 窗口 | 最大化、还原、侧栏收起和展开都生效；点关闭按钮后进程以 0 退出 |
+| 新建与自动保存 | 新建笔记、输入 Markdown，磁盘内容与编辑器逐字节一致 |
+| 粘贴图片 | 落盘到笔记旁的 `assets/image-时间戳.png`，以相对路径写进 Markdown，显示正常 |
+| 文档相对路径图片 | `assets/example.png` 解析并显示 |
+| wikilink / frontmatter | `[[验收笔记]]` 渲染成双链，frontmatter 渲染成卡片 |
+| 文件操作 | 新建、重命名（文件和标签页一起改，保存写到新路径）、删除笔记和文件夹都正常 |
+| 没打开笔记时直接打字 | 新建「未命名.md」并接管 |
+| 删除正在编辑的笔记 | 标签页关掉，编辑器换成剩下的笔记，文件没有被写回来 |
+| 深色模式 | 系统切到深色后界面跟着变 |
+| 重开 | 自动回到上次的库，标签页、活动笔记、内容、图片都恢复 |
+| 控制台错误 | 0 |
+
+要点：
+
+- M0 留下的三件事已处理：切换文档时 `setMarkdown` 先等输入法合成结束再应用（`src/editor/createEditor.ts`）；文档相对路径图片由 `src/editor/assets.ts` 解析；长文整篇加载沿用 M0 的实测（3.7 万字 set p50 115.7 ms）。
+- 还没做的：10 万字以上的文档没测；窗口和任务栏图标还是 Tauri 的默认标志，要换成 KN 自己的；原生「打开库」对话框没法在自动化里点，验收走的是调试钩子 `window.__kn.openVaultAt`，对话框本身要人工点一次确认。
+- 验收过程中修掉的两个问题：favicon 404（补了 `public/favicon.png` 和 `index.html` 的 icon 链接）；欢迎页上 Milkdown 的空文档占位文字透出来（`.kn-main.is-hidden`）。
+
+## 9. M2 结论
+
+结论：M2 验收通过。验收脚本 `scripts/m2-accept.mjs` 在真实的 Tauri 窗口（WebView2）里用 10,004 篇笔记的库把主流程走了一遍，30 项全部通过。`pnpm build`（类型检查 + Vite 生产构建）通过，`cargo test` 35 项通过。报告 `samples/reports/m2-report.json`，事件日志 `samples/reports/m2-events.log`，截图 `samples/reports/m2-palette-search.png`、`m2-right-panel.png`、`m2-suggest.png`，测试库 `samples/m2-vault`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 打开库到索引就绪 | 打开 43.4 ms，含建索引共 770.6 ms（10,004 篇） |
+| 搜索耗时 | 7 次取中位数 29.1 ms（含 IPC 往返），最大 29.6 ms，Rust 侧 23.7 ms |
+| 搜索准确性 | 精确词、稀有词、标题、`tag:` 过滤、组合查询都命中正确；预览高亮偏移正确 |
+| 快速切换与命令面板 | Ctrl+O 打开笔记；命令面板执行「显示或隐藏侧栏」 |
+| 大纲 | 列出 4 个标题，点击后滚到该标题 |
+| 双链 | 点击跳转 124 ms；解析不到的链接标成缺失，点击会创建并打开这篇笔记 |
+| 反向链接与标签 | 首页 101 条反向链接；点 `#测试` 列出 2 篇 |
+| 双链补全 | 输入 `[[` 弹出候选，回车插入并落盘 |
+| 文件监听 | 外部新增、修改、删除后，索引、文件树、编辑器都同步 |
+| 敲完字立刻切换标签 | 最后一笔不丢 |
+| 控制台错误 | 0 |
+
+要点：
+
+- 索引用 Tantivy 0.25，N-gram 加精确词项双字段，标题和标签加权；实现在 `src-tauri/src/index.rs`。
+- 修掉一个会丢数据的缺陷：Milkdown 的 `markdownUpdated` 有 200 ms 防抖（`@milkdown/plugin-listener` 的 `listenerConfigCtx` 默认 `debounce: 200`）。敲完字 200 ms 内切标签、关窗口或按 Ctrl+S 时，`flush()` 看到 `dirty` 还没置位就什么都不做，最后几笔就丢了。现在 `flush()` 直接读编辑器内容与 `lastSaved` 比对（`src/app/controller.ts` 的 `hasUnsaved()`），不再依赖 `dirty`。
+- 为这个缺陷加了回归检查「敲完字立刻切换标签，最后一笔不丢」。把 `flush()` 改回依赖 `dirty` 的旧写法，该检查会失败（29/30），已验证。
+- 文件监听不再靠 3 秒的「自己刚写的」时间窗判断：当前文档收到新建或修改事件时，一律读盘与 `lastSaved` 比对，磁盘内容没变就什么都不做。
+- `src/app/controller.ts` 保留了调试记录（`window.__kn.debugLog()`，最多 3000 条），验收脚本结束时把它写到 `samples/reports/m2-events.log`。它不记录正文，只记事件名和长度，排查时序问题用。
+- 还没做的：10 万字以上的文档没测；窗口和任务栏图标还是 Tauri 的默认标志；原生「打开库」对话框没法在自动化里点，验收走的是调试钩子 `window.__kn.openVaultAt`，对话框本身要人工点一次确认。
+
+## 10. M3 结论
+
+结论：M3 验收通过。验收脚本 `scripts/m3-accept.mjs` 在真实的 Tauri 窗口里用 10,008 篇笔记的库把记忆功能走了一遍，43 项全部通过；`cargo test` 记忆模块 22 项通过；M2 验收脚本回归 30/30 通过。报告 `samples/reports/m3-report.json`，截图 `samples/reports/m3-side.png`、`m3-overview.png`、`m3-review.png`、`m3-result.png`，测试库 `samples/m3-vault`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 首次打开库的回溯 | 10,008 篇 2,754 ms（索引 946 ms），按文件的创建和修改时间建档 |
+| 不参与复习的笔记 | 太短的便签和 frontmatter 里写了 `review: false` 的笔记被排除（2 篇） |
+| 遗忘曲线 | 5 天前最后修改的笔记保持率 0.838859，与脚本里独立实现的 FSRS-6 公式一致；到期日 = 保持率降到 90% 的那天 |
+| 编辑的影响 | 有效编辑算一次「记得」：稳定性 2.3065 → 18.1681，间隔 2.31 天 → 18.17 天；30 分钟内的连续编辑合并成一次；改动太小的编辑不计 |
+| 复习打分 | 忘记 1.00 天、模糊 25.24 天、记得 40.44 天、太简单 73.73 天；稳定性、难度、到期日与独立实现一致 |
+| 到期预测 | 不限额时每天的数量 = 实际到期数（9503/252/250/0/0）；限额 5 时每天 5 篇，9,498 篇顺延，30 天排 150 篇 |
+| 总览 | 今日待复习、今日已复习、连续天数、未来 7 天、平均保持率 74%、记忆强度分布、濒临遗忘清单、30/90 天预测图 |
+| 查询耗时 | 5 次取中位数（含 IPC）：总览 32.6 ms，强度 85.2 ms，预测 35.4 ms，待复习 22.8 ms，曲线 3.2 ms |
+| 备份与持久化 | 复习日志可备份到 `.kn/backups/`；关掉重开，事件日志、打分和设置都还在 |
+| 控制台错误 | 0 |
+
+要点：
+
+- 记忆模型是 FSRS-6，21 个参数用官方默认值，写在 `src-tauri/src/memory.rs`；事件日志（创建、编辑、复习）存 `.kn/memory.db`（SQLite），曲线和到期日由事件重算。
+- 打开库时按文件时间回溯：创建时给初始稳定性，之后按遗忘曲线衰减。写笔记、编辑、打分都会在曲线上留下回升点。
+- 设置里可调目标保留率（默认 90%）、每日上限（默认 30，0 = 不限额）、合并窗口（默认 30 分钟）、最短字数（默认 50）和排除文件夹。
+- 验收过程中修掉的问题：
+  - 预测图的「顺延进来」在同一天大量积压时会算成负数（`carried_in - count`），改成 `min(carried_in, count)`。
+  - 拷进来的笔记（修改时间早于创建时间）回溯时以创建时间为准，曲线会在拷贝那一刻突然掉下去；现在以较早的修改时间为准。
+  - 提示条原来在底部中间，会盖住复习页的打分按钮，移到了顶部。
+  - 总览页按 Esc 关不掉，补上了。
+  - 总览缺规格里的「平均保留率」，补了记忆强度分布（记得牢 / 开始模糊 / 快忘了）。
+- 还没做的：
+  - 到期分布只有 30/90 天的柱状图，没有日历。
+  - 没有 Windows 定时提醒（到点提醒该复习了）。
+  - 复习只有「遮挡正文 → 显示答案 → 四档打分」，没有填空、问答式的主动回忆自测。
+  - FSRS-6 的参数没有用个人的复习记录训练过，用的是默认值。
+  - 记忆库损坏时只能按文件时间重建，复习历史和打分记录会丢。
+  - 10 万字以上的文档、10 万篇以上的库没测。
+
+
+## 11. M4 外观结论（2026-12-11）
+
+结论：外观部分验收通过。`scripts/m4-accept.mjs` 在真实 Tauri 窗口里跑了 24 项断言，全部通过；报告 `samples/reports/m4-report.json`，截图 `samples/reports/m4-dark-green.png`、`m4-dark-orange.png`、`m4-light-green.png`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 默认外观 | 跟随系统、湖蓝；系统当时是浅色，html.dark 与系统一致，color-scheme 同步 |
+| 外观对话框 | 遮罩 fixed 铺满（inset 0/0/0/0）、居中、两个单选组、三张模式卡、五个色点 |
+| 对比度 | 十种深浅色组合里强调色上的文字最低 4.72；正文最低 12.42（深色）/ 17.04（浅色） |
+| 编辑器正文 | 浅色 rgb(0,0,0)、深色 rgb(230,230,230)，对比度 21 / 11.34 |
+| 跟随系统 | 系统切深色 36 ms 内 html.dark 生效，切回浅色同样生效 |
+| 强调色切换 | 深色松绿 #6ccb5f、浅色松绿 #107c41，标题栏按钮与图标跟着换色 |
+| 键盘 | 色点方向键 → 藤紫；模式卡方向键 ← 浅色，焦点跟选中一起走 |
+| Esc | 关掉对话框、主题保留、标签页没被误关 |
+| 持久化 | 设置文件 theme=dark/accent=orange；localStorage kn-theme/kn-accent 同步 |
+| 首帧预判 | init script 在应用脚本前就贴好 dark+rose（50.2 ms 完成） |
+| 刷新恢复 | 以设置文件为准（dark+orange），库自动重开、标签页恢复 |
+| 深色下编辑 | 正常打字，232 → 236 字；全程控制台 0 错误 |
+
+要点：
+
+- 主题存两处：设置文件（以它为准、跨库保留）和 localStorage（给 `index.html` 里的首帧预判脚本用，避免启动闪白）。
+- 编辑器本身不跟随强调色（保持中性灰），只有应用外壳跟着换；窗口云母底色靠 `setTheme` 同步，深色下才不会发灰。
+- 验收过程中修掉的问题：模式卡宽度被迷你预览撑爆（`repeat(3, 1fr)` → `minmax(0, 1fr)`）；对话框卡片比 `.kn-dialog` 默认的 400px 宽一点，改成 452px 让三张卡排得开；验收脚本本身的三处误报（用 `backdrop-filter` 判断菜单、把外框内边距当成卡片宽度、在对话框开着的时候去量被盖住的编辑区）。
+- 还没做的：系统强调色（Windows 个性化色）没有读取；对话框没有做焦点陷阱；高对比度模式没测。
+
+## 12. M5 结论（2026-12-11）
+
+结论：写作视图验收通过。`scripts/m5-accept.mjs` 在真实 Tauri 窗口里跑了 35 项断言，全部通过；其余里程碑回归也全绿：M1 33/33、M2 30/30、M3 43/43、M4 24/24；`cargo test` 58 项通过（记忆模块 23 项），`pnpm build` 通过。报告 `samples/reports/m5-report.json`，截图 `samples/reports/m5-focus.png`、`m5-focus-dark.png`、`m5-typewriter.png`、`m5-width.png`、`m5-normal.png`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 默认状态 | 三个开关都关，正文不压暗（块 opacity=1） |
+| 专注模式 | 41/42 个块被压暗、当前块保持清晰；点第 5 段后清晰块跟着走到第 5 段 |
+| 深色下专注 | 同样 42/43（多出来的那个是 frontmatter 卡片） |
+| 打字机模式 | 编辑区底部留 38vh（`--kn-typewriter-pad`）；长文可滚（3245 vs 733）；光标行停在编辑区 33.3% 处 |
+| 列宽 | 标准 900px、宽 1160px、铺满 1190px（量之前先收起左右两栏腾出宽度） |
+| 快捷键 | F8 专注、F9 打字机；再按一次关掉；不吃普通输入；Ctrl+Shift+F 仍然是全文搜索 |
+| 菜单 | 更多菜单里有专注/打字机/三档列宽，`aria-checked` 与勾选符同步 |
+| 持久化 | 重启后打字机 + 宽档恢复，专注保持关闭，class 与状态一致 |
+| 控制台错误 | 0 |
+
+要点：
+
+- 键位按 Typora 来：F8 专注、F9 打字机。M5 中途曾把 Ctrl+Shift+F 从全文搜索改成专注模式，M2 的验收项当场挂掉，已改回。
+- 专注模式用 ProseMirror 装饰（`Decoration.node`）给光标所在顶层块加 `kn-focused`。之前用 `classList` 直接加，会被 ProseMirror 下一次重绘抹掉（实测开启后 400 ms 内就没了）；装饰归它自己管，重绘会跟着恢复。插件状态里存开关，换文档导致编辑器状态重建时，`init` 会按当前开关重算，不会静默失效。
+- 验收过程中修掉的问题：
+  - **长文滚不动**（M5 引入的回归）：`.kn-editor-area` 是给打字机留白新加的一层，但没接上高度链，`.kn-editor` 会长到内容高度，`overflow-y: auto` 形同虚设，正文在状态栏处被截断。给这层补 `flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column`。
+  - **设置写盘并发**：连按几个开关时几次写并行，先发的请求可能后落地，磁盘上留下旧状态（重启后开关对不上）。改成串行队列。
+  - **启动顺序**：`applyWritingView()` 原来在 `ensureEditor()` 之前调用，持久化的开关应用不到编辑器。移到编辑器建好之后。
+  - **预测图的「逾期」口径**：原来按 `due < now` 算，今天早些时候到期的也算逾期；界面上的「逾期」和 `overdue_days` 都是按天算。改成 `due < 当天开始`，并补了单测 `forecast_counts_only_days_before_today_as_overdue`。
+  - 验收脚本自身的误报：把 Milkdown 的虚拟光标（`prosemirror-virtual-cursor`，带不透明度动画）当成正文块；量压暗时鼠标还悬停在刚点过的段落上（`:hover` 会变成 0.62）；滚动位置读的是不滚动的 `.kn-editor-area`；1200px 窗口减去两栏只剩 679px，三档列宽撞同一个上限；菜单项文字前面带着 ✓；持久化阶段以为打字机是开着的（其实没开）；开关项点完菜单不关，脚本却又点了一次按钮把菜单关掉。
+  - M4 验收的两处时序假设：更多菜单不再只有「外观」一项（改成只验外观入口在、菜单不溢出窗口）；默认外观依赖设置文件，被上一轮 M5 留下的浅色+松绿污染（启动前重置成默认值）。
+- 还没做的：动效细节（块之间只有 160 ms 的透明度过渡）；自动更新；常驻的端到端测试（目前是每个里程碑一个脚本加一个发布包冒烟）；10 万字文档、10 万篇库压测。专注模式只有「压暗其余块」，没有 Typora 那种按句高亮；系统强调色（Windows 个性化色）仍未读取。
+
+## 13. 安装包与构建（2026-12-11）
+
+结论：能出 Windows 安装包了。`pnpm package`（= `tauri build`）产出 `src-tauri/target/release/bundle/nsis/KN_0.1.0_x64-setup.exe`（4.12 MiB）。静默安装到 `%LOCALAPPDATA%\KN`、桌面与开始菜单快捷方式、`uninstall.exe` 都验过，装完的 `kn.exe` 在发布包冒烟里跑通了开库、写字、落盘、专注模式，控制台 0 错误。
+
+| 项目 | 结果 |
+| --- | --- |
+| 图标 | 源图 `src-tauri/icon-source.png`（`scripts/gen-icon.py` 生成：湖蓝渐变圆角方块 + KN），`tauri icon` 出全套尺寸与 `icon.ico` |
+| 安装包 | NSIS，`installMode: currentUser`、简体中文、开始菜单文件夹 `KN`，4.12 MiB |
+| 安装 | `setup.exe /S` → `%LOCALAPPDATA%\KN\kn.exe` + `uninstall.exe`，桌面/开始菜单快捷方式都建好 |
+| 卸载 | `uninstall.exe /S` → 安装目录和两个快捷方式都清掉 |
+| 发布包冒烟 | `pnpm smoke`：`http://tauri.localhost/` 下开库、写字、落盘、F8 专注模式、0 控制台错误 |
+| 首次完整构建 | 2 分 37 秒（编译全部 Rust 依赖） |
+| 只改前端再打包 | 12–20 秒出 setup.exe（前端 1–2 s、`kn` crate 重编链接 4 s、NSIS 压缩一大半） |
+| 只重建安装包（代码没动） | 17 秒，基本全是 NSIS 压缩 |
+| NSIS 用 zlib（`--config` 临时覆盖） | 12 秒，包大 18%（4.12 → 4.86 MiB） |
+
+要点：
+
+- 慢的从来不是前端（`pnpm build` 1–2 秒），也不是第一次之后的增量构建。首次构建要编 Tauri/wry/rusqlite 等几百个依赖；之后改一行前端只需要重编 `kn` 这一个 crate 再链接，因为前端的 `dist` 是被嵌进二进制的。
+- `src-tauri/Cargo.toml` 的 `[profile.release]` 为此调整过：`lto = false`、`codegen-units = 16`、`opt-level = 2`、`incremental = true`。前两项去掉 LTO 与串行 codegen，`incremental` 让前端改动后的重编从 30 秒降到 4 秒。要体积优先的发布包就临时换回 `incremental = false`、`codegen-units = 1`、`lto = "thin"`、`opt-level = 3`（见 README）。
+- 日常写代码用 `pnpm tauri dev`（热更新），只在真正要装/要发的时候才打包，不要用打包来验证改动。
+- 根目录的 `build-setup.bat` 是给「双击出包」用的：检查 node/pnpm/cargo、第一次自动装依赖、KN 开着会先问一句再关掉、打包完自动在资源管理器里选中 setup.exe，然后默认直接跑发布包冒烟，跑完自动关窗（不驻留）；`hold` 停在窗口、`nosmoke` 跳过冒烟、失败提示页停留 20 秒后自己关掉。实测双击到出包 13 秒，带冒烟 17 秒。
+- 打包时 Tauri 会去 GitHub 下载 NSIS 3.13 和 `nsis_tauri_utils` 插件（缓存在 `%LOCALAPPDATA%\tauri`）。国内网络下这一步是唯一可能卡住的地方，失败信息是 `timeout: global`；缓存过一次之后就不再下载。Windows Defender 也可能把 `nsis_tauri_utils.zip` 判成可疑文件导致读取失败，遇到时把 `%LOCALAPPDATA%\tauri` 加进排除项再打一次。
+- 升级直接覆盖安装即可；版本号来自 `src-tauri/tauri.conf.json` 的 `version`，发布新版本时和 `package.json`、`Cargo.toml` 一起改。
+- 安装包未签名，首次运行会有 SmartScreen 提示；代码签名留到发布阶段。
+
+## 14. 文件树拖拽移动（2026-12-11）
+
+结论：笔记和文件夹都能拖着走。按住一行拖到文件夹上就移进去，拖到另一篇笔记上移到它所在的目录，拖到树的空白处移到库根；拖回原处不算有效目标，也不会动。`m1-accept.mjs` 为此加了 10 项断言，43/43 通过；其余里程碑回归 m2 30/30、m3 43/43、m4 24/24、m5 35/35，`cargo test` 58 项通过，`pnpm build` 通过。
+
+| 交互 | 行为 |
+| --- | --- |
+| 拖到文件夹行 | 移进这个文件夹；松手后目标文件夹自动展开 |
+| 拖到笔记行 | 移到这篇笔记所在的目录 |
+| 拖到树的空白处 | 移到库根目录，整块树显示高亮 |
+| 拖到「当前所在的目录」 | 不高亮、松手不动 |
+| 拖到折叠的文件夹上停 550 ms | 自动展开，方便继续往里拖 |
+| 拖到树的上下边缘 | 持续滚动，长列表也能拖到看不见的位置 |
+| 拖动中按 Esc | 取消，什么都不动 |
+| 目标里已有同名项 | 不覆盖，自动改成 `名字 (2).md` |
+
+要点：
+
+- 用指针事件自己实现，没用 HTML5 拖放：WebView2 的默认拖影没法定制，也不方便自动化测试。拖影只改 `transform`，不跟着每次移动重渲染；行的「源/目标」高亮通过 context 传下去，只有目标变化时才更新状态。
+- 搬完之后要跟着走的：文件系统、文件树、标签页、活动文档、已展开目录、记忆库里的记录（`.kn/memory.db` 按相对路径存，`memoryRename` 一起改），以及当前载入的文档路径。
+- **笔记里的相对图片/链接会改写**。图片存在笔记同级的 `assets/`，笔记搬走后 `assets/x.png` 就断了；搬移时把能落到实际文件上的相对路径改成相对新位置（`../assets/x.png`），搬回来再改回去。开着编辑器时先落盘、改完再把编辑器内容也换掉，避免下次保存把旧路径写回去。
+- 文件夹搬走时带着已经加载的子树一起走，搬完不用重新展开。
+- 验收过程中修掉的坑：
+  - `loadDir` 刷新父目录会把展开着的后代子树清空（拖文件夹时最明显，搬完祖先的 children 变 undefined）。现在保留已加载子树，并递归刷新展开着的子目录。
+  - 松手那一下的 `click` 会落到目标文件夹行上，把它折叠掉。现在只在 pointerup 之后的那一个 click 吃掉；用户下一次点击不受影响（一开始用 400 ms 定时器兜底，会把紧接着的点击也吞掉）。
+  - 重名一开始直接失败，太粗暴；改成自动补 ` (2)`，最多试 50 个。
+- m1 验收新加的断言里有一条是因为这次改动才发现的真问题：搬走的笔记图片 404。现在会验「搬走 → 路径改成 `../assets/` → 搬回 → 改回 `assets/`」。
+- 还没做的：不能把笔记拖到侧栏之外（另一个窗口、资源管理器）；没有多选一起拖；右键菜单里没有「移动到…」；标签级拖拽不支持。`[[目标]]` 是按文件名解析的，移动文件夹不影响双链，但改名会让旧链接变成缺失链接（改名本来就如此，没做自动改写）。
+
+## 15. AI 写作助手（2026-12-11）
+
+结论：能用。写作时可以让模型续写、改写、总结、扩写，也能生成配图；模型配置有独立的入口。`scripts/ai-accept.mjs` 用一个本机假接口在真实窗口里跑了 25 项断言，全过；M1–M5 回归 43/30/43/24/35 全绿；`cargo test` 62 项通过。
+
+| 项目 | 结果 |
+| --- | --- |
+| 入口 | 正文里敲 `/ai`（空格或回车确认）、斜杠菜单里的「AI 写作」、**选中文字后浮出的「AI」小按钮**、编辑区右下角「AI」按钮、Ctrl+J、标题栏更多菜单、命令面板 |
+| 配置 | 更多菜单 → AI 设置…：服务预设（OpenAI / DeepSeek / 通义千问 / 智谱 / Moonshot / 本地 Ollama / 自定义）、接口地址、密钥（可显示）、文字模型、图片模型、测试连接 |
+| 生成 | 快捷指令「续写 / 改写 / 要点 / 润色 / 扩写」；在选中状态下，「改写 / 要点 / 润色 / 扩写」直接运行，自由指令仍要按 Ctrl+Enter；没选中时插入到光标处 |
+| 上下文 | 面板顶部一键切换「只给选中 / 整篇」；没选中时只带光标前后的内容；整篇模式下用 `[[[ ]]]` 标出选中段，改只作用在标记的那段 |
+| 结果 | 面板里预览 Markdown 原文，然后「替换选中 / 替换整篇 / 插入到光标处」；也能复制、重来 |
+| 配图 | 按指令或选中内容调 `/images/generations`，存进笔记同级的 `assets/`，以 `![描述](assets/…)` 插入并显示 |
+| 出错 | 服务返回的 `error.message` 直接显示（例如 `401：Incorrect API key provided`），面板不关，改完能重试 |
+| 设置保存 | 写进 `%APPDATA%\dev.kn.app\settings.json` 的 `ai` 字段，跨库保留 |
+
+要点：
+
+- 选中文字后，选区右端会浮出一个「AI」小按钮（避开 Crepe 自带的那些格式化按钮），点它就把这段文字当上下文打开面板，按钮上的动作默认是「替换选中」。为了不让按下按钮时丢选区，`mousedown` 上 `preventDefault`，并靠 ProseMirror 的 `coordsAtPos` 定位；正文一滚动就收起（视口坐标会失效）。
+- 斜杠命令做了两套：Crepe 的斜杠菜单里加了一组「AI / AI 写作」（`CrepeFeature.BlockEdit` 的 `buildMenu`），和「代码块」「表格」并列；另外单独挂了一个 ProseMirror 的 keydown 插件，段落中间敲 `/ai` 再按空格或回车也能用（斜杠菜单只在空段落开头出现）。只认整词（前面是行首或空白），`foo/ai` 这种不算；敲到 `i` 不会自动弹，按空格/回车确认才触发，避免打字时误触。触发时先把 `/ai` 从正文删掉再打开面板，上下文里不会残留命令文字。
+- 请求放在 Rust 侧发（`src-tauri/src/ai.rs`，reqwest + 系统 TLS）。WebView 里 `fetch` 第三方接口会被 CORS 挡住；顺带把密钥挡在页面之外。Rust 只做转发和错误整理，地址/密钥/模型都由前端传进来。
+- 只支持 **OpenAI 兼容协议**（`/chat/completions`、`/images/generations`）。DeepSeek、通义兼容模式、智谱、Moonshot、Ollama、LM Studio 都能直接用；Anthropic / Gemini 原生协议没做。
+- 上下文是「光标前 2000 字 + 选中的内容（最多 4000 字）」，系统提示词要求只输出 Markdown 正文、不要解释。生成的内容用 Milkdown 的 `insert` 插入，所以标题、列表这些块级结构能直接进文档。
+- 后来补了上下文范围（见第 15 节末尾「上下文模式」）：整篇笔记整份交给模型，长文由 Rust 侧 `fit_messages` 按估算 token 裁剪（保留头尾、中间省略），前端只给预算 `contextTokens`。
+- 配图两种返回都处理：`b64_json` 直接解码；只给 `url` 的由 Rust 下载（`ai_download`，60 秒超时、20 MB 上限），再走现成的 `save_asset` 落盘。
+- 密钥存 Windows 凭据库，应用设置中不保留明文；旧版本的明文密钥会在启动时尝试迁移。
+- 验收用假接口：`scripts/ai-accept.mjs` 起一个本机 HTTP 服务扮演模型，能断言请求里带了什么（模型名、密钥、上下文、指令），也不用联网花钱。覆盖了两种返回形态（正文 / 只给 URL 没测到，代码里有），以及 401 的错误提示。
+- 还没做的：没有多轮对话；配图的尺寸/风格参数没暴露；没有「撤销这次 AI 操作」的专属入口（用编辑器自身的 Undo）。
+
+### 上下文模式（2026-12-13）
+
+结论：原来只有一种打发——光标前 2000 字 + 选中 4000 字，没选中时整篇就没法问，选中了又没法让模型看全篇。这一轮把「给模型多少上下文」变成面板上明确的开关，并把最常见的四种用法都走通。`scripts/ai-accept.mjs` 扩到 36 项断言（新增：纯提示词不带选中、整篇带标题与全文、选区默认「只给选中」），全过。
+
+| 场景 | 操作 | 发给模型的 |
+| --- | --- | --- |
+| 选中当上下文 | 选中 → 点浮出的「AI」→ 点「改写 / 要点 / 润色 / 扩写」 | `<选中的内容>` + 光标前 2000 字 |
+| 整篇当上下文 | 「整篇」按钮，或 Ctrl+Shift+J | `<笔记标题>` + `<整篇笔记>`（选中段用 `[[[ ]]]` 标出） |
+| 不选中直接问 | 光标落位 → Ctrl+J → 写提示词 | 只有 `<光标前的内容>` + `<光标后的内容>`(800 字) |
+| 选一段当参考、写新内容 | 选中 + 写指令 + 范围「只给选中」+「插入到光标处」 | `<选中的内容>` + 光标位置，不替换 |
+
+要点：
+
+- 快照时机分两类：`Ctrl+J` / 浮出按钮 / 右下角按钮是**打开那一刻**取快照；点「整篇」或重新聚焦输入框时 `refreshAiContext()` 重取，所以打开面板后先在正文里挪动光标也能跟上。
+- 整篇模式下「改写 / 要点」不能直接跑，要先补一句作用对象——有选中就是「只改 `[[[ ]]]` 里面那段」，没选中就是「作用于整篇笔记」；否则模型会以为要重写整篇。系统提示词也单独加了一段说明 `[[[ ]]]` 是标记、不要输出。
+- 整篇超过 60000 字时保留标记附近（标记前 2000 字起，取 60000 字），避免选中段被裁掉；`contextTokens` 预算整篇 24000、其余 2000，Rust 侧 `fit_messages` 再按估算 token 精修，system 消息不动。
+- 已知边界：估算 token 很粗（中文 1 字算 1）；整篇只取文本，不含附件/图片；没有多轮，每次生成都重新拼一次上下文。
+
+## 16. 工作空间历史与切换（2026-12-11）
+
+结论：打开过的库都会记下来，可以随时切回去；每次启动默认回到最近一次用的库。`scripts/workspaces-accept.mjs` 连着启动四次窗口跑了 13 项断言，全过；M1–M5、AI 回归全绿。
+
+| 场景 | 行为 |
+| --- | --- |
+| 打开/更换库 | 记进「最近打开」，按时间倒序，最多 8 个 |
+| 标题栏库菜单 | 列出「最近打开」，当前库打勾；点一下直接切过去，标签页和展开状态按各自的 `.kn/workspace.json` 恢复 |
+| 启动 | 优先上次的库；找不到就退到最近列表里第一个还在的；都没有才停在欢迎页 |
+| 库被删/挪走 | 从最近列表里自动清掉并提示；启动时也会顺手清理失效条目 |
+| 关闭库 | 回到欢迎页，欢迎页同样列出最近打开，点一下就能回来 |
+
+要点：
+
+- 最近列表存在设置文件的 `recent` 里，`lastVault` 单独记。切换前先把当前库的工作区落盘（`persistNow`），否则刚打开/关掉的标签页可能来不及写。
+- 启动时最多检查 8 个本地路径（`pathExists`）判断还在不在，失效的直接删掉。
+- 顺带修掉一个一直存在的小问题：菜单勾选符的颜色用了 `--kn-accent-text`（强调色**背景上**的字色，浅色主题下是白色），在白色菜单里等于隐形。改成 `--kn-accent`。之前 M5 的菜单断言只读文本内容，没发现。
+- 验收脚本加了 `KN_EXE=1`：跳过 `tauri dev`，直接用 `target/debug/kn.exe` + 已经在跑的 vite。Rust 没改动时跑验收更快，也不受本机工具链影响。
+- 还没做的：最近列表不能手动移除（只有失效时自动清）；没有固定/收藏；没有按库记窗口大小；切换库会整篇重载编辑器，没有过渡动画。
+
+## 17. 易用性与功能补齐（2026-12-13）
+
+- 冲突处理覆盖外部修改、文件删除/移动、再次检查和关闭保护；冲突对话框支持另存本地副本、恢复被删除文件、使用外部版本或保留本地覆盖。
+- HTML 与打印导出复制当前编辑器的排版 DOM，移除编辑器交互和危险属性，并将相对图片内嵌，便于单文件携带；打印对话框可另存为 PDF。
+- AI 面板实时显示流式输出，允许把提示词保存为库内 `Templates/AI/*.md` 并复用。密钥迁移到 Windows 凭据库，保存失败时不会退回明文设置。
+- 记忆复习界面显示键盘操作；自动备份在库打开期间定期检查。提醒明确标注为「应用运行时」，关闭 KN 时不会发送。
+- 仍待完善：插件系统、退出应用期间的计划任务提醒、自动更新、常驻 E2E 与长文/大库压力测试。
+
+## 18. 关系图谱（2026-12-13）
+
+- 标题栏「更多」和命令面板提供入口；图谱展示全库笔记、可解析的双链、每对笔记间的引用次数，以及反向引用也计算在内的双向邻接数。未解析目标和自链接不绘制。
+- 复用文件树同一条 FSRS 保持率数据：保持率 ≥90% 为绿、70%–89% 为黄、低于 70% 为红；未参与复习的笔记采用主题强调色。节点大小体现关联数，选择节点会高亮直接关联并可打开笔记。
+- 标题、路径、文件夹和正文搜索在后台索引执行；采用 180 ms 防抖，匹配笔记优先，邻接笔记留在同一区域。索引更新时自动刷新；关闭图谱不会留下过期请求覆盖新数据。
+- 滚轮缩放以指针位置为中心，拖动空白平移；`Esc` 依次清除搜索、取消节点聚焦和关闭图谱。通过方向键浏览节点、以 `Enter` 聚焦或打开。
+- 后端区分重复链接和自链接，并正确选择同名子目录目标；无路径分隔的裸文件名不会错误解析到深层子目录。最多返回 10,000 个节点和 50,000 条边，但全库总数在裁剪前计算。前端限制 600 个节点与 3,000 条边的物理布局，并自适应缩放到画布范围。
+- Rust 测试覆盖别名／标题／子目录消歧、孤立笔记、未解析与自链接、重复链接、正文搜索及图谱结果截断统计。
+
+## 19. AI 面板改成右侧对话区（2026-12-13）
+
+结论：原来 AI 是个浮在编辑器右下的小弹框，一次只能看一轮、收起就丢；这一轮把它改成编辑区右侧一整列的多轮对话，聊、流式看、插入都留在同一处。`scripts/ai-accept.mjs` 扩到 48 项断言全过；M1–M5 回归 52/30/43/24/35 全绿；`cargo test` 68 项通过、1 项忽略。
+
+| 场景 | 行为 |
+| --- | --- |
+| 打开 | `/ai`、斜杠菜单、选区浮出的「AI」、右下角按钮、`Ctrl+J` 都在右侧展开一列；再次 `Ctrl+J` 只把焦点送回输入框，不清历史 |
+| 对话 | 用户气泡靠右、回复靠左，流式追加；每条回复带「替换选中 / 替换整篇 / 插入到光标处 / 复制」，最后一条另有「重新生成」；失败时红字保留原因，可以改完再问 |
+| 多轮 | 默认开：后面的提问带上前面几轮的问与答（最多记 10 轮），正文/选区只在第一轮发；关掉就退回单轮（system + 这一问）；「清空对话」历史归零 |
+| 插入 | 插入/替换后不关面板，`refreshAiContext()` 重抓选区，接着问下一轮 |
+| 配图 / 模板 | 「配图」走图片模型，图进 `assets/` 并插正文；「＋ 模板」保存/加载 `Templates/AI/*.md` |
+| 右栏 | 面板占着右列时，笔记右栏和右边缘浮出都让位，避免两块叠在一起 |
+
+要点：
+
+- `src/components/AiPanel.tsx` 全量重写：消息列表是面板自己的本地状态，**不跨面板保留**——打开从新对话开始，收起时清空；流式块按消息 id `patchReply`，滚动只在贴底时跟随。
+- `openAiPanel()` 面板开着时只聚焦 `.kn-ai-input` 并返回；`aiGenerateImage(instruction, keepOpen)`、`insertAiOutput(markdown, keepOpen)` 新增 `keepOpen`，面板里插入不再自己关掉。
+- `setAiContextScope("article")` 顺手重抓 `article` 快照：面板开着时用户可能还在改正文，不能拿打开那一刻的旧全文。
+- `src/App.tsx`：`rightShown` 加上 `!aiPanelOpen`，右边缘 `peekRight` 同样跳过；`<AiPanel />` 从 `<main>` 移到 `.kn-body` 的右栏位置。
+- `src/styles/ai.css` 面板段重写：停靠列 `clamp(360px, 28vw, 460px)`（窄屏 `clamp(300px, 34vw, 400px)`），发送栏允许换行、按钮不折行，`Enter 发送` 提示落在第二行。
+- 验收脚本适配消息流：`runText()`（fill → Enter → 等新回复出现 → `waitReply`）与 `waitReply()`（等 `data-streaming` 结束再读文本）；整篇断言拼全部消息（多轮时正文只附第一轮）；多轮场景先关面板再开，确保是「新开的一局」。
+- 已知边界：回复按纯文本 `pre-wrap` 展示，不做 Markdown 渲染（列表/标题以原文出现）；消息不落盘、关面板就丢（第 22 节起改为按笔记存在本地）；没有会话列表和重命名；超长回复的滚动位置只在贴底时跟随。
+
+## 20. AI 生成支持中途停止（2026-12-13）
+
+结论：之前流式生成一旦发出就只能等它跑完；现在生成中「发送」变成「停止」，点一下客户端和 Rust 侧同时收手，半截回复留在面板上。`scripts/ai-accept.mjs` 扩到 53 项（新增文字停止、停止后继续对话、配图停止）；M1–M5 回归 52/30/43/24/35 全绿；`cargo test` 69 项通过、1 项忽略。
+
+| 场景 | 行为 |
+| --- | --- |
+| 文字生成中 | 发送按钮换成「停止」，点击后 `ai_cancel` 置标记；Rust 在等响应头、等下一个 SSE 分片的间隙每 80ms 查一次，置上就断开连接 |
+| 停止之后 | 已生成正文保留，下方标注「已停止（保留已生成的部分）」；不报错、不进多轮历史，输入框立即可用，可以接着问 |
+| 配图请求 | 同样可停：`ai_image` 的 HTTP 请求被取消后返回固定文案「已停止」，面板标「已停止生成图片」而不是红字报错 |
+
+要点：
+
+- `src-tauri/src/ai.rs` 新增 `AiCancel`（`AtomicBool`）托管状态与 `wait_stopped` 轮询；`chat_stream` 返回值改成 `Result<bool, String>`（true = 用户停的），`ai_image` 取消时返回 `CANCELED` 文案；新增 `ai_cancel` 命令，每次生成开始时 `reset()`。
+- `src-tauri/Cargo.toml` 加 `tokio`（`time`/`macros`），用来在 `select!` 里同时等网络和停止标记；没有引新的通知库。
+- `src/lib/bridge.ts` `aiChatStream` 返回 `boolean`、新增 `aiCancel()`；`controller.aiGenerateStream` 返回是否被停止，停止时不 `rememberAiTurn`；`cancelAi()` 供面板调用。
+- `src/components/AiPanel.tsx`：`busy` 时用「停止」替换「发送」，消息加 `stopped` 文案；`scripts/ai-accept.mjs` 的 mock server 加「慢慢写」（8 段 × 380ms）和「慢慢画」（2.5s 后回图）两条慢路径，验收里真点停止并断言流式结束、半截在、无红字、还能继续问。
+- 另给 M1–M4、AI 验收的启动环境加了 `WEBVIEW2_USER_DATA_FOLDER` 隔离：用户开着已安装版时，WebView2 会复用浏览器进程导致调试端口起不来，隔离后验收可以和日常使用并存。
+
+## 21. 打字机模式下单击光标不再带动滚动（2026-12-14）
+
+结论：打字机模式以前在**每次** `dispatch` 后都把光标行拉回编辑区 1/3，连「只是点一下换个光标位置」也算，于是鼠标点哪滚动条跟到哪，整篇文章看起来在上下闪。现在只有文档真的变了（打字、回车、粘贴、撤销）才居中；单击、拖选换光标不动滚动条。M5 扩到 37 项（新增「滚动后仍有多个段落可见」「单击换光标位置时滚动条不跳」，实测 600 → 600 → 600）；M1–M5 回归 52/30/43/24/37 全绿。
+
+要点：
+
+- `src/editor/createEditor.ts` 的 `view.dispatch` 包装里，把 `scheduleTypewriter(view)` 收进 `if (tr.docChanged)`：纯选区事务（`selectionSet`）不再触发居中。
+- 打字机语义不变：每个字打下去光标行仍稳在 1/3 处，键盘移动光标交给浏览器原生的 caret 可见性处理。
+- `scripts/m5-accept.mjs` 在长文里先把 `scrollTop` 置 600，点可见段落首/尾各一次并断言滚动位置没变，随后再验证打字后确实会滚到 33.3%。
+
+## 22. AI 对话按笔记保存 + @ 引用其他笔记（2026-12-14）
+
+结论：AI 面板以前一收起就清空、不跨会话保留，用户没法回头查看或接着某个话题；「整篇」的含义也偏模糊，还不能把别的笔记一起交给模型。现在对话按笔记保存在本地，关掉面板、切笔记、重启应用之后都还在；输入框里敲 `@` 可以引用别的笔记，发送时把被引笔记的正文作为 `<引用笔记>` 一起发过去。`scripts/ai-accept.mjs` 从 53 项扩到 63 项全过；M1–M5 回归 52/30/43/24/37 全绿（Rust 侧本轮没有改动）。
+
+| 场景 | 行为 |
+| --- | --- |
+| 关掉再开 | 对话原样恢复，滚动条停到最新一条；「清空对话」把页面和存下来的那份一起删掉 |
+| 切笔记 | 每篇笔记各一份会话，切过去是空的、切回来还是原来那些；重启窗口后按当前笔记恢复 |
+| 「整篇」 | 明确指当前打开的这一篇（不是整个库）；选中了就在整篇里用 `[[[ ]]]` 标出来，提示写成「整篇《标题》 N 字」 |
+| `@` 引用 | 输入 `@` 弹出笔记选择器（方向键/Enter 选，Esc 收回），选中后输入框里写成 `@[[标题]]`；发送时最多带 4 篇引用正文，超出按 `REFERENCE_CHARS` 截断并抬高 token 预算 |
+
+要点：
+
+- 新建 `src/lib/aiChat.ts`：会话结构 `{messages, turns, multiTurn, scope, updatedAt}`、key 为 `kn.ai-chat.v1:<库>::<笔记相对路径>`，读写 `localStorage`，配额失败自动只留最近 20 条重试；载入时把流式中途被杀掉的消息标成「已中断（应用已关闭）」。
+- `store` 新增 `aiMessages / aiChatKey`；消息从 `AiPanel` 的本地 state 挪进 store，由 `controller` 统一追加：`startAiRound`（先落问 + 空答复）、`appendAiChunk`（流式追加）、`patchAiMessage`（结束/报错/配图/停止）、`clearAiChat`（删本地 + 清空）。
+- `openAiPanel` 打开时 `applyAiChat(docPath)` 恢复该笔记那份；`closeAiPanel`/`openAiSettings` 先立即落盘；`setAiContextScope`、`rememberAiTurn` 走 300ms 合并写；`loadDocument` 末尾 `syncAiChatToDoc(path)` 先存旧笔记再载新笔记。
+- `src/lib/ai.ts`：`buildMessages` 新增 `references` 参数，拼 `<引用笔记 title="...">`；有引用时 system 追加「只是参考资料，按需取用，不要整段复述」；新增 `REFERENCE_CHARS = 4000 / REFERENCE_TOTAL_CHARS = 8000`。
+- `src/app/controller.ts`：`stripAiMentions` 把 `@[[标题]]` 还原成《标题》再发；`collectAiReferences` 按标题/相对路径找笔记并读正文（读不到就跳过，不拦这一问）；`aiRefBudget` 按引用字数抬高预算（上限 30000）。
+- `src/components/AiPanel.tsx`：对话改从 store 读、不再本地维护；新增 mention 选择器（`/(?:^|[^\]\w])@([^\s@\[\]]{0,24})$/` 触发，键盘上下/Enter/Tab/Esc）；用户消息里的引用渲染成 `.kn-ai-ref` 标签；「整篇」提示改为 `整篇《标题》 N 字`；底部提示「Enter 发送 · Shift+Enter 换行 · @ 引用笔记」。
+- 验收脚本加了第二篇笔记 `参考资料.md`（正文含「北极星计划」）验证引用；`runText` 之后新增「关掉再开恢复」「切笔记隔离」「重启窗口恢复」「@ 选择器/请求里带 `<引用笔记>`」等断言。
+- 已知边界：会话存在 WebView 的 `localStorage`（明文、单机、不跨设备）；引用按标题匹配，同名笔记取第一条；只看标题/相对路径，不解析双链关系。
+
+## 23. AI 回答带出处 + 一键沉淀（2026-12-14）
+
+结论：回答不再只能整段复制——模型被要求在引用资料时写 `[《标题》]`，界面上把对得上的出处渲染成可点的标签，点一下跳到那篇笔记；对不上的标成「未核实」。每条回答可直接「存为笔记」（出处转成 `[[链接]]`，存进当前笔记同目录）或「追加到本篇」。`scripts/ai-accept.mjs` 从 63 项扩到 72 项全过；M1–M5 回归 52/30/43/24/37 全绿。这是「ima 式知识库」路线的第一块（引用溯源 + 沉淀），下一块才是库内全文检索。
+
+要点：
+
+- `src/lib/ai.ts`：新增 `CITE_PROMPT`（只引本次资料、不编造、用 `[《标题》]` 标）、`citationsToLinks`（出处转 `[[双链]]`）、`answerTitle`（取首行做文件名）；`buildMessages` 两种范围都带 `<笔记标题>`；`AiReference` 加 `path`。
+  - 踩过的坑：标题若 push 进 `parts`，纯提示词场景的空正文 fallback 就不再触发；现在标题单独拼在 body 前面，fallback 只看真正的正文段。
+- `src/lib/aiChat.ts`：消息新增 `sources: {title, path}[]`，随会话一起存/读（最多 8 条，读的时候容错）。
+- `src/app/controller.ts`：`aiGenerateStream` 返回 `{stopped, sources}`（当前笔记 + @ 引用的可点路径）；新增 `appendAiAnswerToDoc`（出处转链后接在正文末尾）与 `saveAiAnswerAsNote`（同目录新文件、重名加序号、开头标「由 AI 生成」）；`beforeunload` 时立即落盘，避免刷新/关窗前最后一次合并写没到点。
+- `src/components/AiPanel.tsx`：`renderReply` 把 `[《标题》]` 渲染成 `.kn-ai-cite`——命中则点击跳笔记，未命中加 `.is-unverified`；回复下新增来源行与「存为笔记 / 追加到本篇」；回复容器由 `<pre>` 改 `<div>` 以便内联标签。
+- `scripts/ai-accept.mjs`：假接口新增带出处/编造出处的回答；断言覆盖出处点击跳转、未核实标记、来源随会话存档、存为笔记的落盘与链接、追加到本篇的尾部内容。
+
+## 24. 库内全文检索（2026-12-14）
+
+结论：AI 面板加「全库检索」开关（默认开）。发送前先把这一问当查询词扔给库里的索引，命中的笔记自动摘成片段，和上下文、@ 引用一起交给模型；回答下方的来源里会列出检索到的笔记。《库里本来就有全文索引》——`src-tauri/src/index.rs` 早就为搜索面板建好了，这次只补了一条给 AI 用的查询入口，没有另建一套。`scripts/ai-accept.mjs` 扩到 76 项全过；M1–M5 回归 52/30/43/24/37 全绿。
+
+要点：
+
+- `src-tauri/src/index.rs`：新增 `ai_terms`（中文切二元组、英文按词，去「帮我/一下/什么/总结」这类口语虚词）、`Inner::ai_search`（按词覆盖度加权打分，标题/标题行/路径/正文，取命中笔记前几段）、`ai_search_notes` 命令；`ai_search_matches_sentence_queries` 测试覆盖「中文口语问句照样能命中」和「全是虚词就不返回」。
+- `src/lib/bridge.ts`：`aiSearchNotes(query, limit)` 对应新命令。
+- `src/lib/store.ts`：`aiRetrieval`（默认 `true`）。
+- `src/app/controller.ts`：`collectAiRetrieval` 把命中笔记的片段接到 `refs` 后面，每篇截 900 字、最多 4 篇、合计 3000 字；当前笔记不重复检索，@ 引用过的也不重复；`aiGenerate` / `aiGenerateStream` 都走这条路；`setAiRetrieval` 进 `window.__kn.ai`。
+- `src/components/AiPanel.tsx`：「多轮对话」旁边加「全库检索」勾选，标题提示「发送前先在库里找相关笔记，命中片段会一起交给模型（最多 4 篇）」。
+- `scripts/ai-accept.mjs`：新夹具 `检索资料.md`（含「琥珀计划…」）；断言覆盖默认开启、命中片段进请求、关掉后不再带、来源列出检索到的笔记。
+  - 踩过的坑：检索命中靠的是共享词（「计划」同时出现在两篇里），所以断言用「包含」而不是「等于最后一篇」；请求体的断言要等 `waitReply` 之后再读，早读会拿到上一问的请求。
+
+## 25. AI 整理笔记（2026-12-14）
+
+结论：AI 面板底部多了一个「整理笔记」——把整篇正文交给模型，拿回摘要、待办和标签。结果不直接落盘，而是先以卡片出现在对话末尾：摘要可以改，待办和标签逐项勾选，笔记里已经有的标成「已有」并锁住，点「写回 frontmatter」才动文件（摘要进 `summary`，待办并进 `todo`，标签并进 `tags`，frontmatter 里其他行原样保留，正文、光标和撤销历史都不动）。`scripts/organize-check.mjs` 36/36；`scripts/ai-accept.mjs` 从 76 项扩到 87 项全过；M1–M5 回归 52/30/43/24/37 全绿；`pnpm package` 出包 `KN_0.1.0_x64-setup.exe`（30.69 MiB），发布包冒烟 6 项通过。
+
+要点：
+
+- 新建 `src/lib/organize.ts`，全是纯函数，界面只展示、控制器只调用和落盘：
+  - `buildOrganizeMessages(article, title, knownTags)`：system 定死 JSON 格式，user 给 `<笔记标题>`、`<已有标签>`（库里用得最多的 40 个，让模型优先复用同一套标签）、`<笔记正文>`（上限 `ORGANIZE_CHARS = 60000`）。
+  - `parseOrganizeResult(raw)`：剥掉 ``` 围栏和前后的废话再 `JSON.parse`；`todos/todo/待办`、`tags/tag/标签`、`summary/摘要` 几个键名都认；待办去掉列表符号和序号，标签去掉 `#` 和空格；最多 8 条待办、6 个标签（`ORGANIZE_MAX_TODOS / ORGANIZE_MAX_TAGS`）；三样都空就返回 `null`，控制器据此报「模型没有按格式返回整理结果」。
+  - frontmatter 不引 YAML 库：`splitFrontmatter` 拆出 YAML 原文和正文；`readOrganizeExisting` 按索引侧同样的规则读值（`key: a, b`、`key: [a, b]`、`key:` 下面跟 `- item`）；`updateFrontmatterYaml` 把受管的键（`summary / todo / todos / tags / tag`）连同续行整段换掉，其余行原样保留；`mergeOrganize` 取并集（已有在前、按小写去重）；`addedItems` 数「这次新写进去了几条」。
+- `src/editor/createEditor.ts` 加 `getFrontmatter()` / `setFrontmatter(yaml)`：只改 frontmatter 节点的文字，正文、光标和撤销历史都不受影响。
+- `src/lib/store.ts`：`aiOrganize: AiOrganizeState | null`（`phase: loading | ready | error | written` 加 `result / error / existing`），切笔记时清空。
+- `src/app/controller.ts`：`aiOrganizeNote()`（走非流式 `bridge.aiChat`，`temperature 0.2 / maxTokens 1024 / contextTokens 24000`；`organizeSeq` 自增守卫，整理途中换笔记或关掉卡片，结果回来了也不冒出来）、`applyAiOrganize(pick)`（先重读一遍 frontmatter：摘要在整理之后被改过就不覆盖；没有新内容可写就提示「frontmatter 里已经有这些内容了」；写完 `flush()` 并刷新 AI 上下文和索引）、`dismissAiOrganize()`。
+- `src/components/AiOrganizeCard.tsx`：摘要 textarea、待办逐条勾选、标签 chip 点选；已有项标「已有」并锁住勾选；没有新内容可写时「写回」禁用；出错时显示原因并给「重试」；整理中显示进度。
+- `src/components/AiPanel.tsx`：发送栏「配图」左边加「整理笔记」；整理期间发送、配图和快捷 chip 全部禁用；卡片渲染在对话末尾。
+- 踩过的坑：验收第一轮 86/87，卡在「已有的项标成『已有』」——卡片最初只给标签加了标记，待办没有；补上待办的 `had` 和禁用勾选后才 87/87。
+- 已知边界：frontmatter 只认顶层标量和列表，嵌套对象不解析（原样保留）；整理结果不存盘，刷新窗口就没了。
+
+## 26. 界面字体换成系统比例字体（2026-12-14）
+
+结论：用户反馈「软件这个字体我不是太喜欢。特别是中文，两个字之间好像有一个空格一样，离得比较远」。原因不是字距设置，而是界面正文一直在用等宽字体 Maple Mono NF CN——等宽的设计目标是每个字符占一样宽，落到中文上就是每个汉字左右各留空隙，读起来像字与字之间加了空格。改法：界面和编辑区正文换成系统自带的比例字体（`Segoe UI Variable Text` → `Microsoft YaHei UI` → `Microsoft YaHei`），代码、路径、版本号这类要等宽的地方继续用 Maple Mono。M1–M5 回归 52/30/43/24/37 全绿，`scripts/ai-accept.mjs` 87/87；`pnpm package` 出包 30.69 MiB（CRC 0x9b7d8051），发布包冒烟 6 项通过。
+
+要点：
+
+- `src/App.css` 的 `:root` 新增两个变量，全应用只认它们：
+  - `--kn-font-ui`：`"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans", sans-serif`。
+  - `--kn-font-mono`：`"Maple Mono NF CN Web", "Maple Mono NF CN", "Cascadia Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace`。
+  - `:root` 的 `font-family` 从 Maple Mono 改成 `var(--kn-font-ui)`。
+- `.kn-editor .milkdown`（`src/App.css`）和 `.kn-mem-doc .milkdown`（`src/styles/memory.css`）的 crepe 变量改成 `--crepe-font-default: var(--kn-font-ui)`、`--crepe-font-code: var(--kn-font-mono)`；`--crepe-font-title` 另给一串显示字体（`Segoe UI Variable Display` 打头）。
+- 等宽残留一并收进变量：`src/App.css` 的冲突比较框 `.kn-conflict-compare`（`font: 12px/1.65 var(--kn-font-mono)`）、`src/styles/memory.css` 的 `.kn-mem-btn kbd`。
+- `@font-face` 段和 `public/fonts/` 里的四款 WOFF2 全部保留：代码块、Nerd Font 图标和 `kbd` 还在用，安装包体积不变。
+- 保留的小字距：`.kn-sidebar-title`、`.kn-welcome-title`（0.02em）和两处 `YAML frontmatter` 标签（0.04em）——都是短标签上的有意排版，中文正文不再有任何 letter-spacing。
+- 验证方式：临时脚本（已删）开真实窗口读 `getComputedStyle`，`html / body / 编辑区段落 / 侧栏标题 / 状态栏` 五处解析结果都是新的系统字体串，截图 `samples/reports/font-check.png` 肉眼确认中文紧凑。
+- `README.md`「字体」一节重写：说明正文走系统字体、等宽只留给代码，并记下「等宽字体落到中文会显得字间有空隙」这个原因，以及改字体的入口就是那两个 CSS 变量。
+
+## 27. 标题与正文的间距（2026-12-15）
+
+结论：用户反馈「一级标题下面的文字和一级标题贴得很近，总感觉有点怪怪的」。量了真实渲染的坐标，确认不是错觉：Crepe 的 reset（`@milkdown/crepe/lib/theme/common/reset.css`）只给标题写了 `margin-top`，**下面一点空隙都没有**——h1 紧接正文时视觉间距是 `0px`（h1 的 `padding-bottom: 2px` 被正文字块的 `padding-top: 4px` 盖住）。h1 字号 2.625em，字面几乎顶到下沿，所以「贴」得最明显。改法：按标题级别补上 `margin-bottom`，并给所有标题加 `padding-bottom: 0.25em` 兜底。M1–M5 回归 52/30/43/24/37 全绿，`scripts/ai-accept.mjs` 87/87，`scripts/organize-check.mjs` 36/36；`pnpm package` 出包 30.69 MiB（CRC 0x0bd64419），发布包冒烟 6 项通过。
+
+要点：
+
+- 改动都在 `src/App.css`（`.kn-editor .milkdown .ProseMirror`）和 `src/styles/memory.css`（`.kn-mem-doc .milkdown .ProseMirror`），两处数值一致：
+  - 所有标题 `padding-bottom: 0.25em`（跟着字号缩放，h1 约 10.5px）。
+  - `margin-bottom`：h1 `16px`、h2 `14px`、h3 `12px`、h4/h5/h6 `8px`——标题越小补得越少，否则层级反而糊掉。
+- 改完量出来的视觉间距（标题底边 → 下一块顶边）：h1 → 列表 `16px`、h2 → 段落 `14px`、h3 → 段落 `12px`；标题上方仍是 `32 / 28 / 24px`。下面比上面小是故意的，标题才跟着上一段走，不会显得孤立。
+- 必须压过 `.milkdown * { margin: 0; padding: 0 }` 这条 reset，所以选择器写到 `.kn-editor .milkdown .ProseMirror h1` 这一层；`memory.css` 里的阅读视图同理。
+- 验证方式：临时脚本（已删）在真实窗口里读 `getBoundingClientRect()`，逐对量「上一块底边 → 下一块顶边」并打印每块的 margin/padding；截图 `samples/reports/gap-check.png` 肉眼确认。
+- 已知边界：导出 HTML（`src/app/controller.ts` 的打印样式）用的是另一套 CSS，没跟着改；那边标题和正文本来就有浏览器默认的 margin，暂不需要。
+
+## 28. Ctrl+B：正文里让给加粗（2026-12-15）
+
+结论：用户反馈「选中文本按 Ctrl+B，本来应该是加粗，结果把左边目录树打开了，而且固定关不掉，要再按一次 Ctrl+B 才消失」。原因是 `src/app/controller.ts` 的 `setupShortcuts()` 把 keydown 挂在 `window` 上、走冒泡阶段，对 Ctrl+B 一律 `preventDefault()` 再 `toggleSidebar()`，等于把按键从编辑器嘴里抢走——Crepe 内建的加粗快捷键根本收不到。改法：焦点在正文编辑器里（`.ProseMirror` 内）时，Ctrl+B 直接放行给编辑器，全局那一支不再拦截。M1–M5 回归 52/**32**/43/24/37 全绿（M2 从 30 涨到 32，新增两条检查），`scripts/ai-accept.mjs` 87/87，`scripts/organize-check.mjs` 36/36。
+
+要点：
+
+- 改动只在 `src/app/controller.ts`：
+  - 新增 `isEditorTarget(target)`，判断焦点是否落在 `.ProseMirror` 里。
+  - `setupShortcuts()` 的 keydown 开头加一行：`if (isEditorTarget(event.target) && event.key.toLowerCase() === "b") return;`——**只放 Ctrl+B 这一个键**。
+- 这里踩过一个坑，值得记下来：第一版写成 `if (isTypingTarget(event.target)) return;`，只要焦点在任何 `input` / `contenteditable` 里就整体让开。结果命令面板自己的输入框也是 `input`，`Ctrl+O` / `Ctrl+P` 全被自己废掉，M2 直接挂掉（`openBySwitch` 等不到 `.kn-palette-input input`）。**正确做法是按「哪个键归谁」逐个放行，而不是按「焦点在哪」整片让开。** `Ctrl+S` / `Ctrl+O` / `Ctrl+P` 这些在正文里也必须照常生效。
+- 真实验证（临时脚本，已删）：在跑着 vite 的 debug exe 上用 CDP 连进去，用真鼠标双击选词 + 真按键 Ctrl+B，读数如下——正文 `这段文字要被选中加粗。` → `**这段文字要被选中加粗。**`，DOM 里 `strong` 计 1；再按一次 Ctrl+B 变回原样（取消加粗）；**全程侧栏 `sidebarOpen` 一直是 `true`，纹丝不动**；把焦点移出编辑区（`activeElement` 变 `BODY`）后按 Ctrl+B，侧栏 `true → false`，开合功能照旧。控制台 0 错误。
+- 永久回归：`scripts/m2-accept.mjs` 新增两条检查——「正文里 Ctrl+B 是加粗，不开关侧栏」（双击选词，若选不中则退回程序化选区）和「加粗撤销后回到原样」。同一个文件里原来那句用 `Ctrl+B` 还原侧栏状态的地方，改成先把焦点移出编辑区再按，否则按不动。
+- 文档：`README.md`「界面布局」一节补了一句说明——正文里 Ctrl+B 是加粗，要开合文件树请先把焦点移出编辑区，或用标题栏按钮 / 命令面板；`src/components/TitleBar.tsx` 的按钮 `title` 也改成「显示或隐藏侧栏（Ctrl+B，在正文里按会给文字加粗）」。
+- 顺带说明：左侧栏「固定的关不掉」是错觉——按 Ctrl+B 时侧栏正在被 toggle，所以看着像「关不掉」；实际是加粗和侧栏两件事被同一个键同时触发，反复按就成了来回开关。
+
+## 29. Mermaid 图表（2026-12-15）
+
+结论：正文里的 ```` ```mermaid ````/```` ```mmd ```` 代码块默认直接显示成图，右上角按钮可以切回源码改。接的是 Crepe 的 `renderPreview` 钩子，图交给 `mermaid@12` 画，但引擎走动态 `import()`：库里没有 mermaid 代码块就不下载那几个大 chunk，不为它付启动开销。验收：全量回归 M1–M5 **56 / 32 / 43 / 24 / 37** 全绿，`scripts/ai-accept.mjs` 87/87、`scripts/workspaces-accept.mjs` 13/13、`scripts/organize-check.mjs` 36/36，`pnpm build`（tsc + Vite 生产构建）通过（2026-12-16 重跑）。
+
+要点：
+
+- 新增 `src/editor/mermaid.ts`（导出 `renderMermaid` / `isMermaidLanguage` / `invalidateMermaidTheme`）：
+  - `renderMermaid(code, { dark })` 返回一个 `HTMLElement`，画图失败**不抛异常**——抛出去会把 Crepe 的整个代码块弄坏——而是返回带 `.is-error` 的块，里面用中文说一句加出错位置。
+  - `summarizeMermaidError()` 只留前 3 行，遇到 `Expecting …` 就停：那是 mermaid 的文法清单，能列二十来行，对改图的人没用。
+  - 关掉 mermaid 的 `startOnLoad`（自己按需 render）和 `suppressErrorRendering`（错误自己显示，不让它往页面里塞自带的报错小图）；`securityLevel: "strict"`。
+  - 每次 `render` 用一个新 id（`kn-mermaid-<自增序号>`）：复用同名 id 时 mermaid 的临时节点会互相打架。
+  - 画出来的 svg 带着写死的 `width`/`height`/`max-width`，这里全部清掉，改成 `preserveAspectRatio="xMidYMid meet"` + `max-width: 100%`，宽度交给栏宽决定。
+  - 主题：`dark` 时 `theme: "dark"` 另配 `themeVariables`（背景 `#1e1e22`、主色 `#2b2b31`、线 `#8a8a94` 等），默认深色主题和 KN 的深色对不上、发灰。`setDark()` 里调 `invalidateMermaidTheme()` 把已画的图标记为过期，下次重画。
+- `src/editor/createEditor.ts`：`CrepeFeature.CodeMirror` 里配 `renderPreview`——不是 mermaid 或内容为空返回 `null`（代码块保持源码外观），是 mermaid 就先返回「正在画图…」占位再 `applyPreview(el)`，这样右上角按钮立刻出现、随时能切回源码；同时 `previewOnlyByDefault: true`（默认显示图）、`previewLabel: "预览"`、`previewLoading: "正在画图…"`。
+- `src/App.css`：`.kn-editor .kn-mermaid` 限高 `70vh`、块内滚动——十几步的时序图能到 700px 以上，不限高就把整篇笔记顶下去；另有 `is-loading` / `is-empty` / `is-error` 三态样式，错误详情用等宽字体 + `white-space: pre-wrap`。
+- 依赖 `mermaid@^12.4.1`。打包后它是独立 chunk（`mermaid.core`、`mermaid-parser.core`、`elk`、`cytoscape`、各图种一个），首页的 `index-*.js` 里不含它。
+- 验证方式：临时脚本（已删）在真实窗口里开一篇带 mermaid 代码块的笔记，截图 `samples/reports/mermaid-before.png`（接之前的样子）、`mermaid-good.png`（时序图，超高的图在块内滚动）、`mermaid-error.png`（语法出错时的中文提示 + 出错位置）；`scripts/m1-accept.mjs` 里另有 4 项常驻检查盯着「默认显示图 / 出错给中文提示 / 点按钮切回源码 / 再点回图」，这几项跑完会把多开的标签页关掉、活动笔记换回第二篇，不影响后面的工作区恢复检查。
+- 顺手修掉一处「检查抓到、肉眼不容易发现」的错：错误块里的提示行 `div.kn-mermaid-error-line` 建出来却忘了 append 进 `tip`，于是块里只剩出错的代码位置、中文提示整个不见（`src/editor/mermaid.ts` 的 catch 分支）。M1 的「Mermaid 语法错误显示中文提示」就是冲它来的。
+- 已知边界：复习界面用的是另一份只读 Crepe（`src/components/memory/ReadonlyDoc.tsx`），那里没接 `renderPreview`，mermaid 代码块还是源码；图不做 SVG 缓存，换主题会重画，几百个节点的大图重画耗时没测过；错误提示只压行，没做「点一下跳到出错行」。`README.md`「Mermaid 图表」一节写给用户。
+- 顺带记录一条环境坑（已写进 `README.md`「验收脚本」）：验收脚本起的是 `src-tauri/target/debug/kn.exe`，必须用 `cd src-tauri && cargo build` 重建。`pnpm exec tauri build --debug` 会打开 `custom-protocol` 特性（`tauri-build` 里 `dev = !custom_protocol`），前端被 `dist/` 打进 exe、页面变成 `http://tauri.localhost/`，验收跑的是打包那一刻的旧前端，M1 会因为找不到 `http://localhost:1420` 的页面而中断。
+
+## 30. 大文档保存：增量规范序列化（2026-12-17）
+
+结论：百万字文档每次保存从 **~3.3 s 降到 ~2 ms**，自动保存不再把主线程按住。做法是给大文档（≥ `LAZY_MARKDOWN_CHARS` = 50000 字符）的保存路径换一条「按顶层块增量拼 Markdown」的读法：第一次仍要把整篇解析一遍（百万字 620–700 ms，之后每块的结果缓存住），此后每次保存只重算改动过的那一两块。正确性不靠推理，靠逐字节对拍：四份样本（596 / 100009 / 300015 / 1000299 字符）× 四个时刻（打开后、开头 / 中间 / 结尾各敲一个字后）全部与整篇分段器一致。
+
+要点：
+
+- `src/editor/createEditor.ts` 新增 `getMarkdownFast()`（`src/app/controller.ts` 的 `window.__kn` 上叫 `getMarkdownFast`，`flush` 里按文档长度选路）：`crepe.getMarkdown()` 保留原样走小文档，大文档走 `canonicalMarkdown()`。
+- `canonicalMarkdown()` 的骨架：`kinds` 记住上次各顶层块的类型+属性，对得上且缓存没大面积缺失就走快路（只重算没缓存的那几块，`SerializerState.createSegmenter(schema, remarkCtx)(only)` 单块序列化，和库里 `keyOf` 的做法一致）；结构变了或刚换过文档就整篇跑一次分段器、顺手重建整块缓存并返回整篇结果。
+- 能不能走快路，取决于「整篇 = 拼好的块 + 一段余量」这个假设：缓存 `tail` 时校验 `result.full.startsWith(joined) && result.full.length > joined.length`，对不上（拼装规则不成立）或余量为空（收尾换行的假设不成立）就**不缓存 layout**，下次继续整篇重算——宁可慢一趟，也不给半对的结果。
+- 冷热两档（百万字，`KN_PERF_PROFILE=serialize`）：冷 620–633 ms / 热 1.5–2.9 ms / 敲一个字后 ~2 ms；连敲 5 个字 1.7 / 1.9 / 2.2 / 2.3 / 2.9 ms（中位 2.2）。同一份文档改前是「冷 1275 ms / 热 0.4 ms / 敲一个字后 3343 ms」——热的时候快是因为没改动，一改动就整篇重算。
+- **踩到的坑（重点记下来）**：整篇分段器切的是 **mdast 顶层块**，增量快路遍历的是 **ProseMirror 顶层块**，两者数量不一定相等——实测百万字文档 8791 个 mdast 块、8792 个 PM 块，多出来的那个是「末尾空段落」。第一版对每个 `i > 0` 的块无条件 `out += (seps[i-1] ?? "\n\n") + text`，于是给多出来的尾块也插了一个 `"\n\n"`，再叠加 `tail` 原来的 `"\n"`，输出正好比整篇多 **2 个字符**（`fastTail` 是 `"和代价\n\n\n"`、`fullTail` 是 `"取舍和代价\n"`，`diffs: []` 说明块文本和分隔符本身全对，错的只是「多算了一个块的分隔符」）。
+  - 修法：`layout` 记下 `mapped`（有几个块有对应 mdast 块）与 `tail`（整篇输出去掉已拼接部分后的余量，正常就是 `"\n"`）；`i < mapped` 的块照旧用缓存文本 + `seps[i-1] ?? "\n\n"`；`i >= mapped` 的尾块空则跳过（空隙本来就留在 `tail` 里）、非空才补 `gap + text`；最后按「有没有补过尾块」决定接 `eol` 还是原样的 `tail`。
+  - **别再走的两条弯路**：① 一开始 `standalone` 诊断显示改动块单独序列化成 `"0|"`，一度以为是「复用同一个 `SerializerState` 连跑两次不可靠」，其实那只是「末尾块本来就是空的」；每次新建 state 的写法留着了（与库里 `keyOf` 一致），但结论是 **`remarkSegments` 的 handler / `locate` 都没问题，不用去查库**。② 也曾怀疑「是不是候选过滤时解析了两遍导致缓存错位」，实测 `cached === doc`，排除。
+- 小文档一个空格都不动：< 50000 字符仍走 `crepe.getMarkdown()` 的字节保真路径（`preserveSource`）；大文档首次保存会把整篇按规范排版整理一遍（百万字那份原文件与新输出差 10162 字符，来自原文件自己的手工换行），之后稳定。
+- 性能探针 `scripts/perf-large.mjs` 新增 `KN_PERF_PROFILE=check`：打开文档后在开头 / 中间 / 结尾各敲一个字，每次都把 `getMarkdownFast()` 与 `window.__kn.getMarkdownFull()`（绕开缓存整篇跑一遍分段器）逐字节比一遍，不一致就打印第一处差异的位置和上下文。文件头补了 `KN_PERF_PROFILE` / `KN_PERF_ONLY` / `KN_PERF_TYPING` / `KN_PERF_POS` 的说明。
+- 现状与上限：保存这一环解决后，百万字文档打字的开销主要在别处——每次按键 Task ~630 ms（Script ~200 ms / Layout ~30 ms），剖析自耗时前几名是 ProseMirror 的 DOM 同步（`ViewDesc.#matchTarget` 34 ms）、React 的 `commitBeforeMutationEffects` 58 ms、`elementFromPoint` 47 ms，以及每次改动触发的自家钩子（`changedChars` 11 ms、`defaultHeadingIdGenerator` 3 ms、大纲刷新）。这一段这次没动，记为已知上限。
+- 临时诊断代码已全部清掉（`createEditor.ts` / `controller.ts` 里的 `debugSegments`、`__gmdLog` 与探针里的对应打印），`pnpm exec tsc --noEmit` 干净。
+- 文档：`README.md` 新增「大文档」一节——说明「五万字符以上首次保存会规范排版」和探针用法。
+- 验收（2026-12-17）：`pnpm build` 通过；全量回归 M1–M5 **56 / 32 / 43 / 24 / 37** 全绿，`ai-accept` 87/87、`organize-check` 36/36、`workspaces-accept` 13/13，控制台全程 0 错误。
+- 一条流程教训：验收跑到一半时改 `src/` 会经 Vite HMR 把验收窗口刷新掉——那一轮 M2 出现 3 项假失败（「文件：""」、最后一笔丢失之类），改完再跑就全绿了。跑验收期间别动 `src/`，改文档（`README.md` / `PLAN.md`）没关系。
+
+## 31. 空间主题（2026-12-17）
+
+结论：窗口底色能像 Arc 的 space 一样整片洗染——11 个预设空间色（或自配 1–3 色）＋浓度 / 颗粒两根滑杆＋可选的「时间梯度」；打开后标题栏、侧栏、状态栏透出洗色，正文变成浮在洗色上的圆角纸卡片，选中页签是玻璃片；选「无」时回到原样的云母外观。推导集中在一个纯函数模块里，逐预设的自检把 WCAG 对比度和「洗色留在主题这一侧」验死。
+
+要点：
+
+- `src/lib/spaceTheme.ts`：`deriveSpace(theme, dark, hour)` 把设置算成一组颜色（正好 3 个渐变 stop、wash、ink/muted、glass、chrome、accent、颗粒不透明度）。**浓度 = 与纸色的直接混合比例**（0 = 不掺、1 = 整窗就是这个颜色），与 Arc 强度滑杆同口径。
+- token 契约：`spaceCssVars()` 出 11 个键（`--kn-space-wash / ink / ink-muted / glass / glass-hover / chrome / noise-opacity / accent / accent-text / base / on`）；`applySpaceTheme()` 写到 `html` 的 inline style 并把变量表存进 localStorage，`index.html` 的首帧脚本先贴一遍避免「先素后色」；`html[data-space]` = `none|custom` 只用来开关 `src/styles/space.css`。
+- 骨架色：`--kn-chrome` 从「纸色 72% 透明」换成 `rgba(mix(stops[1], base, 0.18|0.3), 0.86)`——纸色会把染色冲淡。`.kn-sidebar / .kn-tabs / .kn-statusbar` 上的 `--kn-text / --kn-muted` 换成按骨架实测对比度算出来的一对；**`.kn-titlebar` 不换**（菜单挂在里面，翻转会出现浅色字压白底）。
+- 两条硬纪律（自检逐预设与逐暗色组合验）：① 洗色留在主题这一侧——亮色主题 stops 亮度 ≥ 0.5、暗色 ≤ 0.05（`SPACE_LUMINANCE_LIMIT`，上下限是从 7:1 反推出来的）；② 骨架正文 ≥ 7:1、次要文字 ≥ 4.5:1（`inkOn` 不够就往背景的反方向走）。
+- 颗粒：一张 SVG 湍流噪声平铺在 `.kn-app::after`，浅色 `multiply` 压暗、深色 `screen` 提亮，不透明度 = 颗粒滑杆 × 0.45。
+- 对话框：`AppearanceDialog` 多出第三个单选组（11 个色点 + 当前空间色名字 + 浓度 / 颗粒滑杆 + 时间梯度勾选）。选中项按颜色比对，预设表写大写、设置里存小写，`sameColors` 统一小写——**这里第一轮 M4 抓出一个真 bug**：比对区分大小写，选完预设永远显示「自定义」。
+- 证据：`node scripts/space-check.mjs` **367/367**；真实窗口截图 `samples/reports/space-{none,dawn,dusk,forest}.png` 与 `space-dark-dusk-sun.png`（浅色一组 + 深色一组），人眼比对洗色、纸卡片、玻璃页签与骨架文字；M4 验收 **27/27**，其中两条新断言：「选晨雾 → 底色染上渐变、滑杆出现」「选回无 → 渐变撤掉、云母底色回来」。
+- 教训：`--kn-chrome: var(--kn-space-chrome, var(--kn-chrome))` 是自引用，CSS 循环变量会让整条声明失效——兜底值必须写字面量。
+- 验收（2026-12-17）：`pnpm build` 通过（2.13 s）；`pnpm exec tsc --noEmit` 干净；全量回归 M1–M5 **56 / 32 / 43 / 28 / 37** 全绿（M4 从 27 涨到 28：新增「洗染写进设置文件与 localStorage（首帧脚本靠后者先贴一遍）」），`ai-accept` 87/87、`workspaces-accept` 13/13、`organize-check` 36/36，控制台全程 0 错误。
+- 一条流程教训：已经起着 `pnpm dev` 的时候，M5 与 `ai-accept` 要用 `KN_EXE=1`（它们默认走 `tauri dev`，自己的 `beforeDevCommand` 因为 1420 被占而退出，表现成「等不到窗口的调试端口」；M1–M4 直接起 `target/debug/kn.exe`，不受影响）。
+
+## 32. 观感补齐：callout、行号、表格与列表、键帽页脚（2026-12-17）
+
+结论：照着 Arc 的编辑器观感补了四件事，全部只改渲染、不动文档——打开带这四样的笔记保存回去，字节数一字不差（验收实测 605 → 605）。callout 用 GitHub 那套 `> [!NOTE]` 写法，源码保持普通引用块，样式全在装饰器上；代码块行号走「属性 + `content: attr()`」而不是装饰器；表格与列表只调外观；命令面板页脚换成 `<kbd>` 键帽。
+
+要点：
+
+- `src/lib/callout.ts`（纯函数）：`parseCallout()` 认 `[!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`（大小写不敏感、允许前导空白），出 `{type, label, markerLength}`；`CALLOUT_LABELS` = 说明 / 提示 / 重要 / 警告 / 注意。跟 GitHub、Arc 同一套语法，降级友好：不认的渲染器看到的就是一段普通引用。
+- `src/editor/plugins/callout.ts`：`Decoration.node` 给引用块挂 `kn-callout` + `data-callout` + `data-label`，另用 `Decoration.inline` 把表记本身圈成 `kn-callout-marker`——光标在这个块里时原样显示（能逐字改），光标出去就 `display: none`（卡片已经有中文小标题了）。
+- `src/editor/plugins/blockRange.ts`：`touchedBlocks()` 从 `tag.ts` 抽出来共用，并新增 `rescanPlan(tr)`。
+- `src/editor/plugins/codeGutter.ts`：视图插件把每个代码块的行号写成 `code[data-kn-numbers]`（`1\n2\n3…`），CSS 用 `content: attr(data-kn-numbers)` 画成左侧行号栏。
+- `src/App.css`：callout 五种配色（走 `color-mix` 从各自 ink 混出卡底与描边）、表格斑马纹与圆角、`li::marker` 跟随强调色、`.kn-palette-keys kbd` 键帽。
+- `src/components/Palette.tsx`：页脚那行提示文字换成 `<kbd>↑</kbd><kbd>↓</kbd> 选择 …`（Arc 的 quickModalPalette 观感）。
+
+两个真 bug（都是这轮验收抓出来的）：
+
+- **增量扫描的区间不保证连续**：打开一篇带五个 callout 的笔记时只有两个变成卡片。`touchedBlocks` 是逐 transaction 步骤映射出的区间，而 Milkdown 打开文档时是**分几段 replace**，映射出来的 `[{0,32},{146,278}]` 中间那段谁都没扫到。修法：`rescanPlan()` 只在「恰好一个区间」时才走增量，否则整篇重扫（多区间本来就少见）。`tag.ts` 里同一个潜在 bug（打开笔记时中间那些 `#标签` 不亮）一并修掉。
+- **`::before` 被 Crepe 的运行时样式压住**：卡片小标题一直不显示。`data-label` 有值、语法没错，是 Crepe 注入的 `.milkdown .ProseMirror blockquote::before`（权重 0,2,1）赢了 `.kn-editor .kn-callout::before`（0,2,0）——同一个伪元素，它还带着 `position: absolute` 和 4px 宽，是引用条那套。另外 `.milkdown .ProseMirror blockquote` 的 `padding-left: 40px`、上下 padding 0 也把卡片压成了左宽右窄。修法：callout 的选择器一律写成 `.kn-editor .milkdown .ProseMirror .kn-callout`（0,4,0），并在 `::before` 里显式复位 `position / inset / width / height / background`。
+
+三条踩坑记录：
+
+- **代码块行号不能用装饰器**：Crepe 的代码块是 node view，`div.milkdown-code-block` 整个 `contenteditable="false"`，可见的 `<pre class="milkdown-code-block-placeholder"><code>…</code></pre>` 只是它画出来的静态 DOM，真正可编辑的 contentDOM 不在其中——`Decoration.widget` 插进去的行号栏在文档里是 0 个。改成视图插件写属性，不往 Crepe 的树里塞节点。
+- **行号对齐不要靠猜 padding**：最后让 `::before` 挂在 `code` 上而不是 `pre` 上——这样它继承代码自己的 `font-size / line-height`，两者 computed line-height 永远相等（实测都是 17.5004px）；再用 `float: left; margin-left: -46px` 把它放进 `pre` 的 padding 区，和第一行同顶且不让代码绕排。
+- **探针要先看清结构再写样式**：这轮有三次返工都是因为先假设了 DOM——表格探针第一次匹配到的是 `div.drag-preview` 里的空 `<table>`（`rows: 0`），真实表格是 `table.children > tbody > tr[data-is-header] th`（没有 `thead`）；代码块探针第一次只看了第一个 `<pre>`，而高亮是运行期异步替换进去的。
+
+证据与验收：
+
+- `node scripts/callout-check.mjs` **19/19**：五种类型的中文标题唯一、大小写与前导空白正例、7 条负例、`markerLength` 只圈住表记本身。
+- `node scripts/style-accept.mjs` **17/17**（真窗口、`KN_CONFIG_DIR` 隔离、CDP 直连）：五张卡片各带中文小标题且 `::before` 的 `content` 有值、普通引用不带 `kn-callout`、光标在外五种表记 `display: none` 而点进 NOTE 卡片后显形、保存 605 → 605 字节、表格斑马纹 + 表头 600 字重 + 8px 圆角、列表 `::marker` 等于 `--kn-accent`、两个代码块各有 `1\n2` 行号栏且行高与代码一致、callout 小标题对卡底 **4.89:1**、控制台 0 错误。截图：`samples/reports/style-accept.png`（五张卡片与表记收放）、`style-accept-bottom.png`（表格斑马纹、列表符号、代码块行号）。
+- 验收（2026-12-17）：`pnpm build` 通过（2.20 s）；`pnpm exec tsc --noEmit` 干净；全量回归 M1–M5 **56 / 32 / 43 / 28 / 37** 全绿，`ai-accept` 87/87、`workspaces-accept` 13/13、`organize-check` 36/36、`space-check` 367/367，加上本轮新增的 `callout-check` 19/19 与 `style-accept` 17/17，全部脚本一次跑完、控制台 0 错误。
+- 一条流程教训：改这轮样式时 `apply_patch` 有两次因为 hunk 上下文给少了被整批拒绝（一次是 `.kn-editor .kn-callout {` 那行、一次是带长破折号的注释行）——改大段 CSS 前先 `read` 出准确原文，别凭记忆写上下文。
+
+## 33. 打字路径：状态栏字数改成攒着发（2026-12-17）
+
+> 结局：这一改**在可比窗口下没有测出收益，已经回退**（下面保留过程，末尾是更正后的证据）。本轮真正的产出是「打字剖析的窗口卫生」。
+
+问题：`onDocChanged` 是每个按键都会跑的，原来第一句就是 `setState({ chars: approxChars })`，等于每敲一个字就把整棵组件树重渲染一遍；100 万字符文档 + 上万条笔记的侧栏下，剖析里每次按键的 `commitBeforeMutationEffects`（react-dom）自耗时 58 ms。
+
+做法（`src/app/controller.ts`）：新增 `CHARS_DELAY_MS = 160`、`charsTimer` / `charsPending`，把「发布字数」拆成两个函数——
+
+- `publishChars(approxChars)`：记下待发值，最多 160 ms 发一次（有计时器在跑就不再排）。
+- `flushChars(exact?)`：清掉计时器立即发；给了 `exact` 就用它。
+
+调用点四处：`onDocChanged` 改调 `publishChars(approxChars)`；`onMarkdown` 改调 `flushChars(markdown.length)`（解析到的精确口径优先）；`flush()`（保存）第一行 `flushChars()`，保证保存那一刻状态栏数字已经对齐；打开新文档处（`resolver?.rescan()` 之后）把 `charsPending` 清空，免得上一份文档攒着的字数盖掉新的。
+
+测量与结论（同一台机器、`KN_PERF_ONLY=100万字符`、10 次按键）：
+
+- 更正：上面那组「改前 628 / 改后 724 ms」的读数**不可信**——`profileTyping` 里 `Promise.race([pending, sleep(4000)])` 让没采到样的按键各等 4 秒，10 次按键的剖析窗口被拉到 15–20 秒，Task/Script 的差里混进了后台索引、IPC、HMR 的活。先把窗口收干净（等待上限 4000 → 1500 ms、打印 `windowMs`、新增 `byScript()` 把**全部**采样按脚本文件聚合，`topSelf` 只看前 25 会丢掉整条长尾），再做 A/B：
+
+  | 同一台机器、100 万字符、10 次按键 | 攒 0 ms（原样） | 攒 160 ms |
+  |---|---|---|
+  | DOM P50 | 126.5 ms | 126.9 ms |
+  | Task / 键 | 333 ms | 332 ms |
+  | Script / 键 | 79 ms | 77 ms |
+  | `commitBeforeMutationEffects` | 13 ms | 12 ms |
+
+  差值在噪声内 → 回退。诚实开销表（窗口 5.9 s，CPU 自耗时合计约 1025 ms）：`(idle)` 466 + `(program)` 403 + JS 合计约 100 ms（prosemirror-view 29、prosemirror-model/state 25、react-dom 13、crepe 10、KN 自己的代码 3）＋原生调用 `elementFromPoint` 50、`getClientRects` 22、`querySelectorAll` 7。
+- 调用链证据：`commitBeforeMutationEffects ← commitRoot ← completeRoot ← … ← flushSyncWorkAcrossRoots_impl ← processRootScheduleInMicrotask`（同步渲染发生在微任务里，10 次按键一共 12–13 ms，约 1.2 ms/键，**不是热点**）；`forChild ← iterDeco ← updateChildren ← updateInner ← update ← … ← updateState`（prosemirror-view 重建被改动的子树，属于必须做的事）。
+- 下一轮该砍的方向：`suggest.ts:60` 的 `range.getClientRects()` 加上 Crepe 的命中测试合计约 7 ms/键，且每次按键都强制一次布局；文档级 DOM 延迟约 127 ms/键里 JS 只占 ~10 ms，其余是布局与绘制，所以方向是减少装饰/行内小部件的重绘，而不是再动 React 树。
+
+证据与验收：`pnpm exec tsc --noEmit` 干净；`m1-accept` **56/56**、`m3-accept` **43/43**（状态栏字数与保存路径都覆盖到了）。
+
+一条教训：性能剖析要先看**窗口长度**再看数字，并且连跑两次再下结论——第一次跑出满屏 markdown 序列化的堆栈（`consume` / `SerializerState.#matchTarget` 在 `lib-D3mRXbJR.js`），重跑同一命令就完全消失，说明那次窗口是被前一次运行的收尾（保存）污染的。
+
+## 34. 打字期间「谁在强制布局」——原生调用的调用链（2026-12-17）
+
+`topStacks` 原来把没有 url 的节点（原生函数）全过滤掉了，所以 `elementFromPoint` / `getClientRects` 这两项一直只看到数字看不到调用方。去掉那个过滤后重跑 100 万字符的打字剖析（`KN_PERF_STACKS=1`，窗口 5.9 s，8/10 次按键采样，DOM P50 125.2 ms、Task 333 ms/键、Script 77 ms/键、Layout 30 ms/键），两条链都拿到了：
+
+| 自耗时 | 调用链 | 性质 |
+|---|---|---|
+| 48 ms / 10 键 | `elementFromPoint ← BlockService.#find ← BlockService.#locate ← @milkdown_crepe.js:9872 ← (root)` | **Crepe 的块手柄服务**：每次文档变更都做一次命中测试，≈4.8 ms/键，还强制一次布局 |
+| 22 ms / 10 键 | `getClientRects ← singleRect ← coordsAtPos ← coordsAtPos ← scrollToSelection ← updateState` | prosemirror-view 的「选区是否在视口内」（`scrollToSelection`），≈2.2 ms/键 |
+| 5 ms / 10 键 | `querySelectorAll ← paint@src/editor/plugins/codeGutter.ts:26 ← run@…:48` | **KN 自己的代码**：行号插件每个文档变更都 `querySelectorAll("… pre > code")` 扫一遍整篇 DOM |
+
+三个方向（留给后续轮次，按性价比排序）：
+
+1. `codeGutter.ts`：别每次变更都全量 `querySelectorAll`——用事务里变化的区间（`tr.docChanged` 后的 `tr.steps` / `mapping`）只重画被碰到的代码块，或者缓存「本文档有没有代码块」，没有就直接跳过。
+2. `BlockService`：如果 KN 不需要 Crepe 的块手柄（拖拽移动块），把它关掉可以省下 ~5 ms/键与一次强制布局；要保留手柄的话就看有没有「指针不在编辑器上时不 locate」的配置。
+3. `scrollToSelection` 属于 prosemirror-view 的固有开销，只能在减少装饰/行内小部件上间接省。
+
+顺带纠正上一轮 PLAN §33 末尾的一句猜测：那里写「`suggest.ts:60` 的 `range.getClientRects()` …每键强制一次布局」——实测那条链是 prosemirror-view 的 `scrollToSelection`，`suggest.ts` 的 `caretRect()` 只在补全弹窗真的要定位时才跑（本文档没有 wikilink，压根没触发）。
+
+## 35. 行号插件不再全量扫 DOM（2026-12-17）
+
+§34 排在第一位的项：`codeGutterPlugin.paint()` 每次文档变化都 `view.dom.querySelectorAll(".milkdown-code-block pre > code")` 扫一遍整篇 DOM（100 万字符文档里 DOM 节点上万）。
+
+改法（`src/editor/plugins/codeGutter.ts`）：`apply` 里先用 `tr.steps` 的 `step.getMap()` 收集变动区间，再对新旧两份文档各做一次 `nodesBetween(from-1, to+1)` 判断区间里有没有 `code_block`——行号只跟代码块里的换行有关，段落里打字不需要重扫；删掉整块代码时新文档侧已经没有这个节点，所以要连 `tr.before` 一起看。只有「碰到代码块」或「拿不到区间」才推进版本号、触发那一帧的重画。新增 `touchesCode(doc, ranges)`，并引入 `import type { Node as PMNode } from "@milkdown/kit/prose/model"`。
+
+实测（`KN_PERF_PROFILE=typing KN_PERF_ONLY=100万字符`，10 次按键，剖析窗口 5.7 s）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `querySelectorAll` / 10 键 | 5 ms | 1 ms |
+| Script / 键 | 77 ms | 66 ms（−14%） |
+| Task / 键 | 333 ms | 307 ms（−8%） |
+| DOM P50 | 125.2 ms | 118.7 ms（−5%） |
+
+验收：`pnpm exec tsc --noEmit` 干净；`style-accept` **17/17**（两个代码块的 `1\n2` 行号栏与行高对齐都在覆盖内）、`callout-check` **19/19**。
+
+下一项候选：Crepe 的 `BlockService.#locate → elementFromPoint` 每次文档变更都做命中测试（≈4.8 ms/键 + 一次强制布局）；若要保留块手柄，先看有没有「指针不在编辑器上就不定位」的配置。
+
+补充（同日核查）：`CrepeFeature.BlockEdit` **不能整项关掉**——斜杠菜单（`buildMenu` 里 KN 自己加了「AI」组，见 `src/editor/createEditor.ts:308-327`）就挂在它下面。所以那一项要省，只能针对 `BlockService` 的定位时机做文章，不能直接禁用特性。
+
+同日第二次尝试（**已回退**）：给 `BlockEdit` 配 `blockHandle.shouldShow`，用「指针在不在编辑器上」的标记挡掉无谓定位。两个坑：
+
+1. 监听器不能在配置构建期挂——那时 `ctx.get(editorViewCtx)` 还没准备好，直接抛错会让编辑器整个挂不起来（探针报「等不到正文渲染完（现在 0 字）」，`.milkdown .ProseMirror` 30 秒都没出现）。改成在 `shouldShow(view)` 第一次被调用时按 `view.dom` 懒挂。
+2. 懒挂之后编辑器正常，但**实测无效**：100 万字符打字剖析里 `elementFromPoint` 仍是 49 ms / 10 键（DOM P50 125 ms、Script 76 ms/键，与改前同噪声带）。说明 `BlockService.#locate` 在 `shouldShow` 之前就已经跑了，命中测试拦不住——这条路作废，改动已回退。
+
+## 36. 全量验收（2026-12-17 收尾）
+
+先 `pnpm build`（✓ 1.79 s，仅有 chunk 体积提示），再 `KN_EXE=1` 把全部验收脚本跑一遍：
+
+| 脚本 | 结果 |
+| --- | --- |
+| m1-accept | 56/56 |
+| m2-accept | 32/32 |
+| m3-accept | 43/43（首跑 42/43：文件树记忆强度圆点读到 `null`，单项重跑即通过——记忆索引刚建好时的偶发，与本次改动无关） |
+| m4-accept | 28/28 |
+| m5-accept | 37/37 |
+| ai-accept | 87/87 |
+| workspaces-accept | 13/13 |
+| organize-check | 36/36 |
+| space-check | 367/367 |
+| callout-check | 19/19 |
+| style-accept | 17/17 |
+
+大文档性能证据文件：`samples/reports/perf-large.json`（打开 1275.1 / 0.4 ms，增量保存 1.8 ms；快路径 626.7 / 2.1 / 1.8 ms）、`perf-large-typing.json`（DOM P50 118.7 ms、Task 307 ms/键、Script 66 ms/键）、`perf-large-serialize.json`、`perf-large-round1.json`（第一轮对照）、`perf-large-baseline.json`（改造前基线）、`perf-100万字符.png` 等各档截图。空间主题外观证据：`samples/reports/space-shots/`（四套预设 × 明暗 × 傍晚/夜间）。
+
+## 37. 正文排版设置（2026-12-18，第二期 B 项）
+
+目标：把正文排版做成可改的设置项，**默认值必须等于改动前的观感**（`16px / 1.75 / 400 / 400 / 左对齐`），并且一个字节都不动 markdown。
+
+做法：
+
+- 新增 `src/lib/docStyle.ts`：`DocStyle{size,leading,weight,headingWeight,tableAlign}`、`DOC_STYLE_LIMITS`（字号 14–20px、行距 1.4–2.1、正文 300–600、标题 400–700）、`DEFAULT_DOC_STYLE`、三档预设、`clampDocStyle()`（缺项补齐 / 越界夹回 / 坏值丢弃）、`applyDocStyle()` 把值写成 `<html>` 上的 `--kn-doc-size|leading|weight|heading-weight|table-align`。
+- `src/App.css` 编辑区改读变量：`.ProseMirror` 的 font-size / line-height / font-weight、`p` 的行距、h1–h6 的字重、表格 `th,td` 的 `text-align`。全是渲染层样式，不进 Saved 文件。
+- 设置存在 `settings.json` 的 `docStyle` 字段（跟库无关）：`Settings` 接口加字段、两处默认值、`parseSettings()` 里的 `isDocStyle/clampDocStyle` 分支、`applyCurrentTheme()` 里 `applyDocStyle()` + `setState({docStyle})`、新增 `setDocStyle()`（clamp → 逐字段相等就 return → 写盘），bridge 暴露 `docStyle / setDocStyle / openAppearance` 给验收脚本。
+- 外观面板新增「正文排版」段：三档预设胶囊 + 四根滑杆 + 表格对齐三选 + 恢复默认；样式在 `src/styles/appearance.css`。
+
+几个决定：
+
+1. **标题字重默认 400**：Crepe 的 h1–h6 本来就不加粗（层级靠字号），基线实测 h1 42px / weight 400、h2 400。想当然写成 700 会改掉默认观感。
+2. **预设只动字号 + 行距**：字重和表格对齐是个人口味，切预设时被顺手改掉会很突兀。
+3. **表格对齐走 `text-align`**：markdown 里写 `:---:` 的列会带内联 `style`，内联优先级更高，列自己的对齐不会被全局设置覆盖。
+4. **虚拟化照旧不动**：排版全是 CSS 变量，源码零改动——`style-accept` 里「保存后源码一个字节都没变」继续覆盖这一点。
+
+验收（`scripts/doc-style-accept.mjs`，**16/16**）：默认四项与内置值一致 → 面板里点「宽松」、拖字号到 20、拖标题字重到 700、表格对齐选「中」，全部当场生效（含 h1 42 → 52.5px 的 em 缩放）→ `settings.json` 的 `docStyle` 落盘 → **重载页面（等于重启）后设置还在** → 点「恢复默认」回到内置排版并同步写盘。截图 `samples/reports/doc-style-dialog.png`（面板）、`doc-style.png`（正文），报告 `samples/reports/doc-style-report.json`。
+
+同轮回归：`style-accept` 17/17、`callout-check` 19/19、`space-check` 367/367、`pnpm exec tsc --noEmit` 干净。
+
+踩坑（顺带修好验收脚本）：Chromium 会把边框宽度对齐到整数设备像素——DPR 1.5 时 CSS 写 `3px` 的左边条读出来是 `2.66667px`，`style-accept` 里 `borderLeftWidth === "3px"` 的断言就红了（看渲染完全不像回归，是断言太死）。改成按 `window.devicePixelRatio` 折算、详情里打印 DPR，换机器或换缩放就不会再误报。
+
+## 38. `:` 表情与 `@` 日期（2026-12-18，第二期 C 项）
+
+目标：把「顺手」的触发点补齐——`[[` 笔记补全和 `/` 插入菜单本来就有，缺 `:` 表情和 `@` 日期（《ArcMD-调研与借鉴.md》§4.4、§6 第 5 条）。
+
+做法：
+
+- 三个零依赖的纯模块（`node scripts/trigger-check.mjs` 能直接 import `.ts` 测）：
+  - `src/lib/triggers.ts`：`detectTrigger(before, pos)` 识别三条规则，返回 `{kind, query, from, to}`；`emptyHint()` 给空列表的提示文案。
+  - `src/lib/emoji.ts`：118 个常用表情（GitHub 短码 + 中文名）；`searchEmoji()` 按「短码全等 > 短码前缀 > 中文名前缀 > 短码包含 > 中文名包含」排序。
+  - `src/lib/dates.ts`：`dateSuggestions()` 支持中文别名（今天 / 明天 / 后天 / 昨天 / 前天 / 下周一…下周日）与 ISO（`2026-01-02`、`2026/1/2`、`1月2日`、`12-25`、`1225`、`20260102`），并用真实日历校验（`0229` 在非闰年不给候选）。
+- `src/editor/suggest.ts` 从「只会 `[[`」改成三种触发共用一个浮层：命中后按 kind 造候选项；接受时笔记换成 wikilink 节点，表情和日期直接 `insertText` 把「触发符 + 查询」替换掉。
+- `SuggestState` / `SuggestItem` 改成三种触发共用的形状（`kind`、`items[].title/hint/insert/path`、`emptyHint`）；`Suggest.tsx` 按 kind 换图标（file / sparkles / calendar），表情行用大一号字号（`.kn-suggest-title.is-emoji`）。controller 里 `attachWikilinkSuggest` → `attachEditorSuggest`。
+
+几个决定：
+
+1. **插字符，不插短码**：`😄` 是普通文字，别的编辑器、导出、`git diff` 都能读；写 `:smile:` 就成了私有语法（跟 callout、代码块行号一样，界面层的东西不进源码）。
+2. **日期写 ISO 文字**：`2026-12-19`——不写 `@明天`、也不硬塞 wikilink，文本可搜索可排序，跟每日笔记的 `Daily/YYYY-MM-DD.md` 命名对得上。
+3. **触发符前面必须是「非字母数字」**：`12:30`、`https://x`、`a@b.com`、`word@x` 都不弹。
+4. **全角 `：` 不触发**：中文写作里「注意：」太常见，弹浮层会很烦。
+5. **表情/日期没有候选就安静关掉**（笔记补全例外——没候选时有「回车创建」），所以正文里打 `注意:` 之类不会冒出一个空框。
+6. **已闭合的短码不再触发**：敲完 `:smile:` 再打冒号不会又弹一次（拿冒号前的文字判 `:[a-z0-9_+-]+$`）。
+
+验收：
+
+- `node scripts/trigger-check.mjs`（纯函数自检，**43/43**）：三条规则的命中范围、9 个负例（时间 / URL / 邮箱 / 冒号后空格 / 全角冒号 / 已闭合短码 / `@` 后空格 / `@` 前的单词边界）、`[[` 优先于其它触发、超长查询、表情表完整性与搜索排序、日期别名与 7 种数字写法、非闰年 `0229`。
+- `node scripts/trigger-accept.mjs`（真窗口，**12/12**）：敲 `:` 弹 8 项、第一项 😄（图标 / `:smile: 开心` 提示齐全）→ `:sm` 过滤到 😄 并高亮 → 回车插入 😄 且浮层关闭 → `@` 弹别名（第一项今天，提示 `2026-12-18 周五`）→ `@明` 过滤到明天 → 回车插入 `2026-12-19` → `12:30`、URL、邮箱都不弹 → 保存后 markdown 里是 `😄` 与 `2026-12-19`（没有 `:sm`）→ 控制台 0 报错。截图 `samples/reports/trigger-emoji.png`、`trigger-date.png`，报告 `trigger-accept.json`。
+- 同轮回归：`style-accept` 17/17、`callout-check` 19/19、`pnpm exec tsc --noEmit` 干净。
+
+下一步（第二期剩下的）：(A) 可改快捷键设置页、(D) 侧栏 / 浮层几何按 §4.4 数值表对齐。
+## 39. 几何对齐：侧栏节奏与浮层圆角（2026-12-18，第二期 D 项）
+
+目标：照《ArcMD-调研与借鉴.md》§4.4 的实测数值把「日常一直看得见」的尺寸对齐——侧栏行的节奏、标签与按钮的圆角、底部横条高度、命令面板的卡片圆角（§4.2、§4.4，§6 第 5 条）。
+
+映射（ArcMD 的元素 → KN 的类名）：
+
+| ArcMD §4.4 | KN |
+| --- | --- |
+| 侧栏行（行高 28–30、行间距 2、左右内边距 10、圆角族） | `.kn-tree-row`（`Sidebar.tsx` 的 `ROW_PAD` / `ROW_INDENT`） |
+| Space 头（高 36、圆角 12） | `.kn-sidebar-head` |
+| Space 圆点（30×30、r8） | `.kn-space-swatch` |
+| 底部 space bar（高 36、间隙 2、r10） | `.kn-statusbar`（KN 用状态栏承载）+ `--kn-statusbar-h` |
+| 标签（上圆角）、关闭按钮（r6） | `.kn-tab`、`.kn-tab-close` |
+| 「已修改」点（6×6、r3、强调色） | `.kn-dot` |
+| 命令面板（26px 圆角、`<kbd>` 页脚） | `.kn-palette` / `.kn-palette-keys kbd` |
+
+改动 15 处（3 个文件）：
+
+- `src/components/Sidebar.tsx`：`ROW_PAD` 8 → 10（首层左右内边距对齐 §4.4 的 10）。
+- `src/App.css`：`.kn-tree-row` 的 `padding-right` 6 → 10，并加 `.kn-tree-row + .kn-tree-row { margin-top: 2px }`（行间距 2 ⇒ 节距 30）；`.kn-tab` 上圆角 7 → 6；`.kn-tab-close` 4 → 6；`.kn-dot` 8×8 圆形 → 6×6 圆角 3；`.kn-tree-input` 4 → 5；`.kn-statusbar-memory` 4 → 5；`.kn-welcome-mark` 14 → 12；`.kn-graph-load-error` 9 → 8；图谱搜索框 7 → 6；`.kn-palette` 10 → 26；`.kn-palette-mode` 4 → 5；`.kn-palette-keys kbd` 4 → 5；`--kn-statusbar-h` 26 → 36 且 `.kn-statusbar` 加 `box-sizing: border-box`。
+- `src/styles/ai.css`：`.kn-ai-fab` 16 → 12。
+
+验收：`node scripts/geometry-accept.mjs`（真窗口，**12/12**）——侧栏行高 28、节距 30、左右 10/10、行圆角 5、侧栏头 36、关闭按钮 r6、已修改点 6×6 r3 且是强调色 `rgb(15, 108, 189)`、空间圆点 30×30 r8、命令面板 26px + 5 个键帽 + 页脚 32.33px、状态栏 36、**三个视图（主视图 / 外观面板 / 命令面板）里没有族外圆角**、控制台 0 报错。报告 `samples/reports/geometry-accept.json`，截图 `samples/reports/geometry-accept.png`。脚本的圆角族 = 0 / 3 / 5 / 6 / 8 / 10 / 12，外加命令面板的 26。
+
+踩坑（都写进脚本注释了）：
+
+1. **仓库文件是 CRLF**：`apply_patch` 按 LF 匹配会报 hunk does not match（文本看着一样却对不上），改用一次性 Node 字面替换脚本（每处断言命中数、读写保留 CRLF、用完即删）。
+2. **两栏默认收起**：量侧栏前先 `window.__kn.toggleSidebar()`，否则量到的是 0。
+3. **`window.__kn.openFile` 只认绝对路径**（相对路径不建标签页，`tabs: []`）。
+4. **「已修改」点要等一帧多**：敲字后 +0…+100ms 还没有点，+150ms 起出现，防抖保存 800ms 后消失 ⇒ 验收写成「敲字 → `waitForSelector('.kn-dot')` → 立刻读尺寸」。
+5. **MathLive 白名单**：数学虚拟键盘自带 `operation-item` 等 4px 圆角（第三方 DOM），圆角扫描要跳过 `math-field` / `[class*="ML__"]` / `[class*="operation-item"]` 子树。
+6. **DPR 1.5 的边框吸附**：状态栏高 36 必须配 `box-sizing: border-box`，否则 1px 上边框在 DPR 1.5 下被顶成 36.67；同理 3px 的 callout 左条在 DPR 1.5 下量到 2.66667（Chromium 把边框宽度吸附到整数设备像素），`style-accept` 相应改成「按 DPR 折算后误差 ≤ 1 设备像素」。
+
+同轮回归发现并修掉的一处回归：`m4-accept` 从 28/28 掉到 24/28——「正文排版」段（第 37 节）复用了空间主题的类名与角色：4 个滑杆用了 `.kn-space-slider-row`、预设与表格对齐各加了一个 `role="radiogroup"`，于是 m4 的读取器把滑杆数读成 6（期望 2，选「无」时期望 0）、把单选组读成 5（期望 3）。修法：正文排版段独立成 `.kn-doc-row` / `.kn-doc-sliders` / `.kn-doc-slider-row` / `.kn-doc-slider-value`（几何规则搬进 `src/styles/appearance.css`），同时把 m4 的单选组期望更新为 5（三段外观 + 正文排版预设 + 表格对齐）。复测 `m4-accept` **28/28**、`doc-style-accept` **16/16**、`tsc` 干净。教训：**验收脚本是拿类名与 ARIA 角色读界面的，新面板别复用旧面板的类名和角色**；改了对话框结构要连 m4 一起重跑。
+
+（本轮没做 px→rem 的根字号缩放：CSS 里没有 rem 值，将来要做「界面整体缩放」可以从这里接。）
+
+下一步（第二期剩下的）：(A) 可改快捷键设置页。
+## 40. 可改快捷键设置页（2026-12-18，第二期 A 项）
+
+目标：把键位从代码里搬进设置——《ArcMD-调研与借鉴.md》§4.4 / §6 第 6 条：可搜索、点按录制、`Esc` 取消、`⌫` 清除、冲突自动清除并提示、固定键保护。
+
+做法：
+
+- 新增纯模块 `src/lib/keymap.ts`（`node scripts/keymap-check.mjs` 直接 import `.ts` 测）：
+  - `KEYMAP_ACTIONS`：15 个动作分 4 组（文件 / 导航 / 界面 / 模式），`save` 标 `fixed`。
+  - `normalizeKey` 归一写法（大小写、修饰键顺序、`esc` → `Escape`、`\`、`Ctrl++`）；`isBindableKey` 定能不能绑（裸字母 / 裸数字 / `Enter` / `Esc` / `Tab` / 空格不行，裸 `F1–F24` 可以，11 个系统保留组合不行）。
+  - `eventToKey` 把键盘事件转成规范形（纯修饰键返回 `null`）；`actionForEvent` 按生效表找动作，带 `Shift` 的「同一个键」会回退一次，所以 `Ctrl+Tab` 一个绑定管两个方向（动作自己看 `event.shiftKey`）。
+  - `resolveKeymap` 合并默认值 + 覆盖；`setBinding` 绑一个键：冲突时把占着它的动作覆盖成 `null` 并放进 `cleared`，绑回默认值就把覆盖删掉；`parseKeymapOverrides` 清洗设置文件里的垃圾（不认识的 id、非法键位、固定动作的覆盖全丢）。
+- 设置：`Settings.keymap`（`KeymapOverrides`）走 `parseKeymapOverrides`；controller 里 `setKeymapBinding` / `resetKeymap` / `openKeymap` / `closeKeymap` / `keyHint`，加载设置后 `applyKeymap()` 把生效表灌进 store；外观面板与快捷键面板互斥。
+- 全局分发：`setupShortcuts` 从「一长串 `if (key === …)`」换成 `actionForEvent(getState().keymap, event)` + `KEYMAP_RUNNERS` 表；快捷键面板开着时全局键位一律让开（录制要用键盘）；正文里 `Ctrl+B` 仍然让给加粗，但只在侧栏还绑在 `Ctrl+B` 上时；命令面板的键位提示改用 `keyHint(…)`，跟着用户改的键位走。
+- 界面：`src/components/KeymapDialog.tsx` + `src/styles/keymap.css`——搜索框、分组列表、键帽显示、录制态（行上写「按下新组合」）、固定标、单行「清除」、底部状态行给反馈、右下「全部恢复默认」；命令面板加「快捷键…」入口，另新增 `Ctrl+,` 直接开外观设置。
+
+验收：
+
+- `node scripts/keymap-check.mjs`（纯函数自检，**21/21**）：规范形与非法写法、能否绑（含 11 个保留键、裸字母、裸 `F24`）、事件 → 键位（纯修饰键、`Ctrl+Space`、`Ctrl+ArrowUp`）、默认表与覆盖（垃圾值忽略）、冲突清理与绑回默认、固定键不可改也不可抢、`parseKeymapOverrides` 清洗。
+- `node scripts/keymap-accept.mjs`（真窗口，**17/17**）：15 个动作 4 组、默认键位显示成键帽、「保存」固定且点不动、搜索过滤、点键位进录制态、按 `Ctrl+Shift+B` 当场换键并写盘、新键在界面里真的开合侧栏而旧键 `Ctrl+B` 失效、绑到别人占着的键对方被清除并提示、录制时 `⌫` 清除、`Esc` 只取消录制不关面板、固定键与保留键都带原因拒绝、重载后键位还在、恢复默认把设置文件里的覆盖清空、命令面板能搜到「快捷键…」并打开。截图 `samples/reports/keymap.png`，报告 `keymap-report.json`。
+- 同轮回归（13 个脚本全绿）：`keymap-check` 21/21、`trigger-check` 43/43、`callout-check` 19/19、`space-check` 367/367、`organize-check` 36/36、`m1` 56/56、`m2` 32/32、`m3` 43/43、`m4` 28/28、`m5` 37/37、`style-accept` 17/17、`doc-style-accept` 16/16、`geometry-accept` 12/12，`pnpm exec tsc --noEmit` 干净。
+
+踩坑：
+
+1. **effect 里既监听又重置**：`useEffect(…, [open, recording])` 里顺手 `setRecording(null)`，结果是「刚点开录制就被清掉」——验收里 6 项一起挂（录制态没标出来、换键没生效、写盘是空的、新键不触发…）。拆成「打开时重置」与「Esc 监听」两个 effect 就好。
+2. **`if (event.altKey) return;` 会把 Alt 绑定永远吃掉**：老的分发里 Alt 一律让开（躲输入法），换成键位表后没这个必要了——Alt 组合的绑定现在收得到。
+3. **命令面板的提示原来是写死的**：不改的话改了键位提示还是旧的，全部换成 `keyHint(actionId)`。
+
+下一步：第二期 A–D 四项全部完成。
+
+## 41. 排版设置补完：纸色预设与表头字重
+
+第 37 节把「正文排版」做成了字号 / 行距 / 字重 / 标题字重 / 表格对齐五件事，但目标里还写着 style.json 的**纸张预设**和 `tableHeaderWeight`，这一节补齐。
+
+**新增两件事**
+
+1. **纸色五档**：不染色 / 暖白 / 米黄 / 豆绿 / 青灰，每档明暗各一套底色（`--kn-doc-paper-light` / `--kn-doc-paper-dark`），由 `html.dark` 切换；写作面（`.kn-editor .milkdown`）的底色改读变量，默认透明（跟以前一模一样）。
+2. **表头字重**：滑杆 400–700，读 `--kn-doc-table-header-weight`，默认 600（内置值）。
+
+**踩到的坑（验收先红后绿）**
+
+- 首跑 **16/20**：纸色和表头字重都没生效。根因不是 CSS，而是 `setDocStyle()` 的「没变就返回」守卫只比了老的五个字段，`paper` / `tableHeaderWeight` 的单独改动被它吞掉。改成 `Object.keys(next).every((key) => next[key] === settings.docStyle[key])` 后一次通过 —— **加字段时忘了同步这类「相等即返回」的守卫**，是这次最值得记的一条。
+- 对比度的计算要**穿透透明背景**：默认纸色下 `.milkdown` 的 computed backgroundColor 是 `rgba(0, 0, 0, 0)`，直接算会得到 1:1 的假失败。验收脚本改成从元素向上找第一个 alpha > 0 的背景再算。
+
+**验收**：`node scripts/doc-style-accept.mjs` **20/20 通过**（新增四项：默认不染纸色且对比度 ≥ 7:1（实测 21:1）、点「暖白」当场染色（背景 rgb(253, 246, 236)、对比度 19.57:1）、切深色换成深色那套（rgb(42, 36, 29)、12.29:1）、表头字重滑杆 → 700）；设置文件里 `docStyle` 现在写全七个字段，重载后仍在，点「恢复默认」回到不染色 / 表头 600。`tsc` 干净；`m4-accept.mjs` 的对话框单选组计数跟着从 5 改成 6。
+
+---
+
+## 42. 颗粒两层：把 ArcMD 的 paintGrain 搬进 CSS（路线 A · 第 1 项）
+
+路线 A 的第一件事是**材质**。ArcMD 的颗粒不是「一层噪点 + 一个不透明度」，而是一对互补的层（`internal/app/theme.go:360-371`）：
+
+```go
+if darkness < 1 { paintGrainTint(..., black.Alpha(a*0.09*sqrt32(1-darkness)), false) } // 压暗层，不偏移
+if darkness > 0 { paintGrainTint(..., white.Alpha(a*0.10*sqrt32(darkness)),   true)  } // 提亮层，错开半格
+```
+
+`darkness` 来自 `darknessOf`（`theme.go:462`）：背景平均亮度 0.9 以下按 0.7 的宽度摊到 0..1。两层强度按 **√** 分摊，于是合成强度（与不透明度的平方同阶）在浅色、深色、以及空间主题那种中间调上**一样强**；提亮层再错开半格，两层噪点就不会落在同一处互相抵消 —— 按 ArcMD 的注释，这是为了两片纸之间翻页时颗粒不打架。
+
+KN 原来只有一层：`src/styles/space.css` 里 `.kn-app::after` 铺一次噪声，浅色 `mix-blend-mode: multiply`、深色 `screen`，不透明度 = `noise × 0.45`。这次按公式改成两层：
+
+- `--kn-space-noise-dark = noise × 0.09 × √(1 − darkness)` → `.kn-app::after`（multiply）
+- `--kn-space-noise-light = noise × 0.10 × √darkness` → `.kn-app::before`（screen，`background-position: 90px 90px` 错半格）
+- 另写 `--kn-space-darkness` 备用；`darknessOf()` 与 `grainAlphas()` 从 `src/lib/spaceTheme.ts` 导出，自检脚本直接调用它们。
+
+**与 ArcMD 的差别（有意）**：ArcMD 的颗粒跟着 look 走、不设空间也有；KN 仍然只在选了空间主题（`html[data-space]` 且非 `none`）时才铺 —— 这是既有默认观感的边界，不在这轮动。中间调（洗色偏暗或偏亮）现在是两层一起上，观感强度不再随明暗漂移。
+
+**验收**：`node scripts/space-check.mjs` **397/397 通过**（比之前多 30 项）：`darknessOf` 白 0 / 黑 1 / 中灰 0.5686；`grainAlphas` 全浅色只有压暗层 0.09、全深色只有提亮层 0.10、中间调两层**平方和守恒**、amount 夹到 0..1；CSS 变量表三项都是合法数字且在范围内；并读 `src/styles/space.css` 做结构断言（压暗层 multiply、提亮层 screen、提亮层错开 90px、旧的单层 screen 覆盖已删除）。`tsc` 干净。
+
+---
+
+## 43. 材质阶梯：从「两套写死」改成 ArcMD 的连续插值（路线 A · 第 1 项）
+
+第 42 节把颗粒搬对了，这一节搬**材质本身**。ArcMD 的材质不是「浅色一套、深色一套」，而是同一个函数按 `darkness` 插值（`internal/app/theme.go:462-522`）：
+
+```go
+func darknessOf(t *ui.Theme) float32 { l := (R+G+B)/(3*255); return clamp((0.9-l)/0.7, 0, 1) }
+func pick(t, light, dark) Color { return mixColor(light, dark, darknessOf(t)) }
+glass      = pick(t, white.Alpha(0.74), white.Alpha(0.13))  // 选中的那份文档
+glassHover = pick(t, white.Alpha(0.90), white.Alpha(0.20))  // 指针下的按钮
+separator  = pick(t, black.Alpha(0.09), white.Alpha(0.12))  // 分隔线
+hoverFill  = pick(t, black.Alpha(0.045), white.Alpha(0.07)) // 指针下的行
+```
+
+KN 以前是 `--kn-hover: rgba(0, 0, 0, 0.055)` / `rgba(255, 255, 255, 0.065)` 这种两套写死的值（`src/App.css:60`、`:92`），浅深之间是硬切，空间主题那种**中间调**既不像浅色也不像深色。现在引入一个连续量：
+
+- `--kn-darkness`：`:root` 是 0、`html.dark` 是 1；开了空间主题后由 `spaceCssVars()` 写成空间的连续值（`theme.go:462` 的同一个算法）。
+- `--kn-ink-rgb`：墨色通道，浅色 `0 0 0`、深色 `255 255 255`；空间主题下取空间自己的墨。
+- 于是材质都能一条公式算出来：`--kn-hover = rgb(var(--kn-ink-rgb) / calc(0.045 + 0.025 * var(--kn-darkness)))`、`--kn-active`/`--kn-separator` = `0.09 + 0.03d`、`--kn-glass` = `rgb(255 255 255 / calc(0.74 - 0.61d))`、`--kn-glass-hover` = `0.90 - 0.70d`。
+
+**两处「照 ArcMD 用起来」**
+
+1. **活动标签 = `selectedFill`**：`.kn-tab.is-active` 从 `--kn-surface` 换成 `--kn-glass`（保留 `--kn-surface` 作回退），当前这份文档就是一块玻璃 —— ArcMD 原话是「the document shown, as Arc's current tab (Cra's selectedFill)」。空间主题下 `styles/space.css` 的 `--kn-space-glass` 仍然赢，而它的算法也换成了同一条公式（原来是浅 0.55 / 深 0.10、悬停 0.34 / 0.06）。
+2. **命令面板活动行 = 淡蓝强调色**：`.kn-palette-item.is-active` 原来是灰的 `--kn-hover`，ArcMD 的活动行是一层淡蓝（`#E4EDFA` 那一档），改成 `--kn-accent-soft`（强调色 13% 软底，浅色下 ≈ `#dde9f8`）。
+
+**踩到的坑**：`html.dark` 里原本单独写了 `--kn-hover` / `--kn-active`，如果只改 `:root` 的公式，深色下会被这两行**原样盖掉**（浅色看着生效、深色没变）。所以这次把深色那两行删掉，只留 `--kn-darkness: 1` 与墨色通道 —— 「加公式时删掉同名的写死值」，和第 41 节「加字段时同步相等即返回的守卫」是同一类错。
+
+**验收**：`node scripts/space-check.mjs` **409/409 通过**（新增 12 项：四条公式逐字在 `src/App.css` 里、`:root`/`html.dark` 两端值、旧硬编码值已清除、活动标签用玻璃、命令面板活动行用强调色软底、`spaceCssVars` 确实写 `--kn-darkness` 与 `--kn-ink-rgb`、空间玻璃同公式，以及三个采样点 `d=0/0.5/1` 的数值 0.045/0.74/0.90、0.0575/0.435/0.55、0.07/0.13/0.20）。`node scripts/geometry-accept.mjs` **12/12 通过**（几何与截图无回归，`samples/reports/geometry-accept.png` 目视：活动标签是玻璃、侧栏当前行仍是强调色）。`tsc` 干净。
+
+---
+
+## 44. 浮层材质：命令面板的毛玻璃与活动行（路线 A · 第 2 项）
+
+第 1 项把窗口骨架的材质搬完了，这一节搬**浮层**。取值全部来自 ArcMD 源码：
+
+- **活动行**（`internal/app/palette.go:1091`）：`style.Radius(7)` + `style.Background(t.Accent.Alpha(0.16))`，并且带一条 `ui.Transition{90 * time.Millisecond, ui.EaseOut, Colors/Shadow/Position/Size}`。KN 原来是灰色 `--kn-hover` + 圆角 6、无过渡，现在改成 `color-mix(in srgb, var(--kn-accent) 16%, transparent)` + 圆角 7 + `transition: background-color 90ms ease-out`（浅色下 ≈ `#dde9f8`，正是文档里 `#E4EDFA` 那一档）。
+- **遮罩**（`internal/app/theme.go:1849-1855`）：`modalScrim` 浅 `rgba(20,19,17,0.28)`、深 `black 0.56` ⇒ 新 token `--kn-scrim: rgb(var(--kn-ink-rgb) / calc(0.28 + 0.28 * var(--kn-darkness)))`，`.kn-palette-backdrop` 从写死的 `rgba(0,0,0,0.28)` 改成用它。
+- **面板**（`§4.2` 的毛玻璃）：`background: color-mix(in srgb, var(--kn-raised) 72%, transparent)` + `backdrop-filter: blur(20px) saturate(1.6)` + 顶上一道柔和高光 `inset 0 1px 0 rgb(255 255 255 / calc(0.55 - 0.35 * var(--kn-darkness)))`。**像素值由我们定**：ArcMD 是每帧自绘的 `ui.Painter`，没有等价的 CSS 模糊半径，20px / saturate 1.6 是照着观感定的，写在这里备查。
+- **未改**：`theme.go:760-763` 的 `cardShadow`（浅 black 0.10 → 深 0.35）KN 的 `--kn-shadow` 已经是两段自绘阴影（含 1px 描边），这一轮不动，避免为了一个数字打乱既有观感。
+
+**验收**：`node scripts/space-check.mjs` **412/412 通过**（新增 4 项：活动行是强调色 16%、圆角 7 且过渡 90ms、遮罩走 `--kn-scrim` 且公式在、面板是「半透明 + `backdrop-filter: blur(20px) saturate(1.6)` + 内高光」）；`node scripts/geometry-accept.mjs` **12/12 通过**（命令面板仍是 26px 圆角 + 5 个键帽 + 32.33px 页脚，几何无回归）。`tsc` 干净。
+
+**两次失败换来的补丁经验**：用多行字面替换改文件时，锚点常常不唯一 —— `border: none; border-radius: 6px; background: none; …` 在 `src/App.css` 里命中 3 处，把锚点延伸到**下一个选择器**（`.kn-palette-item.is-active {`）才唯一；另一类错是把「待改文件里才有的注释」当锚点（0 命中）。另外临时脚本要**先写成功再 apply**，否则前几条替换改在内存里、报错时整个文件都没动 —— 这次两次失败都是「命中次数不对」当场抛错，文件保持原样，才没有出现半截补丁。
+
+---
+
+## 45. 纸上世界：四个预设的纸色与文字色（路线 A · 第 3 项）
+
+- **取值出处**：ArcMD `internal/prefs/style.go:426-580` 的 `BuiltinPaperStyle`（warm / sepia / sage / slate × Light / Dark，每套 Paper、Text、Muted、HeadingText、Accent、TableHeader、TableLine、TableStripe、Highlight、CodeFill、CodeBorder、CodeText、InlineCode*、QuoteBar），以及 `internal/app/theme.go:768-800` 的 `documentTheme` / `darkPaperTheme`（默认纸 `#FFFFFF` + 文字 `#1F2329` / `#1F2023` + `#E3E4E7`）。KN 只搬**纸、正文、标题、次要文字**四支色；表格线、代码底色、高亮那几支是编辑器自己的主题，Crepe 另有取值，这一轮不动。
+- **改动**：`src/lib/docStyle.ts` 的 `DOC_PAPERS` 从「只有纸色」变成每个预设四支色 × 明暗两套（例：暖白 `#FAF8F3 / #26231E / #1D1A15 / #6E675E`，深色 `#23201C / #EAE4DA / #F3EEE6 / #A69E93`）；`applyDocStyle` 写 8 个变量（paper / ink / muted / heading × 明暗）；`src/App.css` 编辑区读 `--kn-doc-ink-*`、标题 h1–h6 读 `--kn-doc-heading-*`、普通引用块 `blockquote:not(.kn-callout)` 读 `--kn-doc-muted-*`（引用卡片自带配色，不受影响）。
+- **「不染色」保持 `transparent` + `inherit`**：选「无」还是原来的云母外观，一个像素都不差（README 的老承诺）。ArcMD 的默认纸是 `#FFFFFF`，这是**有意的差别**，不跟。
+- **验收**：`node scripts/doc-style-accept.mjs` **20/20 通过**（暖白改成断言 ArcMD 值：背景 `rgb(250, 248, 243)` / `#FAF8F3`、文字 `rgb(38, 35, 30)` / `#26231E`、对比度 ≥ 7；深色 `rgb(35, 32, 28)` / `#23201C` + `rgb(234, 228, 218)` / `#EAE4DA`）；`node scripts/space-check.mjs` **414/414**（新增 2 项：四个预设的十一个 hex 与三个变量都在、编辑区确实读 ink / heading / muted）；`node scripts/geometry-accept.mjs` **12/12**（编辑器加了颜色规则，几何与截图无回归）。
+- **踩坑**：`DOC_PAPERS` 从字符串改成对象后，`src/components/AppearanceDialog.tsx:379` 的色卡 `background: dark ? item.dark : item.light` 把对象直接塞进 style —— `tsc` 当场报 TS2322，改成 `item.dark.paper / item.light.paper` 才对。**改数据形状一定跑 `tsc`**，观感脚本不会替你发现这种错。
+
+---
+
+## 49. 界面照抄 ArcMD：参照图、落差清单与四步（2026-12-18，用户指示）
+
+用户看完第一轮（§42–§48 的材质与规格）后说：「我感觉 ui 界面和 arcmd 界面差的远呢，我说了要照抄他的界面。」
+——之前做的是**材质与规格**（颗粒、材质阶梯、几何、排版、动效），骨架还是 KN 自己的，所以看着仍不像。
+本节改成按 ArcMD 的**界面骨架**逐条照抄。
+
+**参照图**（本机抓的，`samples/reports/`）：`arcmd-printwindow.png`（首页）、`arcmd-palette.png`、`arcmd-palette-search.png`、`arcmd-doc.png`。
+抓法（Windows PowerShell 5.1，临时脚本用完已删）：`Add-Type` 引入 user32 的 `GetWindowRect` / `ShowWindow` / `PrintWindow`，
+`Get-Process ArcMD` 取 `MainWindowHandle`，最小化时先 `ShowWindow(hwnd, 9)` 还原，再 `PrintWindow(hwnd, hdc, 2)`（PW_RENDERFULLCONTENT）存 PNG；
+换视图用 `SetForegroundWindow` + `[System.Windows.Forms.SendKeys]::SendWait("^k")` 这类只做导航的按键。
+
+**落差清单**：
+
+| 部位 | ArcMD | KN 现状 |
+| --- | --- | --- |
+| 窗口底 | 整窗半透明玻璃，桌面壁纸透进来（本次蓝壁纸 → 深蓝玻璃） | 不透明白/灰面板 |
+| 主区 | 一整块 **26px 大圆角卡片**浮在玻璃上，四周留白 | 面板满铺到窗口边缘 |
+| 标题栏 | 细条（逻辑约 32px）：侧栏开关 / ← / → / 主页 + 面包屑「🌱 Personal / 主页」；右侧固定、更多、窗口按钮 | 库名下拉 + 标签页 + 图标行 |
+| 侧栏 | 顶部一张置顶「Welcome」卡；空间树（Personal → Journal → Ideas）；虚线「＋ 新建」；底部空间坞（📖 🌱 ＋） | 「文件」小标题 + 工具图标 + 文件树 |
+| 首页 | 「晚上好，这里是 ArcMD」+ 日期/周统计行、搜索胶囊、＋记一笔、最近编辑卡、文件夹近况卡（彩色顶条 + 今日更新点 + 字数 + 迷你条） | 一篇 Welcome 说明页 |
+| 命令面板 | 26px 圆角玻璃 + 大输入框 + 左侧「文档 / 命令」标签列 + 无图标行 | 26px 圆角 + 图标 + kbd 页脚（材质已对齐，结构不同） |
+| 附加 | 右下角宠物（浣熊） | 无 |
+
+**四步**（每步都要真窗口截图对照，并把取值与出处写进本节）：
+
+1. **玻璃窗口**：Tauri 窗口效果开 Acrylic / Mica（`src-tauri` 的窗口配置），前端背景改半透明并让空间主题提供色调；主区改成「一张大圆角卡片」。开关放进设置，默认开。
+2. **标题栏与侧栏骨架**：细标题栏（侧栏开关 / 后退 / 前进 / 主页 / 面包屑）+ 侧栏置顶卡、虚线「＋ 新建」、底部空间坞。
+3. **首页**：问候语 + 日期与周统计 + 搜索胶囊 + 最近编辑卡 + 文件夹近况卡。
+4. **细节**：宠物、图标、动效回路。
+
+**不动的**：标签页、文件树、间隔重复、图谱、AI —— 功能照旧，只是画成 ArcMD 的样子。
+
+## 46. 规矩要落成文档，文档要有检查（AGENTS.md + agents-check + build-setup.bat）
+
+- **起因**：反复交代的规矩（观感取值以 ArcMD 源码为准、大文档性能边界、验收脚本纪律、补丁锚点唯一……）散在对话里，下一次就会重犯。现在落成工作区根目录的 `AGENTS.md`，8 节：先读什么 / 红线 / 观感规格即源码 / 性能边界 / 验收与文档 / 补丁纪律 / 常用命令 / 这份文件自己有检查。**明确写了做不到的与原因**：不做虚拟化渲染（剩余约 120 ms/键来自 ProseMirror 视图更新与浏览器布局，虚拟化要动编辑器内核与 IME 路径，代价远大于收益）、不搬 Fenwick 索引与 IME 内核、不 fork ArcMD、不沿用 ArcMD 品牌、不把 KN 做成 ArcMD 的复制品。
+- **检查**：新增 `tools/agents-check.mjs`（7 组 needle + 6 个被引用文件是否存在，逐条打印 ✓ / ✗，缺项 `exit 1`）；`build-setup.bat` 在 `:hold` 之前调用它 —— 成功、冒烟失败、中止三条路都会跑到，只警告、不挡打包（规矩是给人的，不是给打包的）。
+- **验收**：`node tools/agents-check.mjs` → 通过 **8/8 项**；`build-setup.bat` 尾部的自动关闭行为不变（仍是「窗口 20 秒后自动关闭」，默认不停留）。
+- **踩坑**：给 `space-check.mjs` 加结构断言时引用了 `docCss` 这个**并不存在**的变量（那个作用域里只有 `appCss` / `spaceCss` / `themeSrc`），脚本一跑就 ReferenceError —— 断言也要跑一遍再算数；补上 `docSrc` 后 414/414。
+
+## 47. 动效：把 ArcMD 的时长与曲线搬进来（路线 A · 第 5 项）
+
+**取值出处**：`internal/dbview/motion.go` —— `dbEaseOut = ui.CubicBezier(0.16, 1, 0.3, 1)`（同 `beuiEaseOut`）；`glassmenu.go:156` 与 `uimenu/panel.go:134` 的 110ms；`palette.go:1091` 活动行 90ms；`dbPopoverMotion` 进场 150ms / 退场 100ms EaseIn（`Enter(Y(-6), Scale(0.97), Opacity(0))`）；折叠/旋转 180ms；列表行进场 200ms；弹簧 220ms（bounce 0.06）/ 240ms（0）/ 260ms（0.05）；按压 `Pressed(Scale(.92))`；菜单胶囊 80ms / 最长 120ms、淡入 55ms、淡出 45ms。
+
+**改了什么**（`src/App.css`）：
+
+- `:root` 加动效 token：`--kn-ease-out: cubic-bezier(0.16, 1, 0.3, 1)`，时长 `--kn-dur-quick: 90ms`、`--kn-dur-fast: 110ms`、`--kn-dur: 120ms`、`--kn-dur-pop: 150ms`、`--kn-dur-fold: 180ms`、`--kn-dur-row: 200ms`、`--kn-dur-press: 220ms`。
+- 动画全部换 token：`kn-pop` 120ms（两处）、`kn-fade` 120ms、`kn-rise` 160→120ms、`kn-pop` 140→150ms（弹窗 `.kn-dialog`）、`kn-pop` 90ms、`kn-peek-left/right` 0.12s；颜色/透明度过渡 `120ms ease` 与 `90ms ease-out` 换成同一曲线。
+- 按压反馈 `.kn-tab / .kn-menu-item / .kn-palette-item / .kn-mode-btn / .kn-doc-preset / .kn-space-btn / .kn-accent-btn / .kn-doc-align-btn / .kn-doc-reset:active { transform: scale(0.92); }`（ArcMD 的 `Pressed(Scale(.92))`）；命令面板活动行底色过渡同时带上 `transform 220ms`。
+
+**验收**：`node scripts/space-check.mjs` **422/422**（新增 8 项动效断言：缓动、七个时长 token、四个关键帧改 token、两个档位、无裸 `ease-out`、按压规则）；`node scripts/geometry-accept.mjs` **13/13**（新增「命令面板进场动效 0.12s + cubic-bezier(0.16, 1, 0.3, 1)」实测）；`tsc` 0。
+
+**没搬的**：弹簧曲线（CSS `:active` 无法表达弹簧，只做同一帧 `scale(0.92)`）、退场动画（浮层没有退出阶段，关掉即消失）、`Enter(Y(-6), Scale(0.97))` 的位移入场（KN 弹窗只有 `kn-pop` 缩放）。都记在这里，不假装对齐。
+
+## 48. 空状态、图标与信息密度（路线 A · 第 4 项）
+
+**空状态（改了）**：ArcMD 的约定是短句「暂无…」「还没有…」+ 次要色 + 12–13.5px（`internal/dbview/feed.go:49-51`、`chart.go:132-134`、`card.go:176`）。KN 的样式本来就合格（`.kn-panel-empty` 次要色 + 12px，`src/App.css:2122`），只把三句偏长的文案收短：`src/components/memory/MemoryChart.tsx` 的「还没有复习记录，第一次复习后这里会出现记忆曲线」→「还没有复习记录」；`src/components/RightPanel.tsx` 的「还没有标签。在正文里写 #标签，或者在 frontmatter 里写 tags。」→「还没有标签：正文里写 #标签，或 frontmatter 里写 tags」；`src/app/controller.ts:1745` 的 toast「还没有模板。把 Markdown 模板放进库里的 Templates 文件夹即可」→「还没有模板：把 Markdown 模板放进 Templates 文件夹」。
+
+**图标（记了不改）**：KN 的图标是一个自绘 `<Icon>` 组件（一套描边、一套 viewBox），ArcMD 用 Lucide 的图标名，**名字与形状无法一一对齐**，照搬只会得到两套混用的图标。KN 现有尺寸族 12 / 13 / 14 / 15 / 16 都是密集工具条（55 处，散在 20 个组件里），统一到 12 / 14 / 20 要改 30+ 处且没有用户可见的收益。结论：图标维持现状，这条按「不成立」记。
+
+**信息密度（已由 §39 承载）**：行高 28、行间距 2、左右内边距 10、状态栏 36、圆角族 5 / 6 / 8 / 10 / 12 —— 密度参数已经落在几何里，不另做调整。
+
+**验收**：`node scripts/space-check.mjs` **422/422**（含空状态的 2 项断言）；`node scripts/geometry-accept.mjs` **13/13**；`tsc` 0；`pnpm build` 通过。
+
+## 50. 记忆库：`D:\kn\memory`（代理的长期记忆，2026-12-19）
+
+用户 2026-12-19 的指示：把记忆当知识库长期维护，放在工程目录里，用 KN 自己打开。
+
+**结构**：`index.md`（入口 / 目录 / 使用方式）+ `用户/`（用户画像、偏好与红线）+
+`项目/`（KN、验收清单、性能边界、ArcMD 对齐、环境与工具）+ `决策/` + `踩坑/` +
+`日志/`（一天一篇）。全用 `[[双链]]` 串起来，`#标签` 分类，正好吃 KN 自己的双链、标签、
+图谱与记忆曲线。
+
+**分工**：产品行为写 `README.md`，决策与实测写 `PLAN.md`，规矩写 `AGENTS.md`，
+**代理自己的记忆**（用户偏好、跨会话经验、工具环境、下次从哪继续）写 `memory/`。
+
+**纪律**（`AGENTS.md` §九，`tools/agents-check.mjs` 第 9 组检查）：开工前读 `memory/index.md`；
+收工前写当天日志，新决策与新踩坑各开一篇并在 index 里挂链接；事实带出处（`文件:行号`），
+只写能复用的东西，不复述代码。
+
+**注册进 KN**：用 KN 自己的 `window.__kn.openVaultAt("D:\\kn\\memory")` 打开一次
+（临时脚本 `scripts/tmp-kn-register.mjs`，用完已删）——它进了
+`C:\Users\xywan\AppData\Roaming\dev.kn.app\settings.json` 的 `recent`；
+随后把 `lastVault` 恢复成用户原来的库 `D:\workspace\mytools\kn_proj_1`，不抢用户的默认库。
+证据：`samples/reports/kn-memory.png`（15 篇已索引、0 控制台错误）。
+
+**踩坑**：这一步**不能**像验收脚本那样设 `KN_CONFIG_DIR` —— 那样写进的是临时配置，
+用户的「最近打开」里什么都不会出现；要动真实设置文件，只能让调试版用真实配置目录跑一次。
+
+## 51. 玻璃窗口：主区大圆角卡片（界面照抄 ArcMD · 步骤①）
+
+- 目标：窗口本身是一块半透明玻璃，标题栏与状态栏退成细条，正文 / 文件树 / 右侧栏各是一张浮在玻璃上的圆角卡片。
+- 事实：窗口本来就是透明 + `mica`（`src-tauri/tauri.conf.json:22-26`），缺的只是前端把面板画成卡片。
+- 取值出处：卡片 `Radius(16)` + 1px 描边 + 阴影 `(0,4,14)` 见 ArcMD `internal/app/spacehome.go:1661`；四周留白 10 与 §4.4 的左右内边距同族。
+- 实现：`src/lib/store.ts` 加 `glass`（默认 true）；`src/app/controller.ts` 加 `settings.glass`、`applyGlass()`、`setGlass()` 与 `window.__kn` 的 `glass/setGlass`；`src/components/AppearanceDialog.tsx` 在「正文排版」之前插入「窗口」一节（勾选框）；`src/App.css` 末尾追加 `html.kn-glass …`（`.kn-app` padding/gap 10、最大化 6、标题栏与状态栏透明、四块面板 16px 圆角 + 1px 边 + 阴影、peek 槽位同圆角）。
+- 实测（真窗口，DPR 1.5）：开 → `padding 10px / gap 10px`、`.kn-main` 圆角 `16px`、边 `0.666667px`（1px 被设备像素吸附）、标题栏与状态栏背景 `rgba(0, 0, 0, 0)`；关 → `padding 0px`、圆角 `0px`、chrome 回到 `rgba(243, 243, 243, 0.72)`；`settings.json` 落 `glass=false`；控制台 0 错误。截图 `samples/reports/kn-glass.png`、`kn-glass-dialog.png`。
+- 验收：`geometry-accept` **17/17**（新增「玻璃窗口」4 项：留白/圆角与描边/透明/关掉后落盘）、`space-check` **427/427**（新增 5 项 CSS 断言）、`style-accept` 17/17、`doc-style-accept` 20/20、`m2-accept` 32/32、`m4-accept` 28/28、`tsc` 0、`pnpm build` 通过。
+- 踩坑：
+  1. `KnDebug` 接口忘了同步加 `glass` / `setGlass`（只加了实现对象）→ `TS2353: 'glass' does not exist in type 'KnDebug'`；接口与实现是两处，改一处就得改另一处。
+  2. 锚点 `setDocStyle,` 命中 0 次：外观面板的 import 是**一整行**（`import { closeAppearance, setAccent, setDocStyle, setSpace, setThemeMode } from "../app/controller";`），拿整行 trim 匹配必然失败 → 临时脚本改成「子串替换」（`setDocStyle, setSpace,` → `setDocStyle, setGlass, setSpace,`）。
+  3. 圆角族新增成员必须有出处：玻璃卡片是 16（ArcMD `spacehome.go:1661`），所以 `scripts/geometry-accept.mjs` 的 `RADIUS_FAMILY` 加 16 并在注释里写出处，否则「族外圆角」那项会误报。
+  4. 文件树与右栏默认收起，量侧栏前要先 `window.__kn.toggleSidebar()`；截图里没有侧栏是正常的。
+  5. 批量跑 accept 时 style-accept 曾因端口/进程竞争空跑一次（stderr 只有 `Node.js v22.23.2`）：单独重跑即 17/17；同一端口不要并发跑两个 accept。
+
+## 52. 标题栏导航、侧栏骨架与首页（界面照抄 ArcMD · 步骤②③）
+
+- 目标（§49 四步的②③）：标题栏做成细条 + [侧栏][后退][前进][首页] + 面包屑；侧栏顶部换成置顶卡、树尾加虚线「＋ 新建」、底部加空间坞；主区加一个 ArcMD 式首页（问候语 + 日期统计 + 搜索胶囊 + 最近编辑卡片）。顺带更正 §51 的一处出处：主区卡片圆角是 10，不是 16。
+- 取值出处（本轮新查的 ArcMD 源码）：标题栏高 `ui.TitleBar{Height: 32}`（`internal/app/contextmenu_test.go:44`）；标题栏与工具按钮 `Width(30).Height(30).Radius(8)`（`internal/app/view.go:1181`）；侧栏顶区高 `max(bars.Get().Height, 46)`（`internal/app/sidebar.go:263`）；主文档卡 `Key("card") … Radius(10)` + 1px 边（`internal/app/view.go:734`）；「最近编辑卡」16/20（`internal/app/spacehome.go:1661`/`:1703`）——§51 引的 1661 是这张卡、不是主区卡，本轮已更正，README 的「玻璃卡片是 16」也改成 10。
+- 实现：
+  - `src/lib/store.ts`：加 `homeOpen`、`canBack`、`canForward`。
+  - `src/app/controller.ts`：加 `navStack` + `rememberTab()`（`openFile` 第一行调用；导航时用 `navGoing` 挡掉历史写入）、`goBack()`、`goForward()`、`openHome()`（清空 `active`，标签页保留）；`window.__kn` 的**接口与实现**都加 `goBack/goForward/openHome`。
+  - `src/components/icons.tsx`：加 `arrow-right`、`home`。
+  - `src/components/TitleBar.tsx`：侧栏开关后面加 [后退][前进][首页]（不可用时 35% 透明），库名按钮后面加面包屑「库名 / 当前页」，删掉搜索按钮（命令面板本来就能搜，位置让给导航）。
+  - `src/components/Sidebar.tsx`：头部换成置顶卡（「首页」46px / r12）+ 三个 22px 工具按钮；树尾加虚线「＋ 新建」行（28px）；底部加空间坞（最近 3 个库 + 「打开另一个库」，圆点 30×30 r8，当前库用强调色淡底）。
+  - `src/components/Home.tsx`（新）：问候语按钟点、日期 + 本周动过 N 篇 + 共 N 篇、「搜索笔记…（Ctrl+K）」胶囊、「记一笔」（走 `createDailyNote`）、最近编辑 6 张卡片——数据全用 store 里 Rust 索引给的 `notes`（带 `rel`/`mtimeMs`），不额外查磁盘。
+  - `src/App.tsx`：`homeOpen` 时在主区渲染 `<Home />`，并给 `.kn-main` 加 `is-home`（CSS 里把编辑器与「选一篇笔记」提示藏掉）。
+  - `src/App.css`：末尾追加一节（标题栏 32、标题栏按钮 30×30 r8、标签页 24、面包屑、置顶卡、虚线行、空间坞、首页全套）；玻璃模式下 `.kn-sidebar` 不再当卡片（只透出玻璃），`.kn-main`/`.kn-right`/`.kn-memory-stage` 圆角 16 → **10**，peek 槽位同改。
+- 实测（真窗口，DPR 1.5）：标题栏 32px；置顶卡 212×46、圆角 12px；标题栏按钮 30×30、圆角 8px；空间坞圆点 30×30、圆角 8px；虚线行 62×28、`border-style: dashed`；面包屑在（`.kn-crumb-page`）；标题栏按钮 6 个（侧栏/后退/前进/首页/右栏/更多）；玻璃模式主区圆角 10px + 0.666667px 边；控制台 0 错误。截图 `samples/reports/kn-skeleton-home.png`（首页）、`kn-skeleton-doc.png`（正文 + 面包屑）。
+- 验收：`space-check` 427 → **434/434**（新增 7 条：玻璃侧栏透明、骨架尺寸三条、首页样式两条、历史栈一条）；`geometry-accept` 17 → **22/22**（新增标题栏 32、置顶卡 46/r12、空间坞 30×30/r8、虚线行 28/dashed、标题栏按钮数 + 面包屑；旧的「侧栏头高 36」换成置顶卡骨架）；`pnpm exec tsc --noEmit`=0。全量回归（同一轮，顺序跑）：`keymap-check` 21/21、`trigger-check` 43/43、`callout-check` 19/19、`organize-check` 36/36、`m1-accept` 56/56、`m2-accept` 32/32、`m3-accept` 43/43、`m4-accept` 28/28、`m5-accept` 37/37、`style-accept` 17/17、`doc-style-accept` 20/20，`space-check` 434/434、`geometry-accept` 22/22、`pnpm exec tsc --noEmit`=0。
+- 踩坑：
+  1. **截图要先关玻璃**：窗口是 transparent + mica，截图里没有系统背景，透明区域会合成成黑块，面板上的半透明强调色也会看错——一开始以为 `--kn-accent-soft` 失效，探针量出来是 `rgba(15, 108, 189, 0.13)`，完全正常。以后拍界面先 `window.__kn.setGlass(false)`。
+  2. 删掉搜索按钮后 `openPalette` 在 TitleBar 里成了未用导入 → `TS6133`，要一并删（`tsc` 会在改完立刻指出来）。
+  3. `geometry-accept` 里旧的「侧栏头高 36 px」读的是 `.kn-sidebar-head`，换成置顶卡后「没找到」→ 改成读 `.kn-pin-card`，尺寸断言并入骨架那一组。
+  4. 历史栈只记「打开过」，关标签不清理；`goBack/goForward` 期间用 `navGoing` 防止 `openFile` 把历史截断。
+  5. **`m5-accept` 必须用 `KN_EXE=1` 跑**：不带这个变量时脚本会去拉 `pnpm tauri dev`，而后台常驻的 `pnpm dev` 已经占住 1420 端口，vite 的 `vite:command-lock` 直接报 `Found another Vite dev process for this project at http://localhost:1420/ (PID …)`，tauri 起不来，脚本最后停在「等不到窗口的调试端口」。带 `KN_EXE=1` 时脚本自己 spawn `src-tauri/target/debug/kn.exe`（不再拉 tauri dev），37/37 通过。
+
+## 53. 细节收尾：图标尺寸纪律 + 新骨架的动效回路（界面照抄 ArcMD · 步骤④）
+
+- 目标（§49 四步的最后一步）：把新做的骨架与首页收进统一的图标尺度与动效回路，别让「照抄」停在结构上。
+- 图标只认三档：主控 **16**（标题栏按钮、46px 置顶卡、30×30 空间坞圆点）、行内 **15**（菜单项、搜索胶囊、库名）、小控 **14**（22px 工具按钮、标签页图标、行内提示）。出处：ArcMD 的标题栏与工具按钮是 30×30 r8 配 16px 图标（`internal/app/view.go:1181`），列表行图标落在 14–15。
+  本轮把置顶卡 15 → 16、空间坞圆点 15 → 16、首页搜索胶囊 14 → 15；标题栏四个导航按钮（默认 16）、三个工具按钮（14）、标签页图标（14）本来就对。
+- 动效回路：新骨架与首页的六类控件（`.kn-pin-card`、`.kn-sidebar-new`、`.kn-dock-dot`、`.kn-home-card`、`.kn-home-search`、`.kn-home-primary`）统一加 110 ms 的底色 / 边框 / 文字 / 缩放过渡（token `--kn-dur-fast` + `--kn-ease-out`，曲线出自 ArcMD `internal/dbview/motion.go` 的 `dbEaseOut`），并进 `:active` 的 Scale(.92) 名单（同 §47）。
+- 验收：`space-check` 434 → **437/437**（+3：按压名单、110 ms 过渡、三档图标尺寸）；`geometry-accept` 22 → **25/25**（+3：置顶卡 / 空间坞 / 标题栏图标的实测 16×16）；`pnpm exec tsc --noEmit`=0。
+- 踩坑：`scripts/space-check.mjs` 里 `readFileSync`、`appCssLf` 这些名字是**块级**的（在 `{ … }` 里 `const` 出来的），在文件末尾插断言会 `ReferenceError: readFileSync is not defined`；新加的断言要自己 `await import("node:fs")` 再单独读一遍 CSS（本轮用 `readSrc` / `appCssLocal`）。
+- 不做：ArcMD 右下角的宠物（KN 那个位置是 AI 按钮），这条同时记进 §49 的「不做」清单。
+
+## 54. 首页「文件夹近况」卡（界面照抄 ArcMD · 续作第①项）
+
+ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡（参照图 `samples/reports/arcmd-printwindow.png` 下半部分）：
+每个顶层目录一张卡——文件夹舌片、两张探出的纸、名字与状态点、14 天活动柱、右下角一枚「+N 篇更新」的 chip。
+这一节的取值全部照源码，不眼估。
+
+### 取值与出处
+
+| 位置 | 取值 | 出处 |
+| --- | --- | --- |
+| 小节标题「文件夹近况」 | 16.5px / 650 / ink | `internal/app/spacehome.go:1755` |
+| 右侧「全部文档」链接 | 12.5 / 550 / accent，padding 2×6，r6 | `internal/app/spacehome.go:1756-1763` |
+| 栅格 | 4 列、gap 16；容器 < 860 降 2 列、< 480 降 1 列 | `internal/app/spacehome.go:1766-1773` |
+| 卡外层 | 顶部留 14（给舌片） | `internal/app/spacehome.go:1847-1852` |
+| 文件夹舌片 | 64×20 r8，色 `tab` | `internal/app/spacehome.go:1857-1860` |
+| 探出的两张纸 | 34×20 与 34×22 r5、1px 边 `paperRule`；hover 抬 3.5px | `internal/app/spacehome.go:1861-1868` |
+| 卡体 | r16 / padding 16 / gap 10 / 描边 1px / 阴影 (0, 4, 14) / 170° 渐变 `plateTop→plateBot` | `internal/app/spacehome.go:1871-1893` |
+| 名字与状态 | 名字 15 / 650；状态点 6×6 r3（活动用 `dot` 色）；状态文字 11 / 500 | `internal/app/spacehome.go:1894-1913`、`:1831-1846` |
+| 元信息 | 12 / muted | `internal/app/spacehome.go:1916-1919` |
+| 14 天活动柱 | 容器 28 高、gap 3、柱宽 `max(3, (w-13×3)/14)`、高 `max(5, v/max×28)`（0 时 3）、r2、色 `bar` / α.48 / α.32 | `internal/app/spacehome.go:1920-1951` |
+| chip | 11.5 / 500 / muted、padding 2×8、r6、底 `subtleBg`；文案「+N 篇更新」/「这段时间没动」 | `internal/app/spacehome.go:1953-1975` |
+| 四档色板 | 浅色琥珀 `#E0C098`、绿 `#B2D4B8`、玫红 `#E2B8B4`、蓝紫 `#BCC2E6`（plate/edge/bar/dot 全套）；深色各一档 | `internal/app/theme.go:2415-2522` |
+
+### 与 ArcMD 的差别（有意）
+
+1. 副行：ArcMD 显示「N 篇文稿 · 总字数」，KN 的 Rust 索引只给篇数与 mtime，所以写「N 篇文稿 · 近 7 天 N 篇更新」。
+2. 点击：ArcMD 展开文件夹抽屉（`renderExpandedFolderDrawer`），KN 没有抽屉，点开该目录里最近改过的一篇。
+3. 色板索引：ArcMD 用 `homeFolderHueIndex(rel)`（`internal/app/spacehome.go:3106`），KN 对目录名做同样的 %4。
+4. 柱状图口径：ArcMD 按每天的编辑事件计数，KN 只有每篇的 mtime，按「当天有改动的篇数」记。
+
+### 验收
+
+- `node scripts/space-check.mjs`：437 → **443/443**（新增 6 条：栅格与降列、卡体、舌片与纸、柱状图与状态点、四档色板、首页分组与点击）。
+- `node scripts/geometry-accept.mjs`：25 → **29/29**（实测 4 列 / 间距 16px、卡体 r16 + 0.666667px 描边 + `rgba(0, 0, 0, 0.06) 0px 4px 14px 0px` + 170° 渐变、舌片 64×20、纸 34×20 与 34×22、14 根柱 r2、状态点 6×6 r3）；新增截图 `samples/reports/geometry-home.png`（关掉玻璃再拍，否则透明窗口会变黑块）。
+- `pnpm exec tsc --noEmit` = 0；控制台 0 条错误。
+
+### 踩坑
+
+1. `.kn-folder-sheet` 加了 1px 边后量到 35×21：默认是 content-box，而 ArcMD 的 `Rect{34,20}` 是含边尺寸 → 补 `box-sizing: border-box` 才回到 34×20。
+2. 柱状图圆角 2 不在原来的圆角族里（族是 5/6/8/10/12，另加 3/16/26）→ 把 2 补进 `geometry-accept.mjs` 的 `RADIUS_FAMILY` 并注明出处 `internal/app/spacehome.go:1943`，否则「族外圆角」会误报。
+3. 原先那条「侧栏顶区有置顶卡与底部空间坞」的检查条件写的是 `chrome.pinCard !== null`，而 `readChrome()` 根本没有这两个字段（`undefined !== null` 恒真，永远通过还打印「没找到」）→ 挪到骨架检查之后用真实测值判断。
+4. `NoteSummary` 是 `src/lib/bridge.ts` 的类型，`src/lib/store.ts` 只是 import 它；首页要用得从 bridge 引入（否则 `tsc` 报 TS2459）。
+
+## 55. 命令面板对齐 ArcMD（界面照抄 ArcMD · 续作第②项）
+
+参照图 `samples/reports/arcmd-palette.png`、`arcmd-palette-search.png`；取值出处 `internal/app/palette.go`。
+
+| 项 | ArcMD | 出处 | KN 现在 |
+| --- | --- | --- | --- |
+| 面板 | `Column().Gap(6)`、宽度按内容算 | `palette.go:1032` | `min(680px, 100%-32px)`、`gap: 6px`、`max-height: calc(100vh - 96px)` |
+| 搜索框 | `FontSize(16)`、`Padding(10,12)` | `palette.go:1034` | 同样 10/12，字号 15 → **16** |
+| 行 | `Gap(10)`、`Padding(7,12)`、`Radius(7)` | `palette.go:1070` | `gap: 10px`（原 8）、`padding: 7px 12px`（原 7/10）、r7 ✓ |
+| 选中块 | 绝对定位的共享元素：`Radius(7)`、`Accent.Alpha(0.16)`、`Transition{90ms, EaseOut, Match}` | `palette.go:1091` | 新增 `.kn-palette-pill`：`useLayoutEffect` 量出活动行的位置，用 `transform` 平移，过渡复用 `--kn-dur-quick`（90ms）+ `--kn-ease-out` |
+| 分组小标签 | `kind`：`FontSize(11)`、`TextMuted`、`Width(64)` | `palette.go:1094` | 新增 `CommandItem.group` 与 `.kn-palette-kind`（20 条命令分「设置/查找/文件/视图/索引/图谱/记忆/AI/导出」九组） |
+| 结果区 | `MaxHeight(max(80, winH-190))`、`MinHeight(0)` | `palette.go:1068` | `.kn-palette-list` 加 `position: relative`、`max-height: max(80px, calc(100vh - 190px))` |
+| 空态 | `Padding(10,12)` | `palette.go:1065` | `padding: 10px 12px`（原 18/10） |
+| 搜索高亮 | `FontWeight(600)` + `Radius(3)` | `palette.go:1121` | `mark` 补 `font-weight: 600` |
+| 页脚 | 键帽一排（`<kbd>`） | §4.4 quickModal 观感 | 早有 5 个键帽 ✓ |
+
+有意差异：① 搜索/切换页的行没有 kind（ArcMD 每行都显示文档种类，KN 的搜索结果只有相对路径）；② 行的 14px 类型图标是 KN 自己的；③ 行高 35px（ArcMD 行约 32px：默认字号 + 上下 7px，KN 标题 14px 的行盒略高）；④ 模式切换（搜索/切换/命令）是 KN 的，ArcMD 用同一个输入框自动判断。
+
+验收：`node scripts/space-check.mjs` **448/448**（新增 5 条：行内边距与行距、kind 尺寸与命令分组、胶囊圆角/强调色/90ms、输入框与空态与高亮、结果区与面板高度）；`node scripts/geometry-accept.mjs` **32/32**（新增 3 条：kind 64px/11px 与行内边距、胶囊 r7 + 0.09s 且贴在活动行上、输入 16px 与结果区高度）；`pnpm exec tsc --noEmit` = 0；截图 `samples/reports/geometry-palette.png`。
+
+踩坑：
+1. 胶囊是用 `transform` 平移的，量位置不能用 `offsetTop`（恒为 0），要用 `getBoundingClientRect()` 与列表相减；`transitionDuration` 有两个属性时返回 `"0.09s, 0.09s"`，取第一段再比。
+2. 命令面板只在**命令模式**下才有行：几何脚本原来用默认的 `openPalette()`（搜索模式、空查询）→ 一个 `.kn-palette-item` 都没有，kind/胶囊全是 `null`；改成 `window.__kn.openPalette("command")` 才有行。
+3. 圆角族要补 **7**（命令面板的行与胶囊，`palette.go:1070/1091`），否则「族外圆角」误报；顺手把族注释写成一行带出处。
+4. Windows PowerShell 的 `Set-Content -Encoding utf8` 会写 **BOM**，Node 读 .mjs 时 `#!` 之外的 BOM 会让首行出错；改文件一律用 Node `writeFileSync(path, text, "utf8")`。
+5. `scripts/space-check.mjs` 是分块作用域的：早先块里的 `controllerSrc` 在新块里不可见，新块要自己 `readSrc()` 一份。
+6. 命令表不止 20 条：`typewriter`、`EDITOR_WIDTHS.map(...)` 的 `width-*`、`memory-review-note`、`open-vault`、`new-vault`、`close-vault` 是 4 空格缩进的另一批，第一批脚本漏了（`tsc` 报 `TS2741: Property 'group' is missing`）。
+
+## 56. 续作第③项：正文视图的差额核对（2026-12-19）
+
+前提：`samples/reports/arcmd-doc.png` 这张「正文」参照图，实际拍到的是 ArcMD 的**命令面板**（输入框里是 `wel`，下面是「文档 / 命令」两行），并不是正文视图。今天想重新截一张真正的正文视图，两条路都被系统挡住：
+
+- Computer Use：`cua.getApp("...\\ArcMD.exe")` 返回 `APP_ACCESS_TIMED_OUT: Approval request for "ArcMD" timed out without a user response`（按 computer-use 技能的规矩，不能自己重试）。
+- 直接驱动窗口：`SetForegroundWindow` + `SendKeys` 里第一下 `^k` 通了，随后 `SendKeys("Welcome")` 报 `Exception calling "SendWait": "Access is denied"`（UIPI 拦截），截图仍是旧的面板状态（`samples/reports/arcmd-doc-real.png`，1240×800）。
+
+所以第③项改成「以源码与既有验收为准」核对，结论如下：
+
+| 项 | 依据 | 状态 |
+| --- | --- | --- |
+| 引用卡片 | 《ArcMD-调研与借鉴》§4.1「着色调 callout」；KN 侧 `callout-check` 19/19、`style-accept` 17/17 | 一致（左边 3px 色条 + 8% 底色 + 中文标签；ArcMD 的边框在 DPR 1.5 下被吸附成 2.66667px，已在 §37 记录） |
+| 代码块 | §4.1「带行号的灰代码块」；KN 侧 `style-accept` 的行号栏、gutter 17.5px 对齐 | 一致（Shiki 上色 + 左侧行号栏 46px 预留） |
+| 表格 | ArcMD `prefs/style.go` 的 `tableAlign` / `tableHeaderWeight`（§4.3）；KN 侧 `doc-style-accept` 20/20 | 一致（斑马纹 + 表头 600 + 圆角 8px，表头字重与对齐可在「正文排版」里改） |
+| 正文纸色 | ArcMD `theme.go` 的 `documentTheme`/`darkPaperTheme`（§4.3） | KN 有五档纸色（不染色 / 暖白 / 米黄 / 豆绿 / 青灰）+ 深浅两套，比 ArcMD 的字段更少（没有单独的文字色/行内代码底色）——**留作后续** |
+
+因此第③项按「核对完成、结论如上」收尾；真正的像素级对照要等用户给一张 ArcMD 正文截图（用户那边点一下就能给），或者允许 Computer Use 访问 ArcMD。
+
+
+## 57. 重对齐 ArcMD 界面与用法：太阳周期默认观感 + 全功能冒烟（2026-12-19）
+
+用户原话（m11631）：“你重新对齐下arcMd这个软件的界面和用法 和 我当前这个软件kn的界面和用法，我的要求是想照搬arcmd的界面和功能，当前感觉还是有很大差异的，另外，新创建的md文档不能编辑，你在bat脚本里的灰测所有功能都好好测试下”。
+
+### 57.1 新建 md 不能编辑（已修）
+
+- 根因：新建笔记后编辑器没拿到键盘焦点（`document.activeElement` 还是 `body`）——侧栏行内输入框提交后组件卸载，焦点掉回 `body`；`createNote` 只做了 `syncDoc()` 没调 `focusEditor()`；从命令面板 / 模板 / 标题新建走 `openFile()` 也不带焦点。
+- 修复：`src/app/controller.ts` 新增 `openFileAndFocus(path)`（`openFile(path)` → `await syncDoc()` → 若 `active === path` 则 `focusEditor()`）；`createNote` 末尾补 `focusEditor()`；`newNote` 先展开侧栏再 `beginCreate`；`createNoteWithTitle` / 模板 / 命令面板打开统一走 `openFileAndFocus`。`focusEditor()` 即 `editor?.getView().focus()`（`controller.ts:3517-3519`）。
+- 验收：`scripts/smoke-release.mjs` 新增「新建笔记后编辑器拿到焦点、可直接输入并落盘」等真窗口检查（共 36 项全功能冒烟）。
+
+### 57.2 ArcMD 默认观感：天光 + 太阳周期（Sun Cycle）
+
+- 默认空间主题改为 ArcMD firstRun 的默认值（`internal/app/app.go:601-606`：`TimeGradient=true`、`Intensity=1`、`Noise=1`，颜色 `#6CBAD9`）⇒ `DEFAULT_SPACE = { colors: ["#6CBAD9"], intensity: 1, noise: 1, timeGradient: true }`。
+- 按 `internal/space/suncycle.go` 移植 10 个太阳阶段（破晓 / 清晨 / 上午 / 正午 / 午后 / 黄昏 / 日落 / 暮色 / 蓝调 / 夜），`sunAt(now)` 返回 4-stop 180° 天空渐变 + accent + Dark；`sunPaperDark(at)`（`suncycle.go:153`）在 20:05–05:12 为深色纸。`applyCurrentTheme` 里 `settings.theme === "system" && settings.space.timeGradient && settings.space.colors.length > 0` 时用 `sunPaperDark(now)` 决定界面明暗，等价 ArcMD `IsTimeGradient()`（`internal/space/theme.go:34-35`）；系统主题变化才重算。
+- `inkOn` 改为取对比度更高的墨色（不再按亮度阈值二选一），洗色中间调下保证 ≥4.5:1。
+- 预设新增 `{ id: "sky", label: "天光", colors: ["#6CBAD9"] }` 并默认选中；点击预设时 `timeGradient: next.id === "sky"`——选具体色板预设必须显示那块颜色，只有选回天光才跑太阳周期（同 `internal/app/dialogs.go:44-52` 的规则：改颜色 / 外观会把 TimeGradient 清掉）。
+- 默认洗色打开后标题栏下拉菜单被正文拦截：`space.css` 给 `.kn-titlebar / .kn-body / .kn-statusbar` 同为 `z-index: 1`，后置的 `.kn-body` 盖住了标题栏里 `z-index: 50` 的 `.kn-menu`（m4 点「更多 → 外观」被 ProseMirror 拦截，`tmp-m4diag.mjs` 实测 elementFromPoint 是 `.ProseMirror`）；修法 `html[data-space]:not([data-space="none"]) .kn-titlebar { z-index: 3; }` 并加 space-check 断言。
+- 断言：`scripts/space-check.mjs` **491/491**（新增太阳周期断言组）；`scripts/m4-accept.mjs` 默认外观断言改为「系统主题 + 湖蓝 + 天光 + 纸色按太阳周期」并默认预设 `sky`（**28/28**）；`scripts/m1-accept.mjs` 的「系统切到深色」检查先 `setSpace({ colors: [], timeGradient: false })` 关掉太阳周期再测（太阳周期开着时明暗跟太阳走）。临时诊断脚本与截图已删。
+- 用户真实设置 `C:\Users\xywan\AppData\Roaming\dev.kn.app\settings.json` 已备份为 `settings.json.before-arcmd-default`，改为 `theme: "system"`、`accent: "blue"`、`space: { colors: ["#6CBAD9"], intensity: 1, noise: 1, timeGradient: true }`（其余保持）。
+
+### 57.3 build-setup.bat 全功能冒烟与规矩检查
+
+- `scripts/smoke-release.mjs` 扩到 36 项全功能冒烟（打包后的 exe，不依赖 dev server）：起窗、开库、首页 / 侧栏 / 命令面板 / 外观 / 快捷键 / 新建笔记与编辑器焦点 / 表情与日期补全 / 版面与落盘，控制台 0 错误。
+- `build-setup.bat`：第 96 / 100 行文案改成「全功能冒烟」；原第 168-172 行的 `tools\agents-check.mjs` 放在 `goto :done` / `:smoke_fail` 之后不可达，改成 `:check_agents` 子程序，在 `:done` 和 `:hold` 里调用（成功 / 冒烟失败 / 打包失败 / 中止都经过）。
+- 踩坑：`build-setup.bat` 是 CRLF，临时补丁脚本用 Node 做字面替换、每处断言命中 1 次并保留 CRLF。
+- 全量验收回归全部通过（日志 `samples/reports/_regress*.log`）：geometry 32/32、m1 56/56、m2 32/32、m3 43/43、m4 28/28、m5 37/37、workspaces 13/13、ai 87/87、style 17/17、doc-style 20/20、keymap 17/17、trigger 12/12、space-check 491/491、callout 19/19、organize 36/36、keymap-check 21/21、trigger-check 43/43。
+- 验收脚本踩坑：① `m5-accept` 量列宽：玻璃模式默认开在 1200 宽窗口下四周内边距让可用宽度只剩 1149px，宽档 1160px 与铺满撞到同一个上限（37 项里只挂这一条）⇒ 量列宽前 `__kn.setGlass(false)`、量完恢复；② `workspaces-accept` 没给 WebView2 独立用户目录，已安装版开着的浏览器进程被复用，9222 调试端口起不来 ⇒ 加 `WEBVIEW2_USER_DATA_FOLDER=kn-ws-webview-<pid>` 与 `KN_AUTOMATION: \"1\"`（同 ai-accept 做法）。
+- 打包脚本踩坑：`build-setup.bat` 里「检测到 KN 正在运行…[y/N]」原本写在括号块里，`%ANSWER%` 在块解析时已展开为空，即使输入 y 也永远走「已取消」⇒ 改成顺序语句 `if errorlevel 1 goto :not_running`，`echo y | build-setup.bat` 与交互输入都能继续。
+
+## 58. 空间主题的深色阶段骨架与首页 Space Desk（照搬 ArcMD 续，2026-12-19）
+
+用户 m11631 的「照搬 ArcMD 界面与用法」继续。18:53 用真实配置（theme=system、Windows 浅色、天光 `#6CBAD9` 走太阳周期）看新安装版时发现两个问题：黄昏洗色上用浅墨，但 `.kn-sidebar` 没有 `color: var(--kn-text)`，文件树继承 body 的深色字几乎看不清；侧栏置顶卡背景仍是纸色 `--kn-surface`（白底浅字），强调色还是主题蓝。对照 ArcMD 源码后补三件：
+
+- **骨架明暗跟 `look.Dark`、不跟纸**：`internal/app/view.go:330-339` `paperDark = look.Dark`，太阳周期时 `paperDark = space.SunPaperDark(now)`（20:05–05:12），chrome 用 `look`。`SpaceLook` 新增 `dark`（`sun ? sun.dark : dark`）；`spaceCssVars` 写 `--kn-space-look-dark`；`applySpaceTheme` 与 `index.html` 首帧脚本都写 `html[data-space-dark]`。
+- **首页 Space Desk**：`internal/app/theme.go:2194-2340` `spaceDeskColors(dark, look)` 暗 `glassTop rgba(20,20,26,0.30)` / `glassBot rgba(14,15,20,0.42)` / `sheetBg white .065` / `muted white .72` / `accentSoft .18`，浅 `glassTop white .48` / `glassBot white .34` / `sheetBg white .62`。`spaceCssVars` 输出 `--kn-space-desk-*`；`src/styles/space.css` 给 `.kn-main.is-home` 162° 玻璃渐变 + 132° sheen + desk 墨色/卡片/边框/强调色变量，`html[data-space-dark="1"]` 的文件夹四档色板换成 `theme.go:2421-2457` 深色一套。
+- **侧栏控件用空间玻璃 / chrome accent**：`space.css` 给 `.kn-titlebar/.kn-sidebar/.kn-tabs/.kn-statusbar` 加 `color: var(--kn-text)` 与跟随墨色的边框（菜单浮层仍还原成 html.dark 的墨色/边框）；`.kn-pin-card/.kn-sidebar-new/.kn-dock-dot` 背景改 `--kn-space-glass`，选中用 `--kn-chrome-accent-soft` / `--kn-chrome-accent`；空间模式滚动条跟墨色走（`scrollbar-color`，避免暗天空阶段出现白色系统滚动条）。`Home.tsx` 去掉「最近编辑」上多出来的第二个「全部文档」链接（ArcMD 只在文件夹近况右侧有，`spacehome.go:1758-1764`）。
+- **断言与验证**：`scripts/space-check.mjs` **496/496**（+5：look.dark 跟太阳不跟纸、desk 变量、data-space-dark 写入、space.css 规则、深色四档色板）；`pnpm exec tsc --noEmit` 通过；调试版（dev 资源 + 用户真实配置）截图 `samples/reports/kn-space-home-sidebar.png`：黄昏暗天空下侧栏置顶卡 / 树行浅墨可读、首页为深玻璃桌面、文件夹卡深色四档、右侧滚动条细条。
+- **踩坑**：`App.css` 是 CRLF（3325 处），本次所有样式覆盖都写在 LF 的 `src/styles/space.css` 里；`space-check.mjs` 里的 `themeSrc` / `spaceCss` 在块作用域内，新增断言要自己 `readFileSync` 一份。
+
+## 59. 空间主题主区圆角 10 px 与几何验收的干净配置（2026-12-19）
+
+- 核对 ArcMD：主文档卡片 `internal/app/view.go:734` 的 `Radius(10)`；玻璃窗口（§51/§52）与空间主题应同值。此前的 `src/styles/space.css` 写着 `html[data-space]:not([data-space="none"]) .kn-main { border-radius: 12px; }`——默认空间主题（天光）开着时主区量到 12 px；而 `geometry-accept.mjs` 沿用 `%TEMP%\kn-accept\geometry` 里旧的 `settings.json`（`space.colors: []`）从未量到空间模式。
+- 改动：`src/styles/space.css` 主区圆角 12 → 10（注释引 `internal/app/view.go:734`）；`scripts/space-check.mjs` 新增「空间主题主区 10 px」断言（**497/497**）；`scripts/geometry-accept.mjs` 未显式传 `KN_CONFIG_DIR` 时先清空 `%TEMP%\kn-accept\geometry` 再测（干净默认配置：天光 + 太阳周期 + 玻璃开）；玻璃关闭断言改为「整窗不留白 + glass=false 落盘」（空间主题下主区卡片仍 10 px）。
+- 验证：`geometry-accept` **32/32**（默认配置下主区 10 px / 描边 0.666667 px、标题栏与状态栏透明）；`space-check` 497/497；截图 `samples/reports/geometry-accept.png`。
+- 收尾：uild-setup.bat 重新打包（冒烟 36/36、AGENTS 9/9），静默安装到 C:\Users\xywan\AppData\Local\KN\kn.exe（19:10:08 版本）。
+
+## 60. 更彻底照搬 ArcMD：去状态栏、去标签页、侧栏空间头与已修改点（2026-12-19）
+
+照着用户 m13378「更彻底照搬（比如隐藏底部状态栏、去掉标签页或侧栏改成 space 树）」把 Chromium 式的外壳收掉，回到 ArcMD 的样子（取值出处 `internal/app/sidebar.go:1674` 与 `internal/app/view.go:734`、`internal/space/space.go`）。
+
+- **底部状态栏删掉**：`src/App.tsx` 不再渲染 StatusBar（`src/components/StatusBar.tsx` 删除）。原来状态栏里的信息并没有丢：索引就绪看 `state.indexStatus`（索引条数、ready），保存态看当前文档 `dirty` 的树行小圆点，字数/待复习在记忆总览与设置里。
+- **标签页条删掉**：`src/components/TitleBar.tsx` 去掉 `.kn-tabs` 这一排，标题栏只保留侧栏开关 / 后退 / 前进 / 首页 / 面包屑（库名 / 当前页）/ 右侧面板开关 / 更多 / 窗口按钮。当前打开的文档还在状态里（`state.tabs`、`activeTab`、`recentFiles`），快捷键 `Ctrl+Tab` 仍可切换文档；标题栏现在是一整段可拖动的空条。
+- **侧栏空间头**：在置顶卡上面加 `.kn-space-head`（高 36、圆角 12、paddingEnd 5、左右内边距 10，`sidebar.go:1674-1692`）——库图标盒 26×26（`library` 14.5 照 `sidebar.go:1684`）、库名 13px/600 muted、省略号。空间主题下空间头跟着墨色与空间玻璃规则走（`src/styles/space.css`）。
+- **已修改小圆点挪到树行**：TreeItem 行尾显示当前文档 `dirty` 的 `.kn-dot`（6×6、r3、`--kn-chrome-accent`），对应 ArcMD 的 `tailDirty`；圆角族里 3 的老规则不变。
+- **验收同步**：`scripts/geometry-accept.mjs`（33 项：删标签页/状态栏相关、加空间头 36/r12 与「无状态栏」「无标签页」断言，玻璃标题栏透明不再查状态栏）；`scripts/space-check.mjs` 497/497（空间头 36/r12、`library` 14.5、标题栏不再有 `.kn-tab-icon`、状态栏类名不再进 CSS）；`scripts/m1-accept.mjs` 56/56、`m2-accept.mjs` 32/32、`m4-accept.mjs` 28/28、debug exe 冒烟 36/36 通过；`scripts/workspaces-accept.mjs` 仍用 `state.tabs` 检查文档恢复。
+- **踩坑**：`space-check` 里「侧栏拿到墨色」断言原本要求 `.kn-sidebar,` 带逗号，去状态栏后它成了单独选择器，改成 `.kn-sidebar {`；`m2-accept` 的状态栏文本断言改读 `state.indexStatus`。
+- **不改的东西**：间隔重复、图谱、AI、快捷键页与「文档」语义都保留；标签页只是 UI 拆掉，文档模型（`tabs` 数组 + 路由）保留，后续若要做 ArcMD 式 Split 可从它长出。
+
+## 61. 侧栏收藏瓷砖（ArcMD favorites）与宽度列数（2026-12-19）
+
+用户 m11631「照搬 ArcMD 的界面和功能」的下一块：ArcMD 侧栏最上方的收藏瓷砖（`internal/app/favorites.go`，参照图 `samples/reports/arcmd-printwindow.png` 里个人空间的 Welcome 卡片）。用户 m13378「更彻底照搬」之后继续。
+
+- **数据**：`AppState.favorites: string[]`（`src/lib/store.ts`，绝对路径）；`Settings.favorites` 落进 `settings.json`（`src/app/controller.ts` 的 `Settings`、默认值、`parseSettings` 的 fallback 与返回映射、启动时 `setState({ favorites: settings.favorites })`）。`toggleFavorite(path)` 收藏 / 取消（新收藏排最前），桥 `window.__kn.toggleFavorite` 给验收；`applyPathChange` 用 `favorites: s.favorites.map((p) => replace(p) ?? p)` 跟随改名与移动。
+- **界面**：`src/components/Sidebar.tsx` 在 `.kn-sidebar-pin` 之前渲染 `<Favorites />`（空收藏时不占位，不搬 ArcMD 的 93.5 高「收藏」提示卡）。收藏按 `favorites` 顺序从 `notes` 找标题，用 `ResizeObserver` 量容器宽。瓷砖 `.kn-favorite-tile` 47 高 / 13 圆角 / 8 间距 / 左右 10 内边距 / `Icon file` 16 + `.kn-favorite-name` 10px；打开的是 `.is-active`。列数 `favoriteColumns(n, width)` 复刻 `favorites.go` 的 `favoriteLayout`：最多 4 列，widest = 最大的 k 使 `(inner-(k-1)*8)/k >= 47`；rows = ceil(n/widest)，cols = ceil(n/rows)（1 个铺满一行、5 个排 3+2）。
+- **填色**（`internal/app/theme.go:597-609` favoriteFill/favoriteRim）：浅色默认 `rgba(0,0,0,.045)`、hover `.09`、打开 `rgba(255,255,255,.38)` + `inset 0 0 0 2px rgba(0,0,0,.17)`；深色（`html.dark` 与 `html[data-space-dark="1"]`）默认 `rgba(255,255,255,.08)`、hover `.15`、打开 `rgba(255,255,255,.13)` + 2px 内圈 `rgba(255,255,255,.14)`。写在 `src/styles/space.css` 末尾的通用段（不随空间开关丢）。
+- **入口**：文件树右键菜单「打开」之后加星形项「收藏到侧栏」/「取消收藏」（`Icon star` 进 `src/components/icons.tsx`）。
+- **验收**：`space-check` **500/500**（新增 3 条：瓷砖 47/r13/8px/图标 16/名称 10px；打开态 2px 内圈与深浅两套填色；Sidebar 读 favorites、右键文案、`favoriteColumns`、`<Favorites />`）；`geometry-accept` 33/33；debug 冒烟 **38/38**（新增「侧栏收藏：右键收藏成 47 px / r13 瓷砖，点它打开笔记」「设置：侧栏收藏写进 settings.json」）；回归 m1 56/56、m2 32/32、m4 28/28、style-accept 17/17、doc-style-accept 20/20、m5 37/37（KN_EXE=1）；`pnpm exec tsc --noEmit` 通过。
+- **真窗口截图**：`samples/reports/kn-favorites.png`（调试版 + 冒烟配置；20:41 深色天光下瓷砖 240×47、r13、dark 填色 `.08`，一个收藏时铺满侧栏宽）。
+- **踩坑**：① `space-check` 里 `className` 是模板字符串（`className={`kn-favorite-tile${…}`}`），用 `className="kn-favorite-tile` 做字符串断言会假失败；② CSS 深色选择器跨行（`html.dark .kn-favorite-tile,` 换行 `html[data-space-dark="1"] …`），正则逗号后要用 `,\s*`；③ `icons.tsx` 的 `"arrow-up"` 后面不是 `};`（接着 `"home": (`），补丁锚点要落到 `"home": (`；④ `m5-accept` 在 vite dev 常驻时仍会报 `vite:command-lock`，要 `KN_EXE=1`（它自己起 debug exe）。
+- **不改的东西**：间隔重复 / 图谱 / AI 照旧；收藏只是侧栏入口，不改文档模型。
+- **收尾**：20:41 `build-setup.bat` 重打包（`KN_0.1.0_x64-setup.exe` 32.05 MiB，CRC `0xb296fdee`；`pnpm smoke` 38/38、AGENTS 9/9），静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe`（39,276,544 字节，20:41:44）。
+
+## 62. 空间坞对齐 ArcMD spaceBar（2026-12-19）
+
+用户 m17549「继续做，不要停下来」之后：侧栏底部空间坞照 ArcMD 的 `internal/app/sidebar.go:2821-3083`（`spaceBar` / `spaceBarContents` / `spaceBarGlyph` 3047）。
+
+- **ArcMD 取值**：底栏 Row 高 36、gap 2、align center、radius 10；中间列表 Grow1/MinWidth0/Height34 横向滚动，内层 Row MinWidth=列表宽、Height34、gap2、Justify SpaceEvenly、align center；space 按钮 30×30、r8；未选 glyph 15/文本色、opacity .42（hover .8），只有非当前 hover 才铺 hoverFill；选中 glyph 17/accent、不铺底、opacity 1；右端加号 30×30 r8、Icon plus 16、alpha .72；左端的 libraryFootButton 与 space 右键菜单（改图标/文件夹/移除）没有搬，库菜单仍在标题栏的库按钮里。
+- **DOM**：`src/components/Sidebar.tsx` 的 `.kn-sidebar-dock` 改为 `.kn-dock-list > .kn-dock-row` 包住所有库按钮（`recent` 全量，最多 8 个；原来是 `recent.slice(0, 3)`），`Icon library` 改 `size={current ? 17 : 15}`，加号按钮加 `kn-dock-add` 并保留 16。
+- **CSS**：`src/App.css` 的 `.kn-sidebar-dock` 高度 36、padding 0 6px、r10；`.kn-dock-list` flex1 min-width0 height34 横向滚动（隐藏滚动条）；`.kn-dock-row` flex align center justify space-evenly gap2 height34 min-width100%；`.kn-dock-dot` flex 0 0 auto opacity .42，hover opacity .8，`.is-current` background transparent + `var(--kn-accent)` + opacity 1，`.kn-dock-add` opacity .72 / hover 1；过渡名单加 opacity；图标注释更新。
+- **空间主题**：`src/styles/space.css` 把 dock 从「pin / sidebar-new / dock 都是空间玻璃」的组里拆出来：pin 与虚线新建照旧铺空间玻璃，dock 只有 `html[data-space]:not([data-space="none"]) .kn-dock-dot:not(.is-current):hover` 铺 `--kn-space-glass-hover`，`.is-current` 透明底 + `--kn-chrome-accent`（对应 ArcMD 的「选中不铺底、只有 hover 的非选中项铺玻璃」）。
+- **断言**：`scripts/geometry-accept.mjs` 读 `dockBar / dockList / dockRow / dockCurrentIcon / dockAddIcon`，新增「空间坞条高 36 / r10、列表 34 高 / space-evenly 均布」与「选中 17 / 加号 16」两条，**34/34**；`scripts/space-check.mjs` 改图标档断言并新增「空间坞条 36 / r10、列表 34 高、space-evenly、opacity .42 / 选中透明底 accent」与「DOM：recent 全量铺开、list > row、选中 17 / 未选 15」以及「space.css dock 选中透明底 + chrome 强调色」，**503/503**；debug exe 冒烟 **38/38**（无新用例，回归）；`pnpm exec tsc --noEmit` 通过。
+- **真窗口实测**（调试版 + 3 个最近库的隔离配置，`samples/reports/kn-spacebar.png`）：dock 260×36、list/row 216×34、row justifyContent=space-evenly；选中 dot 30×30 透明底 `rgb(90,115,182)`（深色阶段 chrome accent）、svg 17；未选两个 opacity .42、svg 15；加号 opacity .72、svg 16。
+- **踩坑**：① 新增的 DOM 断言引用了 `sidebarSrc`，但 `const sidebarSrc` 在 `space-check.mjs:387` 才声明，报 `ReferenceError: Cannot access 'sidebarSrc' before initialization`——把该断言挪到声明之后；② 模板字符串里写正则的 `\.` 要在源代码里写成 `\\.`（两个反斜杠），只写 `\/.` 会丢掉反斜杠变成 `/.`；③ 临时补丁脚本把全部改动攒在内存 Map、最后统一写盘，所以一次锚点失败没有留下半套改动（重来即可）。
+- **不改**：间隔重复 / 图谱 / AI 照旧；库切换仍是 KN 的 `tryOpenVault`（重新打开库），没有搬 ArcMD 的多 space pager / 右键空间菜单 / 左端 library 按钮。
+
+## 63. 工具条进主区列 + 虚线「＋ 新建」占满整列（2026-12-19）
+
+用户 m17777「继续做，不要停下来」之后，继续逐条缩 KN 与 ArcMD 的观感差距。
+
+- **标题栏导航对到主区左缘**（ArcMD `internal/app/view.go:691-760`：工具条在主区 Column 顶部、该列内；KN 的 `.kn-titlebar` 横跨整窗，导航贴在窗口最左，跑到了侧栏上方）。不改 DOM 结构：`src/App.tsx` 读 `sidebarWidth/glass/space`，在 `.kn-app` 上写 `--kn-titlebar-inset`（停靠侧栏展开时 `sidebarWidth + (空间开 ? 30 : 玻璃开 ? 20 : 0) - 4`；没开侧栏 0），`src/App.css` §52 的 `.kn-titlebar` 加 `padding-left: calc(6px + var(--kn-titlebar-inset, 0px))`。30/20 是 `.kn-body` 左 padding 10 + 两处 gap 10（`.kn-splitter` 净宽 0），−4 是标题栏自身 6 与 `.kn-titlebar-left` 内 6 的差，使第一按钮落在主区左缘 + 8（与 ArcMD toolbar 的内边距相同）。踩坑：第一版只加了 `sidebarWidth - 4`，geometry 34/35 报 `navLeft=278 mainLeft=300 sidebarRight=280`，补上 body padding / gap 才对。
+- **虚线「＋ 新建」占满整列**（ArcMD `internal/app/sidebar.go:1509-1554 newDocRow`：Padding 0 10、Justify Center、font 13/500、圆角默认 8、悬停 180ms 高亮；之前 KN 是 62px 的左对齐小块）。改 `src/App.css` 的 `.kn-sidebar-new`：`justify-content: center; width: calc(100% - 20px); padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 500; text-align: center;`，hover 加 `background: var(--kn-hover);`；height 28 / margin 4px 10px 6px 不变（KN 行高 28）。
+- **断言**：`space-check` 504→**505/505**（新增标题栏 inset 变量/规则与 `.kn-sidebar-new` 整行居中规则）；`geometry-accept` **36/36**（新增「标题栏导航从主区左缘起」`Math.abs(navLeft - (mainLeft + 8)) <= 1.5`、`box()` 读 `left`/`justify`、以及「虚线新建宽 ≥225 且 justify center」）；`pnpm exec tsc --noEmit` 通过。
+- **回归**：m1-accept **56/56**、m2-accept **32/32**、m4-accept **28/28**、m5-accept **37/37**（KN_EXE=1）、debug 冒烟 **38/38**（`samples/reports/_regress4*.log`）。
+- **真窗口**：`samples/reports/geometry-accept.png`（1800×1200 调试版）里导航（侧栏开关/后退/前进/首页/库名/面包屑）从主区卡片左缘起，与 1860 宽的 `samples/reports/arcmd-printwindow.png` 一致；新建行从 x≈44 到 400、文字居中。
+- **未搬**：ArcMD 命令面板是「统一查询 + 左 kind 字列（无图标）+ 无模式标签」（`internal/app/palette.go:998-1140`），KN 仍是 搜索/切换/命令 三模式 + 行首图标（下一项）；ArcMD 的宠物、多 space pager、右键空间菜单未搬。
+
+## 64. 命令面板统一查询（ArcMD palette.go 878-1140）（2026-12-19）
+
+用户 m17777「继续做，不要停下来」之后的下一项：把 KN 的三模式面板改成 ArcMD 的单输入统一查询面板。ArcMD 参照 `internal/app/palette.go:878-1140`（paletteView 998-1140）与 `samples/reports/arcmd-palette.png`、`arcmd-palette-search.png`。
+
+- **ArcMD 取值**：面板宽 `min(560, winW-80)`；顶部一个输入框（16px，padding 10/12，占位「搜索文档、内容或执行命令」）；结果行 padding 7/12、gap 10、圆角 7；最左 kind 字列 11px、宽 64（「最近」「文档」「内容」「命令」等），行首无图标；标题后右侧 hint 12px muted；正文命中行下面一行 12px 摘录，命中词加粗 600 + 圆角 3 的 `mark`；选中块是 absolute 共享胶囊（强调色 α .16、圆角 7、90ms EaseOut）；空态文字 padding 10/12。空查询 `idleResults`：最近 → 命令 → 其余文档；有查询：标题命中的文档 → 命令 → 全文命中（标题已列出的不重复）。没有模式标签、没有页脚键帽。
+- **KN 改动**：`src/components/Palette.tsx` 整体重写为 PaletteBody（只收 initialQuery）：row 联合 `recent | doc | hit | command`；`IDLE_RECENT = 4`、`MAX_ROWS = 60`；空查询 `notes.slice(0,4)` → 命令 → 其余文档；有查询 `rankNotes(notes, q, 20)` 取标题命中 → 命令按 title/keywords 包含 q 过滤 → `runSearch(q)`，按 `named` 去重；debounce 120ms 取消过期响应；上下方向键（含 wrap）、Enter、Esc、hover 改 active；共享胶囊用 `offsetTop`/`offsetHeight` 写 transform；激活 doc 走 `closePalette()` + `openFileAndFocus(path)`，hit 走 `openSearchHit(row.hit, term || undefined)`，command 走 `closePalette()` + `run()`。`aria-label="命令面板"` 保留。`src/lib/store.ts` 的 `PaletteMode` 加 `"all"`（`"all" | "search" | "switch" | "command"`，后三者对 Palette 同一行为）。`src/app/controller.ts` 三个 keymap runner（switch/palette/search）与命令「全文搜索」「快速切换笔记」均改 `openPalette("all")`；`src/components/Home.tsx` 首页搜索胶囊和「全部文档」两处 `openPalette("search")` 改 `openPalette("all")`（tag 点击的 `openPalette("search", "tag:…")` 仍在）。`src/App.css` 删 `.kn-palette-modes`/`.kn-palette-mode*`、`.kn-palette-footer`、`.kn-palette-keys` 整块；`.kn-palette-title` 加 `flex:1 1 auto; min-width:0`；`.kn-palette-line` padding-left 22→74px（给 64px 字列 + 10 gap）。
+- **断言**：`scripts/space-check.mjs` 新增「DOM：统一命令面板既没有模式按钮也没有页脚（palette.go:998-1140）」等，并改 Home 断言 `openPalette("all")`、kind 文本用 `>内容<`/`>命令<` 判断，**506/506**；`scripts/geometry-accept.mjs` 把模式标签/页脚断言改为「没有」，新增 kind 11px/64、胶囊 r7/0.09s，**36/36**；`scripts/m2-accept.mjs` 32/32（统一面板搜「紫貂七号」1 条、`tag:测试` 2 条、Ctrl+O 快捷切换、Enter 开当前项）；`KN_EXE=1 node scripts/m5-accept.mjs` 37/37；`node scripts/keymap-accept.mjs` 17/17；`node scripts/smoke-release.mjs src-tauri/target/debug/kn.exe` **38/38**（面板检查同步新文案）；`pnpm exec tsc --noEmit` 通过。
+- **真窗口**：`samples/reports/geometry-palette.png`（1800×1200，调试版+隔离配置）：占位「搜索文档、内容或执行命令」；行首「最近 / 命令」字列；「最近」行右端 rel 路径（子目录/嵌套.md）、命令行右端快捷键 hint；无图标、无模式按钮、无页脚；选中胶囊在「快速切换笔记」行。
+- **踩坑**：① 临时补丁脚本里模板字符串锚点要写 `\\.`、`\\{`（两个反斜杠），否则正则转义被 JS 吃掉致 anchor 0；② `space-check.mjs` 里 `);` 顶格、不能缩进两格；③ 断言 `paletteSrc.includes('"内容"')` 不匹配 JSX 文本，改 `>内容<`；④ Home 里还有 `openPalette("search")` 断言要同步换 `"all"`；⑤ 真实补丁脚本全内存 Map、锚点失败不落盘，改对后可重跑。
+- **未搬（保留差异）**：ArcMD 的 tag `#` 过滤、最近使用过的命令加权、空间/插件 kind 没搬；KN 的命令集合、快捷键自定义、标签系统保留。
+- **回归（面板改后复跑）**：m1-accept 56/56、m4-accept 28/28、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）、callout-check 19/19、keymap-check 21/21、trigger-check 43/43。
+- **收尾**：21:23 `build-setup.bat` 重打包（`KN_0.1.0_x64-setup.exe` 33,611,466 字节 ≈ 32.05 MiB，CRC `0xfc27947b`），`pnpm smoke` 38/38、AGENTS 9/9；静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe`（39,276,032 字节，21:22:56），启动 PID 88268。
+
+## 65. 空间头菜单（ArcMD sidebar.go 1674-1782 spaceHeader / listMenu）（2026-12-19）
+
+用户 m17777「继续做，不要停下来」之后的又一项：ArcMD 的空间头在悬停时右侧出现一个 24×24 的更多按钮，点开或右键空间头是空间菜单。KN 在 §60 只画了空间头（图标 + 库名），这次把菜单接上。
+
+- **ArcMD 取值**：`internal/app/sidebar.go:1674-1782` `spaceHeader`：Row 高 36、PaddingEnd 5、Radius 12、Align Center；hover 背景（暗 white.Alpha(.1)，浅 hoverFill），拖文件悬在头上 accent .16；图标盒 26×26、margin 右 5；标题 13px/600、暗白 .45 / 浅 TextMuted，单行；右侧 more：24×24、图标 ellipsis、「空间菜单」，`Opacity(live && (lit || more.FocusVisible()))`（平时透明，悬停或键盘聚焦才显形）；点 more 或右键整个 header 都开 `listMenu`（`spaceEditMenu`：更改空间图标 / 重命名空间 / 编辑主题颜色 / 附件目录 / 版本历史位置 / 清理未引用附件；其下：新建文档 Ctrl+N、新建白板、新建数据库、模板、从网页链接导入、排序、今日笔记 Ctrl+Alt+T、新建文件夹 Ctrl+Shift+N、粘贴、刷新文件夹、更换文件夹、在文件管理器中显示、最近删除）。KN 没有这些高级项，菜单只接 KN 已有的能力。
+- **KN 改动**：`src/components/Sidebar.tsx`：`MenuState` 加 `space?: boolean`；空间头（`vault && <div className="kn-space-head">`）加 `onContextMenu` 调 `openSpaceMenuAt(event.clientX, event.clientY)`，内部新增 `<button type="button" className="kn-icon-btn kn-space-head-more" aria-label="空间菜单" aria-haspopup="menu" aria-expanded={menu?.space === true} title="空间菜单">`，Icon more 14；点击按 `rect.right - 8, rect.bottom + 4` 打开；`menu.space` 时渲染空间菜单：外观…（openAppearance）/ 新建笔记 / 新建文件夹 / 今日笔记（createDailyNote）/ 刷新 / 打开库…（pickAndOpenVault）/ 新建库…（pickAndCreateVault）/ 关闭库（closeVault），分隔组同 ArcMD 的节奏（edit → new → refresh → vault）；`onPointerDown` 关闭菜单时忽略 `.kn-space-head-more` 上的按下，否则点第二下会被先关再开；新导入 createDailyNote / openAppearance / pickAndCreateVault / closeVault。
+- **CSS（App.css 在 .kn-space-head-title 后追加）**：`.kn-space-head:hover { background: var(--kn-hover); }`；`.kn-space-head-more` 24×24、grid place-items center、radius 6、透明底、color inherit、opacity 0、cursor pointer；`.kn-space-head-more:hover { background: var(--kn-hover); }`；`.kn-space-head:hover .kn-space-head-more, .kn-space-head-more:focus-visible, .kn-space-head-more[aria-expanded="true"] { opacity: 1; }`。
+- **断言**：`space-check` +2 → **508/508**（hover 规则 + 24×24 按钮平时透明；菜单文案与 `openSpaceMenuAt` 接线）；`geometry-accept` +1 → **37/37**（先 `mouse.move(5,5)` 证 opacity 0，hover 后 1，点击后菜单项齐：外观…/新建笔记/新建文件夹/今日笔记/刷新/打开库…/新建库…/关闭库，Esc 关；尺寸 24×24）；`smoke-release` +2 → **40/40**（同左侧，另加右键空间头打开同一份菜单）；`tsc` 通过。
+- **真窗口**：`samples/reports/kn-spacemenu-hover.png` / `kn-spacemenu.png`（调试版 + `%TEMP%kn-acceptspacemenu-shot` 隔离配置 + `samples/smoke-vault`）：空间头悬停铺底、右边 24×24 的 ··· 显形；点开菜单 184×275 在 (170,176)，8 项、带分隔线（外观… | 新建笔记 / 新建文件夹 / 今日笔记 | 刷新 | 打开库… / 新建库… / 关闭库）。
+- **未搬 / 保留差异**：ArcMD 的空间图标 / 重命名 / 主题颜色编辑、附件目录、版本历史位置、清理未引用附件、白板 / 数据库、模板、网页链接导入、排序、粘贴、更换文件夹、在文件管理器中显示、最近删除、多空间 pager 与主区分屏 Split 仍未搬（多数在 KN 没有对应功能；pager / Split 需多空间数据域与多编辑器实例，架构代价高，按红线暂缓）；空间头「点图标折叠置顶」也没做，因为 KN 没有 ArcMD 的 pins。
+- **回归**：m1-accept **56/56**、m2-accept **32/32**、m4-accept **28/28**（`samples/reports/_regress6.log`，EXIT=0）。
+- **收尾**：21:34 `build-setup.bat` 重打包（`KN_0.1.0_x64-setup.exe` 33,611,888 字节，CRC `0x4327ced1`，`pnpm smoke` 40/40、AGENTS 9/9，BUILD_EXIT=0）；静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe`（39,276,544 字节，21:34:48），21:35:41 启动 PID 84440。
+
+## 66. 侧栏顶部骨架照 ArcMD：去掉首页置顶卡与三颗工具按钮，补 divider（2026-12-19）
+
+用户 m17777「继续做，不要停下来」后的又一项（goal round 3）。ArcMD 的侧栏自上而下是 收藏瓷砖 → 空间头 → divider → 树 → 「＋ 新建」 → 空间坞；KN 在 §60/§65 把空间头与菜单接上后，空间头下面仍留着 ArcMD 没有的「首页」置顶卡（`.kn-sidebar-pin`，46 高）与三颗工具按钮（新建笔记 / 新建文件夹 / 刷新），少了空间头下的分隔线。
+
+- **ArcMD 取值**：`internal/app/sidebar.go:1482-1504` `divider()`：槽高 18、发丝线 1px 高、左右各缩 18（`inset := 18 - rowInset`，KN rowInset=10 → 容器 margin 10 + `::after` 左右 8）；颜色 `separator(t)`（`internal/app/theme.go:515-517`：light black.Alpha(0.09)、dark white.Alpha(0.12)）。`spaceColumn`（`internal/app/sidebar.go:369-760`）的顺序是 pins → divider → today；`newDocRow`（sidebar.go:1509-1554）在树尾。
+- **KN 改动**：`src/components/Sidebar.tsx` 删 `.kn-sidebar-pin`（首页置顶卡 + `.kn-sidebar-tools` 三颗按钮）、删 `openHome` 导入与 `homeOpen` 订阅；空间头（`.kn-space-head`）之后加 `{vault && tree.length > 0 && <div className="kn-space-divider" aria-hidden />}`；空库文案改「点下面的「＋ 新建」新建第一篇笔记。」。入口仍由标题栏主页按钮、空间菜单（§65）、树尾虚线「＋ 新建」与快捷键承担。空间菜单里的「新建笔记」「新建文件夹」改用 `headParent`（`createParent()` 读 treeFocus），保住「选中文件夹后原地新建」的行为（m1 断言）。顺手把 Sidebar.tsx:101 挤在一行的两条 const 拆成两行。
+- **CSS**：`src/App.css` 删 `.kn-sidebar-pin` / `.kn-pin-card*` / `.kn-pin-name` / `.kn-sidebar-tools*` 各段及不相干的引用（transition 列表 `.kn-pin-card,`、`:active` 列表 `.kn-pin-card:active,`）；加 `.kn-space-divider`（`position: relative; flex: 0 0 auto; height: 18px; margin: 0 10px;`）与 `::after`（`left/right: 8px; top: 50%; height: 1px; background: rgba(0,0,0,0.09)`），`html.dark .kn-space-divider::after, html[data-space-dark="1"] .kn-space-divider::after { background: rgba(255,255,255,0.12) }`。`src/styles/space.css` 的玻璃规则组里去掉 `.kn-pin-card`（只留 `.kn-sidebar-new`），删 `.kn-pin-card.is-active` 等。
+- **断言**：`space-check` 508 → **510/510**（删 pin/tool 的旧检查，改为断言没有 `.kn-pin-card` / aria-label 工具按钮，并加 divider 的 CSS 与 Sidebar 接线断言）；`geometry-accept` **37/37**（`pinPresent=false`；`skeleton.divider = { h, bg }`：h=18、bg 浅 / 深二色之一）；`m1-accept` **56/56**（新增 `spaceMenuClick(page,label)` 助手，把 7 处工具按钮点击走空间菜单；选中目录新建的断言仍成立）；`smoke-release` **40/40**（新建笔记改走空间菜单，检查名「新建笔记（空间菜单）…」）。
+- **踩坑**：geometry 配置在深色太阳阶段，divider 发丝线是 `rgba(255, 255, 255, 0.12)` 不是 `0.09`，断言写死浅色会挂 → 接受两色（`html[data-space-dark="1"]` 与 `html.dark`）。第一次用 `node -e` 内嵌带引号的替换失败（PowerShell 引号转义），改用 `scripts/tmp-fixdiv.mjs`（已删）。`scripts/tmp-*` 收尾清零。
+- **真窗口**：`samples/reports/geometry-accept.png`（1800×1200）：侧栏只剩 空间头 → 18 高发丝线 → 树行 → 满宽虚线新建 → 空间坞；`samples/reports/kn-spacemenu.png` 仍是 §65 的菜单截图（8 项）。
+- **未搬 / 保留差异**：ArcMD 的空间图标 / 重命名 / 空间主题编辑、附件 / 版本 / 白板 / 数据库、多空间 pager 与主区分屏 Split 仍未搬（pager / Split 要多数据域与多编辑器实例，架构代价高，先记在 §49 差距清单；本轮没动）。
+
+- **回归**：m1-accept **56/56**、m2-accept **32/32**、m4-accept **28/28**、m5-accept **37/37**（`samples/reports/_regress7.log`；m5 以 KN_EXE=1 起调试版，EXIT=0）。
+- **收尾**：21:46 `build-setup.bat` 重打包（`KN_0.1.0_x64-setup.exe` 33,611,656 字节，CRC `0x0991b53a`，`pnpm smoke` 40/40、AGENTS 9/9，BUILD_EXIT=0）；静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,276,544 字节（2026-12-19 21:45:42），已启动；本轮临时脚本（tmp-nopin / tmp-fixdiv / tmp-eol / tmp-rep / tmp-doc66 / tmp-plan66.md）已删，`scripts/tmp-*` 清零。
+
+## 67. 首页统计照 ArcMD：日期格式、字数、连续写作天数、文件夹卡字数（2026-12-19）
+
+用户 m17777「继续做，不要停下来」后的第 4 轮（goal round 4）。ArcMD 首页的页眉统计是「12 月 19 日 · 星期六　本周 N 篇更新 · X 字 · 连续 D 天」，文件夹卡副行是「N 篇文稿 · X 字」；KN 原来是「2026 年 12 月 19 日 · 周六 · 本周 N 篇更新 · 共 N 篇」，文件夹卡副行「N 篇文稿 · 近 7 天 N 篇更新」，且索引没有字数。
+
+- **ArcMD 取值**：`internal/app/spacehome.go:888-980 renderDeskHeader` — `formatHomeHeaderDate` 中文写成 `M 月 D 日 · 星期X`；本周窗口内 `weekDocs/weekWords` → `本周 %d 篇更新 · %s`，本周没有更新时 `共 %d 篇文稿 · %s`（totalDocs/totalWords）；`longestStreak>0` 追加 ` · 连续 %d 天`。`countHomeWords`（spacehome.go:3459-3487）：CJK 区段每字 +1（0x4E00–0x9FFF、0x3400–0x4DBF、0x3040–0x30FF、0xAC00–0xD7AF），连续的字母/数字算 1 词，`'`、`’`、`-` 不拆词；`formatTotalWords`（spacehome.go:3561-3563）：≥10000 用 `%.1f 万字`，其余千分位 `N 字`。`longestStreak`（`fillHomeCalendar`，spacehome.go:3028-3075）：53 周窗口（从 52 周前的星期日到今天），某天有文档就 +1，否则归零，取最长。写作足迹热力图（`home-footprint-toggle`）和「写作足迹」按钮本轮不做。
+- **Rust 索引**：`src-tauri/src/index.rs`：`Note` 与 `NoteSummary` 各加 `words: u32`（serde camelCase → 前端 `words`）；新增 `is_home_cjk(c: char) -> bool` 与 `count_home_words(text: &str) -> u32`；`build_note_from` 里算一次；`list_notes` 带出；文件末尾加 `home_words_tests::home_words_follow_arcmd_counting`（`中文 3 个字`→5、`hello world don't stop`→4、`一二三，abc 4`→5、空串→0）。
+- **前端**：`src/lib/bridge.ts` 的 `NoteSummary` 加 `words: number`。`src/components/Home.tsx`：新增 `formatWords`；`writingStreak(notes, now)`（`HOME_CAL_WEEKS=53`，用 `midnightOf` 的 Set 与 `setDate` 逐日 +1 避免 DST 误差）；`dateText` 改成「M 月 D 日 · 星期X」；`pulse` 按上面公式；meta 拆成 `.kn-home-meta-date` + pulse 两个 span；`FolderCard` 加 `words` 字段，`buildFolders` 累加 `note.words ?? 0`，副行改 `{folder.docs} 篇文稿 · {formatWords(folder.words)}`（chip 仍用 updated7）。`src/styles/space.css` 末尾加 `.kn-home-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px }` 与 `.kn-home-meta-date { opacity:0.7 }`（不改 App.css 的同名规则）。
+- **刷新 bug 与修复**：自写盘后 `flush()` 只调 `bridge.indexUpsert(path, markdown)`（controller.ts:837），但 `index.rs:1064 refresh_files` 对 self_written 且 mtime/size 没变的文件 `continue`，watcher 不发 vault-changed → 前端不重拉 `notes`，首页字数停在旧值（geometry 首页里 12 字，实际 13；改字后总字数 16 应为 17）。修复：`void quiet(bridge.indexUpsert(path, markdown)).then(() => { if (path === loadedPath) void refreshIndexData(); });`（重拉 notes/tags/backlinks）。`index.rs:931 upsert` 本身是同步更新 Note 并 mark_self_written 的。
+- **断言**：space-check **514/514**（513 条中的首页统计 / 字数来源断言 + 1 条 flush 后 refreshIndexData 断言；`controllerSrc` 是块作用域 → 顶层重新 `readSrc` 成 `controllerFreshSrc`）；geometry-accept **39/39**（首页两项新断言：meta 文本正则 `^M 月 D 日 · 星期X 本周 N 篇更新 · 17 字 · 连续 1 天$`、flex + columnGap 10 + 日期 opacity 0.7 + 文件夹卡 `1 篇文稿 · 13 字` / `1 篇文稿 · 4 字`）；smoke 40/40、m1 56/56、m2 32/32、m4 28/28、m5 37/37、tsc 0、`cargo test home_words` 1 passed。
+- **踩坑**：① `pnpm tauri build --debug` 打出的 debug exe 是「dist 打进 exe」的构建（页面 URL `http://tauri.localhost/`），m1 期望 `http://localhost:1420` 会中断（0/0）；验收用的调试 exe 要 `cd src-tauri && cargo build` 重建（dev 配置，从 vite 1420 加载），m1 才会 56/56（`KN_APP_URL=http://tauri.localhost` 可临时跑 dist 版，但 55/56 且验的是内嵌 dist）。② 改了前端后只 `pnpm build` 不重建 exe，tauri build 的 exe 仍内嵌旧 dist → 页面里 `fetch('/src/app/controller.ts')` 只有 1524 字节（index.html）。③ geometry 的 vault 用完即删，断点探针要自己造库并调用 `window.__kn.openVaultAt(vault)`（只等 ready 不会自动开上次的库）。④ `space-check` 里 `controllerSrc` 在 `{ ... }` 块内，顶层用不到 → `ReferenceError: controllerSrc is not defined`，改成顶层 `const controllerFreshSrc = readSrc(...)`。⑤ 数字断言依赖 geometry 的编辑（把「小节」改成「小节改」加 1 字）→ 17 字 / 13 字 / 4 字。
+- **真窗口**：`samples/reports/geometry-home.png`（1800×1200）：「12 月 19 日 · 星期六　本周 2 篇更新 · 17 字 · 连续 1 天」；文件夹卡「根目录 1 篇文稿 · 13 字」「子目录 1 篇文稿 · 4 字」。
+- **回归**：m1 56/56、smoke 40/40、geometry 39/39、m2 32/32、m4 28/28、m5 37/37（`samples/reports/_regress9*.log`，EXIT=0）；tsc 0、space-check 514/514。
+- **收尾**：22:14 `build-setup.bat` 重打包（`KN_0.1.0_x64-setup.exe` 33,615,081 字节（32.06 MiB），CRC `0x7f0b4503`，`pnpm smoke` 40/40、AGENTS 9/9，BUILD_EXIT=0）；静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,286,272 字节（2026-12-19 22:13:52），22:14:47 启动 PID 87604；`scripts/tmp-*` 已清零。
+
+
+## 68. 首页「写作足迹」：pulse 开关 + 53 周热力卡（ArcMD home-footprint，2026-12-19）
+
+用户 m11631 / m13378 / m17777 后的第 5 轮（goal round 5），接 §67 的首页统计：把那一行的 pulse 变成 ArcMD 的「写作足迹」开关，点开在页眉下方展开 53 周更新日历。上一轮在 §67 里写成「本轮不做」，这一轮补上。
+
+- **ArcMD 取值**：`internal/app/spacehome.go:894-956` `home-footprint-toggle` — Height 22、Padding 0 7、Radius 6、Gap 4、Label/Tooltip「写作足迹」，默认透明 / hover subtleBg / open accentSoft，文字 open accent、hover muted、默认 faint；文字 12/500 + chevron（open 时 chevron-up）11.5 NoShrink；点击翻转。抽屉 `:1487-1556`：360ms `cubic-bezier(0.32,0.72,0,1)`、opacity `min(1,progress*1.45)`、Y -8 进场。卡 `renderHomeHeatmapCard`（`:1694-1730`）：Radius 20、Padding 14 20、Gap 8、1px sheetBorder、阴影 0 4 14；标题「足迹」16/650 + 提示「点任意一天查看当天更新，再点一次取消。」11.5 faint；右侧 meta「近一年 %d 次更新 · 最长连续 %d 天」11.5 + 24×24 r12 关闭钮（x 12、label「收起足迹」）。日历 `renderHalfYearCalendar`（`:2509-2725`）：53 周 371 格，周日开头；leftLabelW 24、月标签带高 17；availW<580 时 visibleCols=26（startCol=27）；maxGridW=max(120,availW-24)；gap = maxGridW≥900?3.5: maxGridW<420?2.5:3；cell = clamp(floor(((maxGridW-(cols-1)*gap)/cols)*2)/2, 7, 14.5)；cellRadius=min(3,max(1.8,cell*0.22))；月标签在「该月第一天所在列」，间隔 <3 列跳过；周刻度 一/三/五 在行 1/3/5；未来格不画；今天格 pal.accent 描边，选中格 pal.ink 描边；hover 格 pal.ink 描边。底部（`:2663-2724`）：读数 11.5/550（今天 → `M 月 D 日（今天）`，docs>0 → ` · 修改 N 篇`，否则 ` · 无更新`）；selectedDay 非零时最多 3 个当天文档药丸（r5、1px、11/500、MaxWidth 130、点击打开）与「取消选中日期」钮（22 高、r11、accentSoft、accent 45% 边）；图例：少 + 5 个 10×10 r2.5 描边方块 + 多，填色 `theme.go:2153-2192 spaceDeskHeatPalette` 的 neutral 档：深 #2A2E37/#0E4429/#006D32/#26A641/#39D353、边 white α.08；浅 #EBEDF0/#9BE9A8/#40C463/#30A14E/#216E39、边 rgba(27,31,35,0.10)。等级阈值 ≥8→4、≥4→3、≥2→2、>0→1。数据 `fillHomeCalendar`（`:3027-3080`）：周日开头 53 周窗口；halfDocs=窗口内文档篇数之和（「次更新」=篇数不是天数），longestStreak 同 §67。
+- **KN 改动**：`src/components/Home.tsx`（LF）新增 `type HeatCell / HeatMonth / HeatCalendar / HeatGeometry`、`buildHeatCalendar(notes, now)`、`heatGeometry(availW)`、`heatDayLabel(date, now)`；`Home()` 加 `footprintOpen`、`heatHover`、`selectedDay`、`heatWidth` 四个 state 与 `heatRef`，ResizeObserver 量热力容器宽（窄于 580 显示 26 周），`calendar = useMemo(buildHeatCalendar)`；`.kn-home-meta` 由 `<p>` 改为 `<div>`，第二段变成 `<button className="kn-home-footprint-toggle" aria-label="写作足迹" aria-expanded title="写作足迹">`（文字 + `chevron-up`/`chevron-down` 11.5）；页眉后渲染 `{footprintOpen && <div className="kn-home-footprint" ref={heatRef}>…}`：`.kn-heat-card`、head、`.kn-heat-cal`（月标签、周刻度、auto-flow column 的 7 行格子 grid）、foot（读数、药丸、取消钮、图例）。`src/components/icons.tsx` 加 `"chevron-up"`（`M18 15l-6-6-6 6`）。`src/styles/space.css` 末尾追加 toggle（22/r6/pad 0 7/gap 4/12 500、is-open accentSoft+accent）、`.kn-home-footprint` 360ms 进场动画、`.kn-heat-*` 全套与浅/深两套无彩热力档（`:root --kn-heat-border`、`html.dark, html[data-space-dark="1"]` 覆盖）。
+- **断言**：`space-check` **517/517**（新增 3 条：toggle 的 CSS 与 aria/chevron；卡 r20 / gap 8 / pad 14 20 与 26 周阈值、gap 档、cell clamp、r 公式、等级阈值；文案与浅深两套无彩热力色）；`geometry-accept` **46/46**（新增 7 条：toggle 22/r6/gap4/pad7/12px/500/chevron 11.5/aria-label/aria-expanded=false；卡 r20、边 0.67（dpr 缩放后的 1px）、pad 14 20、gap 8；371 格 53×7、14.5 格、3.5 间距、r3、今天 1 格且 `kn-heat-l2`；标题/提示/meta/读数「12 月 19 日（今天） · 修改 2 篇」/5 档图例/月份标签/一三五刻度/展开 aria；点今天 → 1 个 `.is-selected` + 药丸 正文、嵌套 + 取消选中日期 + 读数；取消后 0 选中 0 药丸；点 `.kn-heat-close` 后卡消失、aria-expanded=false）；`smoke-release` 仍 **40/40**（不需要新数据）；真窗口截图 `samples/reports/geometry-footprint.png`（1800×1200：页眉 pulse 在 accentSoft 圆角胶囊里、热力卡 r20、53×7 格、今天格强调色 + 下沿药丸「正文」「嵌套」与「取消选中日期」、右下 少…多 5 档图例）。
+- **踩坑**：① geometry 用的 `border-top-width` 是 0.666667px（WebView2 dpr 缩放），照既有卡体断言写成 0.5<x≤1.01，不能要求 ===1。② `space-check` 里 `spaceCss` 是块作用域变量，新断言放进顶层代码后 `ReferenceError: spaceCss is not defined` → 改用顶层 `spaceCssSrc`（脚本尾部把新块里的 `spaceCss` 换成 `spaceCssSrc`）。③ 通过 `pnpm tauri build --debug` 的 exe 跑 geometry / smoke（内嵌 dist）；跑 m1 / m2 / m4 / m5 前要 `cargo build --manifest-path src-tauri/Cargo.toml` 换成连 vite 1420 的 dev exe（§67 踩坑）。
+- **未搬 / 保留差异**：按空间强调色 HSB 着色的热力档（需 space intensity / HSB 预算，本轮只用 neutral greens）；选中日期时其它首页卡片跟着高亮 / 写作范围区间（仅做了选中 + 读数 + 当天文档药丸 + 取消）；ArcMD 的 homeDrawer 关闭动画（本轮关闭直接卸载）；空间头菜单里的外部能力（同 §65）。
+- **回归**：m1-accept 56/56、m2-accept 32/32、m4-accept 28/28、m5-accept 37/37（`samples/reports/_regress10.log`，全部 EXIT=0；`samples/reports/m{1,2,4,5}-report.json` 的 passed/failed 分别为 56/0、32/0、28/0、37/0），均在 dev 版 exe（`cargo build`，22:23:36）与 vite 1420 下。
+- **收尾**：22:25:50–22:26:56 `build-setup.bat`（`KN_NO_OPEN=1`）BUILD_EXIT=0：release 编译 38.47s；`KN_0.1.0_x64-setup.exe` 33,618,862 字节（32.06 MiB），CRC `0x0894cb99`，verify-setup 通过；冒烟 40/40、AGENTS 9/9。静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,288,320 字节，LastWriteTime 22:26:38；22:27:50 启动安装版 PID 87408；`scripts/tmp-*` 清零。
+
+## 69. 空间图标选择器：点已选中的空间坞图标换 emoji / 图标集图标（ArcMD spaceicons.go，2026-12-19）
+
+用户 m11631 / m13378 / m17777 后的第 6 轮（goal round 6）。ArcMD 的每个空间可以有自己的图标（emoji 或图标集里的 Lucide 图标）；KN 的空间坞一直是固定的 library 立方体、空间头也一样。本轮搬来「选择空间图标」浮层与自选图标的三档回落；默认图标仍是 KN 原有的 library。
+
+- **ArcMD 取值**：`internal/app/spaceicons.go:94-103 spaceGlyph`（symbol → `ui.Icon(...).FontSize(size*0.92)`；emoji → `ui.Text(emoji).FontSize(size)`；否则 monogram 首字母）；`searchEmoji(query)` 大小写不敏感、按空白分词、每个词都要在英文 name 里；`iconPicker`（:133-193）272×310、padding 10 10 8、r18、浮在已选中空间坞图标上方 10（SideTop + Offset 10）、Label「选择空间图标」；`pickerHeader`（:196-243）高 26 的「表情符号 / 图标集」tabs（r6、13/600、选中 text α.10）与 28×28 移除钮（trash，空图标时 disabled）；`emojiGrid`（:247-339）6 列、32 格（emoji 字号 21、r5、选中 text α.16）、高 26 的搜索框（placeholder「搜索表情符号」、按英文名搜）、空结果「未能找到相关表情」、8 个分类（表情 / 自然 / 食物 / 活动 / 旅行 / 物品 / 符号 / 旗帜，点击清空查询并滚到该分类）；`symbolGrid`（:342-381）6 列、gap 8、32 格、图标 15、选中 text α.16；`sidebar.go:2986-2988` 点已选中的空间图标打开选择器。
+- **KN 改动**：
+  - 新 `src/lib/spaceIcons.ts`（LF）：8 类 148 个 emoji 的本地目录（每项 `[emoji, "english words"]`，如 ["🌱","seedling sprout"]、["☕","coffee"]）、分类 glyph 与 first；`SPACE_SYMBOLS` 24 个（从 KN 现有 IconName 取：file / folder / star / home / search / hash / link / graph / list / brain / clock / calendar / flame / eye / database / trending-down / sun / moon / monitor / palette / sparkles / wand / library / panel-right）；`SPACE_SYMBOL_PREFIX = "icon:"`、`spaceIconSymbol`、`spaceIconEmoji`、`searchSpaceEmoji`（全部词命中）。
+  - `src/lib/store.ts` `AppState.spaceIcons: Record<string,string>`（库绝对路径 → emoji 或 `"icon:<name>"`），初始 `{}`；`src/app/controller.ts` 的 `Settings.spaceIcons`（默认 + parseSettings 只收 string 值 + boot setState）、新 `export function setSpaceIcon(path, icon)`（写 settings、setState、void saveSettings；空串删除），并在 KnDebug / window.__kn 暴露；`settings` 写盘沿用 saveSettings 序列化整个对象。
+  - `src/components/Sidebar.tsx`（CRLF）：新增 `SpaceGlyph({icon,size})`（symbol → `<Icon name>`，emoji → `.kn-space-emoji` 以 fontSize=size，否则 library）；空间头图标容器改 `<SpaceGlyph icon={spaceIcons[vault]} size={14.5} />`；空间坞图标改 `<SpaceGlyph icon={spaceIcons[path]} size={current ? 17 : 15} />`，当前库那颗的 title 变「更改空间图标」，点它（而不是别的库）按 rect 算位置（left = 中心 −136 clamp、top = rect.top − 10 − 310 clamp）打开 / 再点关闭；新增 `SpaceIconPicker` 组件（272×310 的 fixed 浮层，两个 tab、搜索、6 列 grid、8 分类条、图标集 24 格、移除钮；点外 / Esc / blur 关闭；选择 → setSpaceIcon(vault, icon) → 关闭）。
+  - `src/styles/space.css`：追加选择器样式（`.kn-icon-picker` r18/pad/272×310、`.kn-icon-picker-tab` 26 高 r6 13/600、`.kn-icon-picker-search` 26 高、`.kn-icon-picker-grid` 6 列、`.kn-icon-cell` 32 格 21 号、`.kn-icon-picker-cats`、`.kn-icon-cat`、`.kn-space-emoji` 等）；**box-sizing: border-box** 必写在 `.kn-icon-picker` 与 `.kn-icon-picker-search` 上。
+- **断言**：`space-check` **521/521**（原 517；2 处旧断言同步：空间头与空间坞的 `<Icon name="library" size=…>` 换成 `<SpaceGlyph …>`；新增 4 条：三档回落与 `icon:` 前缀 / 272×310 r18… 尺寸规则 / SpaceGlyph 用在两处与点选中坞图标打开 / spaceIcons 存 settings 与 setSpaceIcon）；`geometry-accept` **54/54**（原 46；新增 8 条：picker 272×310 r18 / pad / 6 列 32 格 font 21 / tabs 26 / 搜索 26 / 8 分类 / 148 个 emoji；搜 coffee → ☕；seedling → 🌱；选 🌱 后 state 与坞/头回显；图标集 24 个；选 star → `icon:star` 与 svg 回显；重开停「图标集」+ 移除回落 library；Esc 关闭）；`smoke-release` **41/41**（原 40；+1 条「设置：空间图标写进 settings.json，空间坞回显 emoji」：setSpaceIcon(vault,"🌱") → settings 含 spaceIcons 与 🌱 → state + `.kn-dock-dot.is-current .kn-space-emoji` 1 个，再清掉）；tsc 0。
+- **真窗口**：`samples/reports/geometry-spaceicon.png`（表情页：两 tab、搜索框、6 列 emoji、底部 8 个分类、左上角默认 library 与底部空间坞）；`geometry-spaceicon-symbols.png`（图标集页 24 个图标；此刻 dock 与空间头是上一轮选中的 🌱）。
+- **踩坑**：① 选择器与搜索框没写 `box-sizing: border-box` 时实测 293×329、搜索 31 高（width/height + padding + 0.5 边框撑大）；加上后正好 272×310 与 26。② `space-check` 的看板文案在 TSX 里是数组字面量（`["emoji", "表情符号"]`），不是 `>表情符号<` 文本节点；KnDebug 字段是 `setSpaceIcon: typeof setSpaceIcon`——断言按源码实际写法改。③ 首次跑补丁脚本 `controller.ts` 的默认值锚点只有一个（settings 默认值），`parseSettings` fallback 缩进是 4 格、要单独锚；脚本全部命中才落盘。④ 侧栏点击当前坞图标时 `.is-current` 打开选择器，不触发 `tryOpenVault`；选择器挂在 `<aside>` 内、fixed 定位，z-index 60。
+- **未搬 / 保留差异**：默认还是 library 立方体而不是 ArcMD 的「名字首字母」；emoji 目录只取常用 8 类 148 个（ArcMD 内置全量）；图标集 24 个（从 KN 现有 47 个图标名中选），不是 ArcMD 的 56 个 Lucide；分类条用 emoji 代表图标，不抄 Lucide；没有底部 tail 小三角；只有编辑已有库的空间图标，没有 ArcMD「新建空白空间」表单里 SideBottom 的选图标；右键菜单 / 多 space pager 未动。
+- **回归**：m1-accept **56/56**、m2-accept **32/32**、m4-accept **28/28**、m5-accept **37/37**（KN_EXE=1）、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）、style-accept 17/17、doc-style-accept 20/20、keymap-accept 17/17、trigger-accept 12/12、callout-check 19/19、keymap-check 21/21、organize-check 36/36、trigger-check 43/43，全部 EXIT=0（`samples/reports/_regress11.log`，各步日志 `_regress11-<name>.log`）；geometry 54/54、smoke 41/41。
+- **收尾**：22:39–22:40 build-setup 重打包（`$env:KN_NO_OPEN='1'; cmd /c "echo y| build-setup.bat"`，日志 `samples/reports/_build6.log`，BUILD_EXIT=0）：`KN_0.1.0_x64-setup.exe` **33,619,075 字节**（32.06 MiB），LastWriteTime 22:40:50，verify-setup 通过（32.06 MiB，CRC **0x0be432eb**）；pnpm smoke **41/41**、控制台 0 错误、AGENTS 9/9。静默安装 `setup.exe /S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,291,392 字节**，LastWriteTime 22:40:34；22:41:32 启动安装版 **PID 95520**。注意 `Get-FileHash -Algorithm CRC32` 不支持 CRC32（报 ValidateSet）；用日志里 verify-setup 的 CRC 或 node `zlib.crc32`（后者与 NSIS CRC 口径不同，别混比）。临时脚本已清零。
+
+## 70. 空间重命名：空间菜单「重命名空间…」→ 空间头 22 高行内输入写 spaceNames（ArcMD spaceEditMenu，2026-12-19）
+
+用户 m11631 / m13378 / m17777 后的第 7 轮（goal round 7），接 §65「未搬」里的「重命名空间」：给侧栏的空间头加一个行内改名，名字按库路径存进设置文件，只改显示名、不动文件夹。
+
+- **ArcMD 取值**：`internal/app/sidebar.go:2752-2816 spaceEditMenu` 里的「重命名空间…」（pencil 图标）把空间名改成内联编辑；ArcMD 的 `Space.Name` 与根目录分开存，空间头/坞显示的是这个名字。ArcMD 在空名或取消时的回落与 Kn 的 basename 一致（`internal/space/space.go` 的 Space.Name / Root）。
+- **KN 改动**：
+  - 新 `src/lib/paths.ts`（LF）：`spaceDisplayName(vault, names)`——设过自定义显示名就用它，否则 `basename(vault)`。
+  - `src/lib/store.ts`：`AppState.spaceNames: Record<string, string>`（库绝对路径 → 自定义显示名），初始 `{}`。
+  - `src/app/controller.ts`：`Settings.spaceNames`（默认 + fallback + parseSettings 只收 string 值的对象 + boot setState）、新 `export function setSpaceName(path: string, name: string)`：trim 后空串删键回落到文件夹名，写 settings（`settings = { ...settings, spaceNames }`）、setState、`void saveSettings()`；`KnDebug` 与 `window.__kn` 暴露 `setSpaceName`；窗口标题取 `spaceDisplayName(vault, spaceNames)`；`spaceNames` 不跟路径改名走（键是库根路径）。
+  - `src/components/Sidebar.tsx`（CRLF）：空间菜单在「外观…」后加 `MenuItem icon="pencil" label="重命名空间…"`（点它 `setSpaceRenaming(true)`、清掉取消标志）；空间头的标题位在 `spaceRenaming` 时换成 `<input className="kn-space-name-input" aria-label="空间名称" defaultValue={spaceDisplayName(...)} autoFocus onFocus select onKeyDown Enter→setSpaceName / Esc→取消(spaceRenameCancel ref) onBlur→提交/>`，否则还是 `<span className="kn-space-head-title">{spaceDisplayName(...)}</span>`；空间头、空间坞和首页问候都用显示名。
+  - `src/components/TitleBar.tsx` / `src/components/Home.tsx`：标题栏库名（`.kn-vault-name`）与首页问候语都用 `spaceDisplayName`。
+  - `src/App.css`：`.kn-space-name-input`（flex: 1 1 auto; min-width: 0; height: 22px; padding: 0 6px; border: 1px solid var(--kn-accent); border-radius: 5px; background: var(--kn-raised); color: var(--kn-text); font: inherit; outline: none;）——与 `.kn-tree-input` 同款 22 高 r5。
+- **断言**：`space-check` **523/523**（原 521；+2：「重命名空间…」菜单项 + 输入框的 aria/Enter/Esc/失焦与 spaceNames 写入路径；`spaceDisplayName` 用于空间头/标题栏/首页）；`geometry-accept` **58/58**（原 54；+4：从菜单点「重命名空间…」→ 输入框 22–24 高、自动聚焦、预填 geometry-vault → 填「几何 空间」Enter → 空间头/库名/首页问候都换；Esc 取消不改；清空提交回落 geometry-vault）；`smoke-release` **43/43**（原 41；+2：行内改名写 settings.json 的 `spaceNames`、空间头与标题栏同步；传空串恢复文件夹名 smoke-vault）。`pnpm exec tsc --noEmit` 0。
+- **真窗口**：`samples/reports/kn-spacename-edit.png`（空间头 22 高行内输入，自动聚焦全选当前显示名）、`kn-spacename.png`（改名「夜航 空间」后空间头与标题栏库名同步；标题栏窗口标题也换）。
+- **踩坑**：① `pnpm tauri build --debug` 与 `cargo build` 的 debug exe 不一样：前者内嵌 dist（页面是 `tauri.localhost`），m1 / workspaces 找不到 `localhost:1420` 的页面（0/0 中断 / `找不到应用页面`）——在 `src-tauri` 下 `cargo build` 重出连 vite 1420 的 dev exe 再跑；smoke 用的是前一种。② 输入框实测 h=23（CSS 22 + 1px 边框），geometry 的断言用 22–24 容差。③ 旧的 spaceIcons boot setState 断言字符串因中间插入 spaceNames 要同步改。④ Sidebar 删了 basename 使用后 tsc 报 TS6133，删 import 后通过。⑤ 回归串行跑时 style-accept 一次 `NaN:1（底 #ee16NaN）`、ai-accept 一次设置对话框读成默认值、m1 一次 defaultState 读错——重跑后 17/17、87/87、56/56，均与本次改动无关（像上一轮残留状态 / 读时机），记一笔。
+- **未搬 / 保留差异**：KN 只把显示名存 `spaceNames`，不改文件夹、不写进库、没有「新建空白空间」表单里的命名；ArcMD 的 `Space.Name` 是多空间 pager 的模型；其余空间菜单项（编辑主题颜色 / 附件目录 / 版本历史位置 / 清理未引用附件 / 排序 / 粘贴 / 更换文件夹 / 在文件管理器中显示 / 最近删除）与多 space pager、Split 仍未搬（理由同 §65）。
+- **回归**：`space-check` 523/523、`geometry-accept` 58/58、debug 冒烟 43/43、tsc 0；m2 32/32、m4 28/28、m5 37/37（KN_EXE=1）、doc-style 20/20、trigger-accept 12/12、organize-check 36/36、workspaces-accept 13/13、keymap-check 21/21、trigger-check 43/43、callout-check 19/19、style-accept 17/17、ai-accept 87/87（KN_EXE=1）、m1-accept 56/56（cargo build 的 dev exe，22:53:55）全部通过（`samples/reports/_regress10*.log`）。
+- **收尾**：23:01:09–23:02:11 `build-setup.bat`（`$env:KN_NO_OPEN='1'`、输入 y，日志 `samples/reports/_build7.log`，BUILD_EXIT=0）：release 编译 36.44s；`KN_0.1.0_x64-setup.exe` **33,620,943 字节**（32.06 MiB），LastWriteTime 23:02:11，verify-setup 通过（CRC **0x004931ab**）；冒烟 **43/43**、AGENTS **9/9**。静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,291,392 字节**，LastWriteTime 23:01:54；23:02:58 启动安装版 PID 91692。
+
+## 71. 在资源管理器中显示（ArcMD revealInFinder / moremenu / palette，2026-12-19）
+
+- **ArcMD 取值**：
+  - `internal/app/app.go:2363-2373`：`revealInFinder(rel)` → `revealIn(sp, rel)` → `resolveFile(sp, rel)` 存在时 `mygo.Shell.ShowItemInFolder(p)`；`app.go:306-307` 有测试注入点 `revealFile func(path string)`。
+  - `internal/app/sidebar.go:2680-2688` 文件树节点右键菜单：copyPathMenuItems、`menuItem(..., iconFolderOpen, i18n.RevealInFileManager()).OnClick(func() { a.revealInFinder(n.Path) })`、移到废纸篓；`sidebar.go:2738-2746` 空间菜单：更换文件夹… / RevealInFileManager → `revealDir(sp.Root)`（`dialogs.go:363 revealDir`: `mygo.Shell.OpenPath(dir)`）/ 最近删除…；`moremenu.go:656` 顶栏更多菜单 `revealRow := actionRow(m.Item(), iconFolderOpen, i18n.RevealDocumentInFileManager(), ...)`；`palette.go:834` 命令面板 `RevealDocumentInFileManager()` → `a.revealIn(sp, rel)`；favorites.go:309、preview.go:770、multiselect.go 也有入口。
+  - Windows 文案 `internal/i18n/i18n.go:107-144`：RevealInFileManager()「在资源管理器中显示」；RevealDocumentInFileManager()「在资源管理器中显示文档」。
+- **KN 改动**：
+  - `src/app/controller.ts`（CRLF）：`import { revealItemInDir } from "@tauri-apps/plugin-opener";`（依赖已在：Cargo.toml `tauri-plugin-opener = "2"`、package.json `@tauri-apps/plugin-opener ^2`、src-tauri/src/lib.rs `.plugin(tauri_plugin_opener::init())`、capabilities/default.json 的 `"opener:default"` 含 `allow-reveal-item-in-dir`）；`let revealFile: (path: string) => Promise<void> = revealItemInDir;`、`export function setRevealFile(fn: ((path: string) => Promise<void>) | null): void { revealFile = fn ?? revealItemInDir; }`（照 ArcMD app.go:306-307 的测试注入点）、`export function revealInExplorer(path: string): void { void revealFile(path).catch((err) => toast(`无法在资源管理器中显示：${errorMessage(err)}`)); }`；`KnDebug.setRevealFile` / `window.__kn.setRevealFile`；`getCommands()` 新增 `{ id: "reveal-doc", group: "文件", title: "在资源管理器中显示文档", keywords: "reveal explorer folder 资源管理器 显示 文件夹 位置", run: () => { const { active } = getState(); if (active) revealInExplorer(active); } }`。
+  - `src/components/Sidebar.tsx`（CRLF）：三处入口——空间菜单「刷新」后「在资源管理器中显示」→ `run(() => vault && revealInExplorer(vault))`；树节点右键（`target`）菜单「重命名」与「删除」之间同文案 → `run(() => revealInExplorer(target.path))`；无目标区菜单「刷新」后同项 → `vault && revealInExplorer(vault)`。
+  - `src/components/TitleBar.tsx`（CRLF）：更多菜单「打印 / 导出 PDF…」后加 `在资源管理器中显示文档`（Icon folder-open 15，`disabled={!active}`，点后关菜单并 `revealInExplorer(active)`）。
+  - 菜单项复用 `.kn-menu-item`，无新增尺寸/颜色。
+- **断言**：`space-check` **525/525**（原 523；+2：三入口文案/调用/revealFile 注入点/命令面板命令）；`geometry-accept` **61/61**（原 58；+3 行为断言用 `window.__kn.setRevealFile` 间谍：点空间头 more → 菜单「在资源管理器中显示」→ 落点＝state.vault；右键 `.kn-tree-row`「正文.md」→ 菜单项 → 落点＝active＝path.join(vault,"正文.md")；点 `button[aria-label="更多"]` → 菜单项 → 落点＝active，最后 `setRevealFile(null)` 恢复）；`smoke-release` **43/43**（空间菜单项清单加「在资源管理器中显示」，条数不变）。
+- **踩坑**：① 想给 `window.__TAURI_INTERNALS__.invoke` 打间谍，探得该属性 `{writable:false,configurable:false}` 只读，geometry 里 calls 为空；改为 controller 的 `revealFile` 注入点（ArcMD 同法）+ `window.__kn.setRevealFile`。② `pnpm build` 后用 `cargo build` 出 dev exe 给 m1/m2 等（内嵌版 exe 是 tauri.localhost，见 §70）；m5 用 `KN_EXE=1`。
+- **真窗口**：`geometry-accept` 三条行为断言；`scripts/tmp-reveal-live.mjs` 真探针（不替换 revealFile，真实点击空间菜单该项 → 无错误 toast；Shell.Application 列出新开的 Explorer 窗口位于库的父目录并选中库文件夹，证明 `revealItemInDir(vault)` 的落点）。探针窗口可关闭。
+- **未搬 / 保留差异**：① 空间根的「在资源管理器中显示」用 `revealItemInDir(vault)`，打开父目录并选中库文件夹；ArcMD `revealDir(sp.Root)` 是 Shell.OpenPath 直接打开文件夹本身——要完全一致需让 opener 的 `openPath` 可用（`opener:default` 不含 `opener:allow-open-path`；本地 crate tauri-plugin-opener-2.7.3 的 commands.rs 里 open_path 还查 `scope.is_path_allowed`，要在 capabilities 加路径 allow scope），不想为这一点把 opener 路径权限放到全盘，保留差异。② ArcMD 多选右键（multiselect.go）、图片预览、收藏瓷砖等其它入口没搬；空间菜单其余项（排序 / 更换文件夹 / 最近删除 / 编辑主题颜色 / 附件目录 / 版本历史位置 / 清理未引用附件）仍按原清单未搬。③ ArcMD 每个 space 自己一个 revealDir；KN 单库一套。
+- **回归**：space-check 525/525、geometry-accept 61/61、debug 冒烟 43/43、tsc 0；m1-accept 56/56（首次在回归批里启动阶段报 `page.evaluate: Execution context was destroyed, most likely because of a navigation.` 得 0/0，清掉残留 debug 进程后单独重跑通过）、m2-accept 32/32、m4-accept 28/28、workspaces-accept 13/13、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、m5-accept 37/37（KN_EXE=1，dev exe + vite 1420）。日志 `samples/reports/_regress71*.log`。
+- **收尾**：`build-setup.bat`（`$env:KN_NO_OPEN='1'`、输入 y，日志 `samples/reports/_build8.log`，BUILD_EXIT=0）：`KN_0.1.0_x64-setup.exe` 33,623,745 字节（32.07 MiB）、LastWriteTime 23:19:00、verify-setup 通过（CRC 0xdc2f190b）；pnpm smoke 43/43、AGENTS 9/9；静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,291,392 字节、2026-12-19 23:18:42；23:19:45 启动安装版 PID 97668；`scripts/tmp-*` 清零。
+
+## 72. 命令面板 # 标签过滤（ArcMD links.go:226-256 tagResults，2026-12-19）
+
+- **ArcMD 取值**：`internal/app/palette.go:878-888` 的 `results()` 见 `strings.HasPrefix(strings.TrimSpace(q), "#")` 走 `tagResults(q)`；`internal/app/links.go:226-256`：`name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(q), "#"))`；name 非空且 `tagCount(name) > 0` 先放一条「重命名或合并标签 #name…」命令行（`openTagRename`）；name 非空时对 `liveIndex().Tagged(name, nil)` 的每篇文档出一行（kind「标签」，title = `vault.Title(rel)`，hint = docHint，带 snippet/match，run = `openAnywhere`）；之后遍历 `liveIndex().Tags(nil)`：name 非空时 `fuzzy.Score(name, tc.Name)` 不匹配或 `strings.EqualFold(tc.Name, name)` 就跳过，否则出来一行 kind「标签」、title `"#" + tc.Name`、hint `fmt.Sprintf("%d 篇文档", tc.Count)`，run 把 `palette.query` 设成 `"#" + tc.Name` 且面板不关；截到 `paletteLimit + searchLimit`。
+- **KN 取舍**：没有重命名 / 合并标签的模型 → 不搬那条命令行；不抄 ArcMD 的 fuzzy 打分，标签名用 `includes(needle)`（不分大小写）子串匹配，与精确名相等的候选不重复出现（对应 EqualFold 跳过）。
+- **KN 改动**（`src/components/Palette.tsx`，LF）：
+  - `const tags = useStore((s) => s.tags)`；`const tagMode = q.startsWith("#")`、`const tagName = tagMode ? q.replace(/^#+/, "").trim() : ""`。
+  - 搜索 effect：`tagMode && !tagName`（只有 `#`）不请求；否则 `searchQuery = tagMode ? 'tag:${tagName}' : q` 走原来的 120ms `runSearch`；标签结果在 `hits` 里。`titleMatches` 在 tagMode 下为空；`commands` 在 tagMode 下为 `[]`（标签模式不混命令 / 标题）。
+  - `rows` 前面的 `tagMode` 分支：name 非空时先把 `hits` 推成 `{ kind: "tagHit", hit }`，再遍历 `tags` 推 `{ kind: "tag", tag }`（name 非空时跳过同名与不含 needle 的）；无 tagName 时列出全部标签；截 `MAX_ROWS`。`PaletteRow` 增 `tagHit` 与 `tag`。
+  - `activate`：`hit` 与 `tagHit` 共用 `openSearchHit`；`tag` 候选 → `setQuery('#${row.tag.tag}')`、`setActive(0)`、`inputRef.current?.focus()`（面板留着）。
+  - 渲染：`TagRow`（kind「标签」、title `#name`、hint `{count} 篇文档`）；`HitRow` 接 `kindLabel`：`tagHit` 显示「标签」，普通 hit 仍「内容」；key 分别为 `tag:${tag.tag}`、`${kind}:${path}:${i}`。
+- **断言**：`space-check` **526/526**（原 525；+1：# 模式源串 tagMode / `tag:${tagName}` / tagHit / tag / 「标签」 / 篇文档 / `setQuery('#${row.tag.tag}')`；旧的「>内容<」断言随 HitRow 改成 `kindLabel` 后改为 `"内容"` 字面量）；`m2-accept` **34/34**（原 32；+2：openPalette("all") → 填 `#测` → 首个 item 是 kind「标签」、title「#测试」、hint「2 篇文档」→ 点选 → 输入框变 `#测试`、列出 2 条且 kinds 全为「标签」、titles 排序「带标签的笔记|首页」；再点「带标签的笔记」→ active 对齐该绝对路径）。真窗口截图 `samples/reports/m2-hashtag-candidates.png`（`#测` 的候选标签行）、`m2-hashtag-docs.png`（补全 `#测试` 后两篇文档）。
+- **回归**：tsc 0；`space-check` 526/526；`geometry-accept` 61/61；debug 冒烟 43/43（dev exe + vite 1420）；`m2-accept` 34/34（两遍，第二遍截了图）；m1 56/56、m4 28/28、m5 37/37（KN_EXE=1）、m3 43/43、keymap 17/17、style 17/17、doc-style 20/20、trigger 12/12、trigger-check 43/43、workspaces 13/13，全部 EXIT=0（`samples/reports/_regress9*.log`）；`agents-check` 9/9。
+- **收尾**：23:30–23:31 `build-setup.bat`（`$env:KN_NO_OPEN='1'`、输入 y，日志 `samples/reports/_build9.log`，BUILD_EXIT=0）：release 编译 41.79s；`KN_0.1.0_x64-setup.exe` **33,621,195 字节**（32.06 MiB）、LastWriteTime 23:31:49、verify-setup 通过（CRC **0xdeebbdde**）；pnpm smoke **43/43**、AGENTS **9/9**。静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,291,904 字节**，LastWriteTime **23:31:32**；23:32:38 启动安装版 PID **93060**；`scripts/tmp-*` 清零。
+- **未搬 / 保留差异**：ArcMD 的「重命名或合并标签…」命令行与 fuzzy 打分没搬（KN 没有标签重命名 / 合并）；ArcMD 的 tag 结果自带 snippet / match 文本、docHint，KN 的 tag-only 命中 `matches` 为空 → 只显示标题与路径，不带摘录；`#` 只按 KN 索引的 `tag:` 前缀查询走，`tag:` / `path:` / 其他语法仍是原有全文查询路径（`tag:测试` 从标签芯片进来仍正常）；ArcMD 另外的 space / 插件 kind、最近命令加权仍未搬（§65 / 前几节）。
+## 73. 命令面板：最近用过的命令（ArcMD palette.go:944-995，2026-12-19）
+
+第 10 轮（goal round 10），接 §65 未搬的「最近使用过的命令加权」。
+
+- **ArcMD 取值**：`internal/prefs/prefs.go` 的 `RecentCommands []string`（json `recentCommands,omitempty`，最新在前）；`palette.go:944-957` `recentBonus = 12`、`recentCommands = 5`，`rememberCommand(title)` 删同名后把 title 放最前，截到 5，savePrefs；`split.go:558-585 runPaletteAction`：`if act.kind == 命令 && !act.danger && a.palette.pane == nil && !a.palette.bookmarks { a.rememberCommand(act.title) }`（只记命令面板里执行的非危险命令）；`palette.go:908-910` 非空查询时对命中的命令若在 RecentCommands 就 `s += recentBonus`；`palette.go:962-995 idleResults`：最近文档 4 篇之后，先按 RecentCommands 顺序出（在 all 里按 title 找、跳过 danger）并把 hint 末尾接「 · 最近使用」，再出其余命令，最后其余（非命令）动作。
+- **KN 取舍**：KN 的命令过滤是 includes（不分大小写的子串）而不是 fuzzy 打分，所以「+12 加权」用「最近用过的匹配命令排在同组前面」来近似；按命令 id 记（不按标题），改名也不丢；KN 的 CommandItem 没有 danger 字段，所以不涉及危险命令排除。
+- **KN 改动**（`src/lib/store.ts`、`src/app/controller.ts` 都是 CRLF；`src/components/Palette.tsx` LF）：
+  - store：`AppState.recentCommands: string[]`（initialState `[]`）；controller `Settings.recentCommands: string[]`（settings 字面量与 parseSettings fallback 都是 `[]`）、parseSettings 过滤 string 并 `slice(0, 5)`、boot `setState({ recent: ..., favorites: ..., recentCommands: settings.recentCommands, spaceIcons: ... })`。
+  - controller：`const RECENT_COMMANDS = 5;` 与 `export function rememberCommand(id: string)`：`[id, ...getState().recentCommands.filter((v) => v !== id)].slice(0, RECENT_COMMANDS)` → `settings = { ...settings, recentCommands }` → `setState({ recentCommands })` → `void saveSettings()`；`KnDebug` / `window.__kn` 加 `rememberCommand`。
+  - Palette.tsx：`recentCommands = useStore((s) => s.recentCommands)`；`commands` useMemo 先按 q/tagMode 过滤（原逻辑不变），再 `const rank = new Map(recentCommands.map((id, i) => [id, i]))` → 命中里 `rank.has(id)` 的按 rank 排前，其余按原顺序跟在后面（deps 加 recentCommands）；空查询那段 `const recentIds = new Set(recentCommands)`，最近用过的命令 hint 改成 `command.hint ? hint + ' · 最近使用' : '最近使用'`（其余不变）；rows deps 加 recentCommands；`activate` 的 command 分支在 `closePalette()` 后、`row.command.run()` 前调 `rememberCommand(row.command.id)`；头部注释同步。
+- **断言**：`space-check` **528/528**（原 526；+2：Palette 的 `rememberCommand(row.command.id)` / rank Map / ` · 最近使用` / recentIds；store+controller 的 recentCommands 字段、RECENT_COMMANDS=5、rememberCommand、parseSettings 过滤、boot setState 与 KnDebug 暴露）；旧的「spaceIcons / spaceNames 存 settings」两条断言因 boot setState 多了 recentCommands 而同步更新。`smoke-release` **44/44**（原 43；+1：openPalette("all") → 点标题「快捷键…」的命令行 → `.kn-keymap` 打开后关掉 → state.recentCommands === ["keymap"] → 再开面板，第一条「命令」行是「快捷键…」且 hint「最近使用」→ 输入「快捷」，唯一命令命中排第一 → settings.json 里出现 `"recentCommands"` 与 `"keymap"`）。
+- **回归**：`samples/reports/_regress10.log`（后台任务 pwsh-9aeb6910e2ca47e3，23:39:10 → 23:42:16，全部 EXIT=0）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、workspaces-accept 13/13；另有 space-check 528/528、geometry-accept 61/61、smoke-release 44/44（debug exe）、agents-check 9/9、tsc 0。
+- **收尾**：23:43 build-setup 重打包（`KN_0.1.0_x64-setup.exe` 33,621,677 字节、23:43:58，CRC 0x2e82b003，32.06 MiB；`pnpm smoke` 44/44、AGENTS 9/9、verify-setup 通过，BUILD_EXIT=0）；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,291,904 字节、23:43:40，23:44:53 启动 PID 89872。截图 `samples/reports/kn-recentcmd.png`（调试 exe、隔离配置 `%TEMP%/kn-accept/recent-shot`：从命令面板执行「快捷键…」并关掉设置页后重开面板，命令组第一条是「快捷键…」、hint「最近使用」）。
+- **未搬 / 保留差异**：ArcMD 的 fuzzy +12 打分（KN 仍是 includes 过滤，只是把最近用过的排前）；按 ArcMD `danger` 排除没搬（KN 的 CommandItem 没有 danger 字段）；ArcMD 在分屏 pane 里执行命令不记录的判断没搬（KN 没有分屏）；ArcMD `recentPlaces` 是「最近打开的文档」，KN 空查询的「最近」仍是 notes 按 mtime 前 4（§64 既有实现）；space / 插件 kind 仍未搬。
+## 74. 空间默认图标：显示名首字母 monogram（ArcMD spaceGlyph 第三档，2026-12-19）
+
+第 11 轮（goal round 11），补 §69 未搬的「默认回落名字首字母」：把空间头与空间坞里没选图标时的 library 立方体换成显示名首字母。
+
+- **ArcMD 取值**：`internal/app/spaceicons.go:94-103 spaceGlyph(emoji, symbol, name, size, color)` —— 有 symbol 画 `size*0.92` 的 icon；有 emoji 画 `size` 的文字；否则 `ui.Text(monogram(vault.Title(name))).Style(FontSize(size*0.85), FontWeight(650), TextColor(color))`。`internal/app/sidebar.go:1652-1665 monogram(title)` —— 遍历 runes，`unicode.IsSpace(r) || unicode.IsPunct(r)` 跳过；第一个不是空白/标点的字符返回大写；全跳过就取原串第一个 rune（非 RuneError）；否则「·」。`internal/vault/vault.go:315-318 Title(rel)` 是 basename 去扩展名。
+- **KN 取舍**：显示名用 `spaceDisplayName(vault, spaceNames)` / `spaceDisplayName(path, spaceNames)`（自定义名优先，没设就是文件夹名），不先取 basename/去扩展名（空间名通常是目录名或自定义名，和 ArcMD 的 `vault.Title(name)` 在常见输入上一致）；不涉及 symbol/emoji 两档（沿用 §69 的 24 symbol / 148 emoji / 148 目录）。
+- **KN 改动**：
+  - `src/lib/spaceIcons.ts`：新增 `export function spaceMonogram(name: string): string` —— `const chars = Array.from(name); for (const ch of chars) { if (!/[\s\p{P}]/u.test(ch)) return ch.toUpperCase(); } return chars[0] ?? "·";`；文件头注释改为三档 symbol → emoji → 显示名首字母。
+  - `src/components/Sidebar.tsx`：`SpaceGlyph({ icon, name, size })`，symbol/emoji 两档照旧，第三档 `<span className="kn-space-mono" style={{ fontSize: size * 0.85 }}>{spaceMonogram(name)}</span>`；空间头调用 `<SpaceGlyph icon={spaceIcons[vault]} name={spaceDisplayName(vault, spaceNames)} size={14.5} />`、空间坞调用 `<SpaceGlyph icon={spaceIcons[path]} name={spaceDisplayName(path, spaceNames)} size={current ? 17 : 15} />`；import 加 `spaceMonogram`。
+  - `src/styles/space.css`：`.kn-space-mono { line-height: 1; font-weight: 650; }`。
+  - 注释同步：`src/lib/store.ts`（spaceIcons 注释「没记就用 library」→ 显示名首字母）、`src/app/controller.ts`（`setSpaceIcon` 注释「传空串恢复默认 library」→ 显示名首字母）。
+- **断言**：`space-check` **529/529**（+1：spaceMonogram 跳过空白/标点取首字符大写、空串「·」、字号 `size * 0.85`、`.kn-space-mono` font-weight 650、Sidebar 不再有 `<Icon name="library" size={size} />`、store 注释不再说 library；另更新 408-410 的两条 SpaceGlyph 调用正则、659/688 的标题与 includes 改为带 `name={spaceDisplayName(...)}`）。`geometry-accept` **62/62**（+1：默认档 `monoBefore` —— 空间头与坞都是 `G`、空间头字号 12.325px（14.5×0.85）、坞 14.45px（17×0.85）、font-weight 650、都没有 svg；并更新骨架里的「空间坞：选中库图标 17 px 档」为允许 mono 分支（17×0.85=14.45、650、G）或旧 svg 分支；移除图标断言改成 `mono === "G"`、`dockMono === 1`、`headMono === 1`、`svg === 0`；重命名后 `renamed.mono === "几"`、清空自定义名后 `nameReset.mono === "G"`）。`smoke-release` **45/45**（+1：`setSpaceIcon(vault,"")` 并等侧栏打开后，`spaceIcons[vault] === null`、空间头与坞各 1 个 `.kn-space-mono` 且文字为 `S`（smoke-vault 首字母）、`.kn-dock-dot.is-current svg === 0`）。`tsc --noEmit` 0。
+- **真窗口截图**：`samples/reports/geometry-accept.png`（1800×1200，默认库 geometry-vault → 空间头 `G geometry-vault`、空间坞底部 `G`）；`samples/reports/geometry-spaceicon.png`（浮层打开时空间头与坞仍是 `G`）。已查看。
+- **回归**：`samples/reports/_regress11.log`（后台任务 pwsh-9acd7ed5984b4408，23:53:23 → 23:56:22，11 个脚本全 EXIT=0）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、workspaces-accept 13/13。另有 space-check 529/529、geometry-accept 62/62、debug smoke 45/45、tsc 0、agents-check 9/9。
+- **收尾**：23:57 build-setup 重打包（`KN_0.1.0_x64-setup.exe` 33,620,501 字节、23:57:50，CRC 0x44cc3121，32.06 MiB；`pnpm smoke` 45/45、AGENTS 9/9、verify-setup 通过，BUILD_EXIT=0）；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,291,904 字节、23:57:32，23:58:28 启动 PID 96416。
+- **未搬 / 保留差异**：ArcMD 用的是 `vault.Title(name)`（basename 去扩展名）；KN 直接用显示名（自定义空间名优先），没再剥扩展名。
+## 75. 命令面板：空间 kind（ArcMD palette.go:190-196，2026-12-20）
+
+第 12 轮（goal round 12），接 §65/§73 未搬的「space kind」：命令面板里能直接切到另一个最近打开的库。
+
+- **ArcMD 取值**：`internal/app/palette.go:190-196` `actions()` 给每个非当前空间一条动作：`action{kind: i18n.T("空间"), title: i18n.T("切换到 ") + s.Name, hint: s.Icon, run: func() { a.switchSpace(id) }}`；非空查询时这条动作和其它 action 一起 fuzzy 打分（`palette.go:878-942`）；空查询 `idleResults()` 先最近笔记、最近用过的命令、其余命令、其余非命令动作（`palette.go:962-995`）；有分屏 pane 时 `actions()` 提前 return（`palette.go:190`）。
+- **KN 取舍**：KN 没有分屏，不做 pane 判断；当前库不列（切到自己没有意义）；用设置 `recent`（最近打开的库，最多 8 个）里除当前库之外的库，标题 `切换到 ${spaceDisplayName(path, spaceNames)}`（自定义空间名优先，跟 §70 一致）；hint 用 `spaceIconEmoji(spaceIcons[path]) ?? ""`（emoji 图标，否则空；`icon:` 图标集不画，palette 行没有图标位）；非空查询按标题包含（小写）过滤，不做 fuzzy；空查询排在「其余文档」之后，非空排在「命令」之后、全文命中之前。
+- **KN 改动**（`src/components/Palette.tsx` LF）：
+  - import `tryOpenVault`（controller）、`spaceIconEmoji`（spaceIcons）、`spaceDisplayName`（paths）；头注释的 kind 顺序加「其它库」。
+  - `PaletteRow` 加 `{ kind: "space"; path: string; title: string; hint: string }`。
+  - `const recentVaults = useStore((s) => s.recent); const vault = useStore((s) => s.vault); const spaceNames = useStore((s) => s.spaceNames); const spaceIcons = useStore((s) => s.spaceIcons);`，在 `hits` 之后用 useMemo 生成 `spaces`：`recentVaults.filter((path) => !(vault && path.toLowerCase() === vault.toLowerCase())).map((path) => ({ path, title: `切换到 ${spaceDisplayName(path, spaceNames)}`, hint: spaceIconEmoji(spaceIcons[path]) ?? "" })).filter((space) => !needle || space.title.toLowerCase().includes(needle))`（tagMode 返回 []）；deps `[recentVaults, vault, spaceNames, spaceIcons, q, tagMode]`。
+  - rows：空查询分支在其余 notes 之后 `for (const space of spaces) out.push({ kind: "space", ...space });`；非空分支在 commands 之后、hits 之前同样 push；deps 加 `spaces`。
+  - activate：`} else if (row.kind === "space") { closePalette(); void tryOpenVault(row.path); } else if (row.kind === "command") {`。
+  - 新增 `SpaceRow`：button `kn-palette-item` + `kn-palette-head`，`.kn-palette-kind`「空间」、`.kn-palette-title` 标题、有 hint 时 `.kn-palette-hint`。
+- **断言**：
+  - `scripts/space-check.mjs` **530/530**（+1：`kind: "space"` 类型 / `recentVaults` / `spaceDisplayName(path, spaceNames)` / `spaceIconEmoji(spaceIcons[path]) ?? ""` / `>空间<` / `void tryOpenVault(row.path)` / `!needle || space.title.toLowerCase().includes(needle)`）。
+  - `scripts/smoke-release.mjs` **46/46**（+1：第二个临时库 `%TEMP%/kn-accept/smoke-vault-2`（邻居.md）经 `openVaultAt` 打开 → 空查询 palette 有且只有 1 条空间行「切换到 smoke-vault」→ 输入「切换」仍列出该行 → 点它回原库且面板关闭；detail `spaceIdle: {count:1,title:"切换到 smoke-vault",total:31}`、`spaceQuery:["切换到 smoke-vault"]`、`spaceSwitched:{vault:"D:\\kn\\samples\\smoke-vault",palette:false}`）；冒烟里顺带保存两张真窗口图 `samples/reports/smoke-spacekind-idle.png`、`smoke-spacekind-query.png`（后者可见「快速切换笔记」「切换到 smoke-vault」两行）。
+  - `scripts/geometry-accept.mjs` **62/62**：本轮没改它的断言，但跨到 2026-12-20 00:0x（周日）后旧断言「53 周 × 7 行 = 371 格」失败（实测 365 格）：首页热力卡按 ArcMD「未来格不画」，格数 = `371 - (6 - today.getDay())`，周六 371、周日 365。把该 check 改成 `const heatExpectedCount = 371 - (6 - new Date().getDay()); heat.count === heatExpectedCount`，文案改成「今天及之前 365–371 格，未来格不画」。这是日期相关的旧断言（§68 起写死 371），不是本轮改动引起；记在这里别再用固定 371。
+- **回归**：`samples/reports/_regress12.log`（后台任务 pwsh-33540986fbb24a12，00:06:05 → 00:09:34，15 个脚本全 EXIT=0）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 21/21、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）；tsc 0、space-check 530/530、smoke 46/46（两遍，第二遍截了两张图）、geometry 62/62。
+- **收尾**：00:10 停旧安装版（PID 96416）→ build-setup 重打包（`KN_0.1.0_x64-setup.exe` 33,625,105 字节、00:11:03，CRC 0x890f487d，32.07 MiB；verify-setup 通过，`pnpm smoke` 46/46（release 内嵌 exe）、AGENTS 9/9，BUILD_EXIT=0）；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,292,416 字节、00:10:46；00:11:54 启动安装版 PID 99440（StartTime 00:11:52）；`scripts/tmp-*` 清零（tmp-doc75、tmp-spacekind 已删）。
+- **未搬 / 保留差异**：ArcMD 的 fuzzy 打分（KN 标题包含过滤）；hint 只画 emoji，`icon:` 图标集不显示（palette 行没有图标位）；ArcMD 的「空间」action 在分屏 pane 里不出现（KN 无分屏）；插件 kind 仍未搬（KN 没有插件体系）；最近笔记仍取 notes 按 mtime（ArcMD 的 recentPlaces 是最近打开，§64 既有差异）。
+
+## 76. 树节点右键「复制相对路径 / 复制绝对路径」（ArcMD copypath.go，2026-12-20）
+
+第 13 轮（goal round 13），接 §49 未搬的树节点菜单项：在「重命名」与「在资源管理器中显示」之间加两项复制路径。
+
+- **ArcMD 取值**（`internal/app/copypath.go`，131 行）：`relativeCopyPath(sp, rel)`（:15-38）——外部空间没有相对路径；`filepath.ToSlash(rel)`；空/绝对/带盘符 → false；任一段 `..` → false；`path.Clean` 后去 `./` 前缀与尾 `/`；空、`.`、`..`、`../` 前缀、绝对 → false。`absoluteCopyPath(sp, rel)`（:40-65）——`resolveFile` 后 `filepath.Clean` 得到本机分隔符的绝对路径。`formatEntryPaths`（:67-92）按序去重、跳过无效。`copyEntryPaths`（:94-117）：`c.WriteClipboard(strings.Join(paths, "\n"))`，然后 `notify`：绝对 1 个「已复制绝对路径」、绝对多个「已复制 %d 个绝对路径」、相对 1 个「已复制相对路径」、相对多个「已复制 %d 个相对路径」；拿不到路径「无法获取路径。」。`copyPathMenuItems`（:119-131）：iconLink「复制相对路径」（`sp == nil || !sp.IsExternal()` 才加）与 iconCopy「复制绝对路径」，`sp == nil || len(rels) == 0` 时 Disabled。调用点：`sidebar.go:2682`（树节点右键，紧接在 reveal 与 trash 之前）、`sidebar.go:2634`（外部空间节点菜单）、`favorites.go:308`（收藏右键）、`multiselect.go:1007/1061`（多选）。
+- **KN 取舍**：只做树节点右键菜单（单节点、文件或文件夹；`target.path` 是绝对路径）；不搬多选（KN 没有多选）、收藏瓷砖右键（KN 的收藏瓷砖没有右键菜单）与外部空间条目；单值文案只用「已复制相对路径」「已复制绝对路径」，不做「N 个」分支；相对路径按库根、正斜杠、无前导 `./`、拒绝 `..` 段（不在库内 → null → 「无法获取路径。」）；剪贴板走 `navigator.clipboard.writeText`（`AiPanel.tsx:337` 已有先例），不新增 Tauri 插件；新增 `copyText` 注入点（同 §71 的 `revealFile`）供验收替换。
+- **KN 改动**：
+  - `src/lib/paths.ts`（LF）加 `export function relativeCopyPath(parent: string, child: string): string | null`：`replacePrefix(child, parent, "")` → 空则 null；按 `/` 或 `\` 切段、去空段与 `.`；无段或含 `..` 段 → null；`parts.join("/")`。
+  - `src/app/controller.ts`（CRLF）：import `relativeCopyPath`；`let copyText: (text: string) => Promise<void> = (text) => navigator.clipboard.writeText(text);` + `export function setCopyText(fn: ((text: string) => Promise<void>) | null): void`（传 null 恢复）；`export function copyEntryPath(path: string, absolute: boolean): void`——`const { vault } = getState(); const text = absolute ? path : vault ? relativeCopyPath(vault, path) : null;`，空则 `toast("无法获取路径。")`；`void copyText(text).then(...).catch(...)`（成功 toast「已复制绝对路径」/「已复制相对路径」，失败 toast「无法复制路径：…」）；`KnDebug` 加 `setCopyText: typeof setCopyText;`，`window.__kn` 加 `setCopyText`。
+  - `src/components/icons.tsx`（CRLF）：IconName 加 `"copy"`（`| "copy"` 在 `| "link"` 后），paths 加 Lucide copy（`<rect x="8" y="8" width="14" height="14" rx="2" />` + `<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />`）。
+  - `src/components/Sidebar.tsx`（CRLF）：import 加 `copyEntryPath`；树节点菜单「重命名」之后、「在资源管理器中显示」之前加 `<MenuItem icon="link" label="复制相对路径" onClick={() => run(() => copyEntryPath(target.path, false))} />` 与 `<MenuItem icon="copy" label="复制绝对路径" onClick={() => run(() => copyEntryPath(target.path, true))} />`。
+- **断言**：
+  - `scripts/space-check.mjs` **531/531**（+1：`copypath.go:15-38 / :94-117` 文案、`copyEntryPath(target.path, false/true)`、`relativeCopyPath` 与 `part === ".."`、`let copyText`、`setCopyText`、两条 toast 文案、`setCopyText: typeof setCopyText;`、`| "copy"` 与 `copy: (`）。
+  - `scripts/geometry-accept.mjs` **66/66**（+4）：右键 正文.md 的菜单顺序 打开/收藏到侧栏/重命名/复制相对路径/复制绝对路径/在资源管理器中显示/删除；`复制相对路径` → spy 收到 `正文.md` 且 toast「已复制相对路径」；右键 子目录 的 `复制绝对路径` → `path.join(vault,"子目录")` 且 toast「已复制绝对路径」；展开 子目录 后右键 嵌套.md → `复制相对路径` → `子目录/嵌套.md`。spy 经 `window.__kn.setCopyText` 注入，末了传 null 恢复。
+  - `scripts/smoke-release.mjs` **47/47**（+1）：右键第一个树行（归档）→「复制相对路径」收到 `归档`、toast「已复制相对路径」→「复制绝对路径」收到 `D:\kn\samples\smoke-vault\归档`、toast「已复制绝对路径」；顺带截图 `samples/reports/smoke-copymenu.png`（菜单中可见两项及 link/copy 图标）。
+  - 真剪贴板探针（临时 `scripts/tmp-copy-probe.mjs`，已删）：不注入 copyText，右键 探针.md →「复制相对路径」后 PowerShell `Get-Clipboard -Raw` 读回 `探针.md`，toast「已复制相对路径」；同页 `navigator.clipboard.readText()` 会弹权限提示并挂住（已杀），所以验证只读 Windows 剪贴板，不在页面里调用 readText。
+- **踩坑**：
+  - `scripts/smoke-release.mjs` 只从 `node:path` 解构了 `{ join, dirname, resolve }`，没有 `path` 绑定 → 新断言里的 `path.basename(...)` 报 `ReferenceError: path is not defined`（冒烟跑到第 47 项前抛错）→ 改成 `copyTargetPath.split(/[\\/]/).pop()`（未额外改 import）。
+  - 探针脚本里 `await navigator.clipboard.readText()` 在 WebView2 触发权限提示并一直挂住（`execFileSync powershell Get-Clipboard` 本身没事，剪贴板已含 `探针.md`）→ 杀掉探针进程，读回改用 `Get-Clipboard -Raw`；真实写入 `navigator.clipboard.writeText` 可用。
+  - ArcMD copypath.go 行号先按印象引了 `:54-62`、`:120`、`:94-131`，读原文后更正为 `:40-65`、`:107-116`、`:94-117`（写文档前先核行号）。
+- **回归**：`space-check` 531/531、`geometry-accept` 66/66、`smoke-release`（debug）47/47；全量（`samples/reports/_regress13*.log`）：m2 34/34、m4 28/28、m5 37/37、m3 43/43、keymap-accept 17/17、style 17/17、doc-style 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 21/21、organize-check 36/36、workspaces 13/13、ai 87/87。m1 首次 55/56：失败项「文件树默认展开、右侧面板默认收起 — sidebar=true right=false」，是鼠标停在窗口右缘触发了 rightPeek；把系统光标移到屏幕中部（(660, 480)）后重跑 m1 **56/56**（`_regress13-m1-rerun2.log`），非代码回归。
+- **收尾**：`build-setup.bat`（`KN_NO_OPEN=1`，日志 `samples/reports/_build13.log`）00:31 起跑，00:33 完成；`release` 编译 1m 03s；`KN_0.1.0_x64-setup.exe` **33,626,484 字节**、LastWriteTime **00:32:56**、CRC **0x911bb7e2**（verify-setup 通过）；冒烟 **47/47**、AGENTS **9/9**。静默安装退出码 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,292,416 字节**、**00:32:36**；**00:33:47** 启动安装版 **PID 101344**。`scripts/tmp-*` 清零（本轮 7 个临时文件已删）。
+- **未搬 / 保留差异**：多选复制（ArcMD `multiselect.go:1007/1061`「%d 个」）、收藏瓷砖右键（`favorites.go:308`；KN 收藏瓷砖没有右键菜单）、外部空间条目（`sidebar.go:2634`；KN 无外部空间）；不做「%d 个相对/绝对路径」多值文案；相对路径以库根（不是笔记所在目录）为基准，沿用 ArcMD；剪贴板失败时额外 toast「无法复制路径：…」（ArcMD 不处理写入失败）。
+
+## 77. 文件树「排序方式」：手动排序 / 按名称 / 按修改时间（新→旧）（ArcMD sortMenu / arrangeNodes，2026-12-20）
+
+- **目标**：ArcMD 的文件夹菜单与根目录（空区）菜单都有「排序方式」子菜单（`internal/app/sidebar.go:3062-3085` sortMenu / setSort；`internal/app/treedrag.go:129-160` arrangeNodes）；KN 此前文件树只有 Rust `list_dir` 的默认序（目录在前 + 小写名序）。
+- **ArcMD 取值**：
+  - `sortNames = {"": "手动排序", "name": "按名称", "modified": "按修改时间（新→旧）"}`；`space.Sorts = []string{"", "name", "modified"}`；`SortOf(dir) = s.Sort[dir]`，`SetSort` 非 name/modified 就 `delete`，否则按目录记；
+  - `sortMenu`（sidebar.go:3062）：图标 arrow-up-down，标题「排序方式」子菜单；每一项 menuChoiceItem，当前 `sp.SortOf(dir)` 那项打勾；点击 → `sp.SetSort(dir, mode)` → saveState → refreshTree；调用点：文件夹节点右键（sidebar.go:2559）、空列表的 listMenu（:2704、:2724，`sortMenu(m, sp, "")`）；
+  - `arrangeNodes`：`name` → 目录在前 + `compareNodeTitles`（`x.Dir != y.Dir` 时目录先；`model.CompareNaturalText(x.Title(), y.Title())`；平手再比小写后的 Name）；`modified` → 目录在前，再按修改时间新→旧（`y.Modified.Compare(x.Modified)`）；空模式 → `sp.Arrange(dir, names)`（拖动后的手动顺序）；递归子目录；
+  - `model.CompareNaturalText`（`internal/document/sort.go:67-112`）：Unicode 数字折成 ASCII、大小写折叠；逐字符；双方都是数字段时整段取数（去前导零）先比位数再比字典序 → 「note 2」<「note 10」。
+- **KN 改动**：
+  - 新 `src/lib/treeSort.ts`：`TreeSortMode = "" | "name" | "modified"`、`TREE_SORT_MODES`、`TREE_SORT_LABELS`（三项文案照 ArcMD）、`treeSortTitle`（目录用名字，文档去扩展名 = `vault.Title`）、`compareNaturalText`（照 Go 版：数字段按数值比，忽略前导零）、`sortTreeChildren`（空模式原样返回；name：目录在前 → 自然序 → 小写名平手；modified：目录在前 → `mtimeMs` 新→旧，缺失当 0）、`sortTreeNodes`（递归，每个子目录用自己的模式，返回新对象，不改 store 里的树）、`treeSortOf(treeSorts, vault, dir)`（目录键小写，未知值当作 ""）；
+  - `src/lib/store.ts`：`treeSorts: Record<string, Record<string, string>>`（库路径 → 目录小写路径 → 模式），初始 `{}`；
+  - `src/app/controller.ts`：`Settings.treeSorts`、默认 `{}` 两处、`parseTreeSorts`（只认 name/modified、键小写、空表丢弃）、boot setState 带 `treeSorts: settings.treeSorts`、`export function setTreeSort(dir, mode)`（写/删；空串或其它值删掉该目录覆盖，整个库没有覆盖就删库键；`settings = {...settings, treeSorts}`；`setState({treeSorts})`；`void saveSettings()`）、KnDebug `setTreeSort: typeof setTreeSort;` 与 `window.__kn.setTreeSort`；
+  - `src/components/Sidebar.tsx`：`useMemo` 把 store 的 `treeSource` 经 `sortTreeNodes(treeSource, vault ?? "", (dir) => treeSortOf(treeSorts, vault, dir))` 现算（只影响渲染，store 里的树仍是 list_dir 原序）；新增 `SortMenu` 组件（`.kn-menu-sub`：`role="menuitem"` 的「排序方式」钮 `aria-haspopup="menu"` / `aria-expanded`，展开 `.kn-menu-subitems` 三个 `role="menuitemradio"` `aria-checked`，点选 → `setTreeSort(dir, mode)` 并关菜单）；文件夹节点菜单在「重命名」后挂一个，树空区菜单在「刷新」前挂一个（根目录 dir = vault）；
+  - `src/components/icons.tsx` 加 `arrow-up-down`（Lucide 同形）；`src/App.css`：子菜单就地展开（`.kn-menu-subitems` 纵向）、箭头 `rotate(90deg)`、选中项 check 以 `--kn-chrome-accent` 显示；
+  - 未搬（差异）：ArcMD 空模式是拖动后的手动顺序，KN 没有手动拖动排序，空模式 = Rust list_dir 默认序；只搬了文件夹与根两条入口（外部空间 / 多选 / 收藏瓷砖没有排序菜单）；ArcMD 的 menuChoiceItem 圆点改为 menu 内 check 图标；排序状态用 React 现算而非刷新 `pageTrees` 缓存。
+- **断言**：
+  - `scripts/space-check.mjs` **532/532**（+1：treeSort.ts 的三项文案 / compareNaturalText / sortTreeChildren / 目录在前 / mtime 差，store+controller 字段 / parseTreeSorts / setTreeSort / boot，Sidebar 的 useMemo+SortMenu aria+"setTreeSort(dir, mode)"，icons 的 arrow-up-down，CSS 两条子菜单规则）；
+  - `scripts/geometry-accept.mjs` **68/68**（+2）：右键 子目录 →「排序方式」就地展开三项、`aria-haspopup="menu"`、`aria-expanded="true"`、默认勾选手动排序、三项 `role=menuitemradio`；树空区派发 contextmenu → 根目录菜单里也有同样的三项；
+  - `scripts/smoke-release.mjs` **49/49**（+2）：归档里写 note 2.md / note 10.md 并显式设 mtime（note 10 最新、嵌套居中、改名冒烟次之、note 2 最旧），刷新后右键 归档 →「排序方式」= 三个单选项且手动排序已勾 → 点「按名称」→ DOM 顺序 `note 2.md|note 10.md|嵌套.md|改名冒烟.md`、state.treeSorts[归档] = "name"；再点「按修改时间」→ `note 10.md|改名冒烟.md|嵌套.md|note 2.md`、state = "modified"、settings.json 含 treeSorts/"modified"；再点「手动排序」→ treeSorts 不再记该目录、顺序回 Rust 默认（`note 10.md|note 2.md|嵌套.md|改名冒烟.md`）；
+  - 截图：`samples/reports/smoke-sortmenu.png`（归档右键菜单里「排序方式」展开三项）。
+- **踩坑**：
+  - smoke 首跑 47/49：期望的子项漏了前面脚本移进 归档 的 `改名冒烟.md`；且从 `getState().tree` 读到的是 store 原序（排序只在渲染层现算）→ 改读 DOM `.kn-tree-row[data-path]` 顺序，四个文件的 mtime 都显式设置（now-7200 / -3600 / -1800 / -60）；
+  - space-check 里 `appCss` 是块作用域变量，顶层新 check 引用报 `ReferenceError: appCss is not defined` → 新 check 前用 `readSrc` 另读一份；
+  - boot `setState` 串加了 `treeSorts` 后旧的空间图标 / 空间重命名两条断言失败 → 同步两处字符串。
+- **回归**：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、workspaces-accept 13/13，全部 EXIT=0；逐项日志 `samples/reports/_regress14-*.log`，汇总 `_regress14.log`。
+- **收尾**：`$env:KN_NO_OPEN='1'; cmd /c "echo y| build-setup.bat"` 00:49–00:50 BUILD_EXIT=0（release 46.60s），setup `D:\kn\src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` **33,620,881 字节**（32.06 MiB）、LastWriteTime 00:50:14、CRC **0xe6b091d5**，verify-setup 通过；打包后冒烟 **49/49**、AGENTS **9/9**；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,292,928 字节、00:49:56；00:51:11 启动安装版 PID 96748；`scripts/tmp-*` 0。
+
+## 78. 空间菜单「最近删除…」：库内 .kn/trash 回收站（ArcMD library.go libTrash，2026-12-20）
+
+- **目标**：ArcMD 空间菜单有「最近删除…」（`internal/app/sidebar.go:2738-2746`），打开 `libTrash` 对话框（`internal/app/library.go:982-1160`）管理 30 天内删除的文档与文件夹；KN 的「删除」此前直接调 Rust `delete_path` 永久删掉。
+- **ArcMD 取值**：
+  - 对话框标题「最近删除」/ 提示 30 天 / 空态「这里什么都没有」/ 底部「关闭」+ 右上 ×；每条列名称、原相对路径 + 删除时间，按钮「恢复」「彻底删除」；
+  - 恢复 `restoreDeleted → trashbin.RestorePreservingItem`（`library.go:1129-1133`）：放回原处，同名占位按 `name 2.ext`、`name 3…`（n 从 2 起，扩展名沿用原文件，文件夹无扩展名）；彻底删除（`library.go:1104-1125`）要先确认；
+  - 保留期 30 天（过期条目由 trashbin 清理）。
+- **KN 改动**：
+  - `src-tauri/src/lib.rs`（`use serde::{Deserialize, Serialize};`）：新 `TrashItem { id, name, rel, is_dir, deleted_ms }`、`TRASH_KEEP_MS`（30 天）、`trash_delete(vault, path)`（把文件/文件夹移到 `vault/.kn/trash/<id>/payload`，写 `meta.json`）、`trash_list(vault)`（顺手清掉超过 30 天的条目，按 `deleted_ms` 倒序）、`trash_restore(vault, id)`（回原处，同名占位编号，返回新相对路径，分隔符用 `/`）、`trash_purge(vault, id)`；id 只允许 ASCII 字母数字 `-` `_`，拒绝库外路径与 `.kn` 下的路径（先 canonicalize 再 strip_prefix）；generate_handler 注册 4 个命令；文件尾 `#[cfg(test)] mod trash_tests`（`trash_round_trip_and_numbering`、`trash_refuses_paths_outside_vault`）；
+  - `src/lib/bridge.ts`：`TrashItem` 类型（id, name, rel, isDir, deletedMs），`trashDelete` / `trashList` / `trashRestore` / `trashPurge`（invoke 对应命令）；
+  - `src/lib/store.ts`：`trashOpen: boolean`、`trashItems: TrashItem[]`；
+  - `src/app/controller.ts`：`deleteNode` 的确认文案改「…删除后可在「最近删除」里恢复（保留 30 天）。」，确认后 `bridge.trashDelete(vault, path)`；新 `openTrash` / `closeTrash` / `refreshTrash` / `restoreTrashItem(id)`（trashRestore → refreshTrash → refreshTree → refreshIndexData → toast `已恢复「name」到 rel`）/ `purgeTrashItem(id)`（`confirmDialog({ title: "彻底删除", message: 确定彻底删除「name」吗？此操作无法撤销。, confirmText: "彻底删除", danger: true })` → trashPurge → refreshTrash）；
+  - 新 `src/components/TrashDialog.tsx`：读 store 的 trashOpen/trashItems；开时挂 document 捕获阶段的 keydown → Esc 关；`.kn-dialog-backdrop`（点遮罩关）> `.kn-dialog.kn-trash` role=dialog aria-modal aria-labelledby tabIndex；h2#kn-trash-title「最近删除」、`.kn-trash-close` aria-label 关闭、提示、空态、`ul.kn-trash-list` 每条（图标 + 名称 + `rel · 时间`；`trashTimeLabel`：今天/昨天 HH:MM、否则 `M 月 D 日 HH:MM`），恢复 / 彻底删除按钮（aria-label `恢复 ${item.name}`、`彻底删除 ${item.name}`）；底部「关闭」；
+  - `src/App.tsx`：`<TrashDialog />` 挂在 `<Dialog />` 之前（确认框能盖在它上面）；
+  - `src/components/Sidebar.tsx`：空间菜单「在资源管理器中显示」后加 `<MenuItem icon="trash" label="最近删除…" onClick={() => run(() => void openTrash())} />`；
+  - `src/styles/space.css`：`.kn-dialog.kn-trash`（box-sizing: border-box; width min(520px, calc(100% - 48px)); max-height min(560px, calc(100vh - 80px)); overflow auto）与关闭/提示/空态/列表/行/恢复按钮样式（按钮 26 高、r6、12px；彻底删除用 danger 色）。
+  - 未搬（差异）：ArcMD 的搜索、按天分组与「从列表移除」（只删保留副本）没有搬，也没有清空回收站；只做了「删除文档/文件夹 → 最近删除 → 恢复 / 彻底删除」这个最小自洽闭环。
+- **断言**：
+  - `scripts/space-check.mjs` **533/533**（+1：Rust 四命令 + TRASH_KEEP_MS + `.kn/trash` + trash_tests、bridge 4 函数与 TrashItem、store 2 字段、controller 5 函数与确认文案、TrashDialog 文案/aria、App 挂载、Sidebar 入口、CSS 规则）；
+  - `scripts/geometry-accept.mjs` **69/69**（+1）：空间菜单「最近删除…」→ 对话框 role dialog / aria-modal / 宽 520（等 250ms 动画后量）/ r10 / 标题 / 提示 / 空态「这里什么都没有」/ 关闭钮 aria-label / state.trashOpen=true、items 0 → 截图 → Esc → 关掉（trashOpen false）；
+  - `scripts/smoke-release.mjs` **52/52**（+3）：写 `回收测试.md` → 右键删除 → 确认框 title「删除笔记」+ 新文案 → 行消失、`.kn/trash` 存在 → 空间菜单「最近删除…」→ 一条：name/rel/isDir=false/时间以「今天 」开头/两个 aria-label → 截图 → 点「恢复 回收测试.md」→ 文件回树、内容一致、列表空 → 再删 → 最近删除… → 点「彻底删除 回收测试.md」→ 第二个确认框「彻底删除」/「确定彻底删除「回收测试.md」吗？此操作无法撤销。」→ 确认后 `.kn/trash` 副本没了、列表仍空且对话框还开着、原文没回来；
+  - 截图：`samples/reports/geometry-trash.png`（空态对话框）、`samples/reports/smoke-trash.png`（一条回收记录 + 恢复 / 彻底删除）。
+- **踩坑**：
+  - geometry 首跑 68/69：量到对话框宽 547（520 按内容盒 + padding 44 → 564×0.97=547）；加 `box-sizing: border-box` 后仍 68/69（量到 504 = 520×0.97）→ 才发现那时 `kn-pop` 150ms 的 `scale(0.97)` 还没结束 → 在 waitForSelector 后 `waitForTimeout(250)` 再量 → 69/69。弹层几何断言要等入场动画结束；
+  - `cargo test trash`：2 passed（`trash_round_trip_and_numbering`、`trash_refuses_paths_outside_vault`）。
+- **回归**：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、workspaces-accept 13/13，全部 EXIT=0；逐项日志 `samples/reports/_regress15-*.log`，汇总 `_regress15.log`。
+- **收尾**：`$env:KN_NO_OPEN='1'; cmd /c "echo y| build-setup.bat"` 01:17–01:18 BUILD_EXIT=0（release 1m 02s），setup `D:\kn\src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` **33,629,534 字节**（32.07 MiB）、LastWriteTime 01:18:48、CRC **0x3dc6fbd6**，verify-setup 通过；打包后冒烟 **52/52**、AGENTS **9/9**；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,314,432 字节、01:18:30；01:19:43 启动安装版 PID 105892；`scripts/tmp-*` 0。
+
+## 79. 页面缩放：更多菜单底部的 − % ＋ 胶囊（ArcMD pagezoom.go / moremenu.go，2026-12-20）
+
+- **目标**：ArcMD 的「更多」菜单有一行页面缩放（`internal/app/pagezoom.go:14-158` + `internal/prefs/prefs.go:24-27、354-380` + `internal/app/moremenu.go:367-463`），比例 50%–200%、步进 10%，菜单里的 − / 百分比 / ＋ 胶囊（KeepOpen），当前比例 ≠ 100% 时百分比钮用强调色底；KN 的「更多」菜单只有编辑区宽度三档，没有任何页面缩放。
+- **ArcMD 取值**：
+  - `MinPageZoom = 0.50`、`MaxPageZoom = 2.00`、`DefaultPageZoom = 1.00`、`PageZoomStep = 0.10`；`NormalizePageZoom(z)` 夹到 [0.5,2.0]、四舍五入到整百分比（无效 / ≤0 → 1）；`StepPageZoom(cur, delta)` = normalize(cur + delta×0.10)；`pageZoomPercent(z) = round(z×100)`；缩放比例写进 prefs 的 `pageZoom`（0 = 默认 100%）并 savePrefs；
+  - 菜单行：高 30、gap 8；iconZoomIn 14 + 文字「页面缩放」12.5/500；胶囊高 28、padding 2、gap 1、r7.5、track 底 + 1px 边；减号钮 25×22 r5.5 `aria-label="缩小页面"`；中间 reset 钮 minWidth 50、高 22、padX 6、r5.5、`aria-label="重置为 100%"`、显示 `%d%%`、非 100% 时强调色底；加号钮 `aria-label="放大页面"`；按钮 KeepOpen（菜单不关）；到 50% / 200% 时对应按钮禁用；100% 时 reset 钮禁用；
+  - `pageZoomMenu`：放大页面 / 缩小页面 / 重置为 100% + 五个预设 75/100/125/150/200（当前打勾）；`showPageZoomButton`：≠100% 时右上角出 `%d%%` 的 pill（28 高、pad 0 8、r7、12px 500、accent.14 底）；`pageZoomFor(d)`：文档自己的 `docZoom` → 打开时的 `baseZoom` → 默认值（每篇文档可各记各的比例）；`canZoomPage(d)` 需要可以调页面宽度且不在缩放弹窗里。
+- **KN 改动**：
+  - `src/lib/store.ts`：`AppState.pageZoom: number`，初始 1；
+  - `src/app/controller.ts`：`Settings.pageZoom: number`，默认值字面量与 fallback 两处都是 1；`parseSettings` 读 `pageZoom: normalizePageZoom(typeof data.pageZoom === "number" ? data.pageZoom : 1)`；boot setState 带 `pageZoom: settings.pageZoom`；新块 `/* ── 页面缩放（ArcMD pagezoom.go:14-158、prefs.go:24-27） ── */`：`PAGE_ZOOM_MIN = 0.5`、`PAGE_ZOOM_MAX = 2`、`PAGE_ZOOM_STEP = 0.1`、`normalizePageZoom(zoom)`（非有限 / ≤0 → 1；pct 夹 50–200 再 /100）、`stepPageZoom(current, delta)`（`normalizePageZoom(current + delta * PAGE_ZOOM_STEP)`）、`setPageZoom(zoom)`（归一化；同值直接返回；`settings = { ...settings, pageZoom: next }`；`setState({ pageZoom: next })`；`void saveSettings()`）、`zoomBy(delta)`（`setPageZoom(stepPageZoom(settings.pageZoom, delta))`）；KnDebug 加 `setPageZoom: (zoom: number) => void;`，`window.__kn` 加 `setPageZoom`；命令面板（group 视图，在编辑区宽度三条之后）新增 `zoom-in`「放大页面」、`zoom-out`「缩小页面」、`zoom-reset`「重置页面缩放为 100%」；
+  - `src/App.tsx`：`const pageZoom = useStore((s) => s.pageZoom)`；根 div 的 style 加 `"--kn-page-zoom": pageZoom`；className 在 `pageZoom !== 1` 时加 `is-page-zoomed`；
+  - `src/components/TitleBar.tsx`：菜单底部（编辑区宽度三档之后）加分隔线 + `<div className="kn-menu-zoom" role="group" aria-label="页面缩放">`：`<Icon name="zoom-in" size={14} />` + `.kn-menu-zoom-label`「页面缩放」+ `.kn-zoom-capsule`（缩小页面 `.kn-zoom-btn` aria-label/title 缩小页面，`disabled={pageZoom <= PAGE_ZOOM_MIN}`，`onClick={() => zoomBy(-1)}`，Icon minus 12.5；重置 `.kn-zoom-reset` 带 `is-modified`，aria-label/title 重置为 100%，`disabled={pageZoom === 1}`，`onClick={() => setPageZoom(1)}`，文字 `{Math.round(pageZoom * 100)}%`；放大页面 `.kn-zoom-btn` aria-label/title 放大页面，`disabled={pageZoom >= PAGE_ZOOM_MAX}`，`onClick={() => zoomBy(1)}`，Icon plus 12.5）；
+  - `src/components/icons.tsx`：IconName 加 `zoom-in`（放大镜内加号），paths 加对应图形；
+  - `src/styles/writing.css`：`.kn-editor .milkdown .ProseMirror { zoom: var(--kn-page-zoom, 1); }`（只缩放正文，不缩放 `.milkdown` 列宽容器，900 / 1160 / none 三档列宽不变）；`.kn-app.is-page-zoomed .kn-editor .milkdown-block-handle { display: none; }`；`.kn-menu-zoom`（flex、gap 8、高 30、12.5px/500）、`.kn-zoom-capsule`（28 高、padding 2、gap 1、r7.5、1px --kn-border、--kn-hover 底）、`.kn-zoom-btn`（25×22、r5.5、透明底；hover --kn-hover；disabled opacity .45）、`.kn-zoom-reset`（min-width 50、高 22、padding 0 6、r5.5、12px/600）、`.kn-zoom-reset.is-modified`（--kn-accent-soft 底、--kn-accent 字）；
+  - 未搬（差异）：不搬 `pageZoomMenu` 的五个预设与右上角 `%` 的 pageZoomButton（只留更多菜单里的 stepper）；ArcMD 每篇文档各记 `docZoom` / `baseZoom`，KN 用一个全局 `settings.pageZoom`；不搬 `canZoomPage` 的分屏 / 图表判断（KN 无分屏）；不搬缩放状态按钮外露的 pill。
+- **断言**：
+  - `scripts/space-check.mjs` **534/534**（+1：controller 的 PAGE_ZOOM_* / normalizePageZoom / stepPageZoom / setPageZoom / zoomBy / settings / parse / boot / KnDebug / 三条命令，store 的 pageZoom，TitleBar 的 kn-menu-zoom 行 + 三个 aria-label + zoomBy±1 + Math.round(pageZoom*100) + 上下限禁用，App 的 `--kn-page-zoom` 与 `is-page-zoomed`，writing.css 的 `.kn-editor .milkdown .ProseMirror { zoom: var(--kn-page-zoom, 1); }` / 不 zoom `.milkdown` / is-page-zoomed 收手柄 / 胶囊与 is-modified 样式，icons 的 `zoom-in`）；
+  - `scripts/geometry-accept.mjs` **76/76**（+7）：更多菜单有「页面缩放」行（放大镜 + 文字 + 28 高胶囊、三个钮 aria-label、100% 时重置钮禁用）；点放大页面 → 110%（.milkdown .ProseMirror 的 CSS zoom = 1.1、菜单不关、百分比钮带 is-modified）；再点 → 120%（步进 10%）且 edSw == edCw（无横向溢出）；点百分比钮 → 100%（zoom 1、重置钮禁用）；`setPageZoom(2)` 上限 200% 后放大钮禁用；`setPageZoom(0.5)` 下限 50% 后缩小钮禁用；回 100% 后 zoom = 1、Esc 收起菜单；
+  - `scripts/smoke-release.mjs` **54/54**（+2）：更多菜单「页面缩放」→ 默认 100% → 点两次放大到 120%（`.milkdown .ProseMirror` 的 CSS zoom = 1.2、菜单不关、edSw == edCw 无横向滚动条、settings.json 含 `pageZoom`）；点「重置为 100%」→ 100%（zoom 1）、settings.json 的 pageZoom 回 1；
+  - 截图：`samples/reports/smoke-zoom.png`（更多菜单底部「页面缩放」行：− 120% ＋，120% 钮强调色底，正文放大 1.2 倍）。
+- **踩坑**：
+  - geometry 首跑 75/76：量到胶囊高 27 而不是 28 —— `kn-pop` 入场动画 scale(0.97) 期间量的 → 在 `.kn-menu-zoom` 的 waitForSelector 后 `waitForTimeout(250)` 再量 → 76/76（同第 15 轮对话框量宽）；
+  - 120% 时编辑区出现横向滚动条：先以为是 `.milkdown` 的 900px 列宽被 zoom 放大 → 试 `max-width: calc(900px / var(--kn-page-zoom, 1))`，但 smoke 截图字节 / 哈希完全一样（无效），且诊断 offenders 发现真凶是 Crepe 的块手柄 `.milkdown-block-handle`（floating-ui 绝对定位）被 flip 到编辑区右外（style left 838.667px → 物理 l 1139、r 1205 > ed 1180）；zoom 从 `.milkdown` 移到 `.milkdown .ProseMirror` 后新鲜 hover 的手柄回到左侧（left -14.8021px），但几何 / 冒烟里 zoom 后仍有残留的旧坐标 → 最终缩放时整体隐藏块手柄（`.kn-app.is-page-zoomed ... display:none`），100% 时照常；观察：100% 时 hover 标题块，floating-ui 的 flip 本来就会把手柄放右侧并让 ed.scrollWidth = 905（关掉 zoom 样式同样如此，是既有现象，不在本轮修）；
+  - 回归首跑 m1-accept EXIT=2「找不到应用页面（期望 http://localhost:1420，调试端口里见到：about:blank, http://tauri.localhost/）」：debug exe 是 `pnpm tauri build --debug` 的内嵌 dist 版（http://tauri.localhost/），而回归脚本连 vite 的 http://localhost:1420 → 用 `cargo build --manifest-path src-tauri\Cargo.toml` 重建 dev exe（18.44s，01:57:24，连 vite）后重跑（同第 12–15 轮做法）。
+- **回归**：15 个脚本全 EXIT=0（`samples/reports/_regress16-*.log`，汇总 `_regress16.log`）：m1-accept 56/56、m2 34/34、m4 28/28、m5 37/37（KN_EXE=1）、m3 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 21/21、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87。首跑 m1 EXIT=2「找不到应用页面（期望 http://localhost:1420，调试端口里见到：about:blank, http://tauri.localhost/）」：debug exe 当时是 `pnpm tauri build --debug` 的内嵌 dist 版，停掉回归后 `cargo build --manifest-path src-tauri\Cargo.toml`（18.44s，01:57:24）重建连 vite 的 dev exe 再跑全过。
+- **收尾**：停旧安装版（PID 105892）→ `$env:KN_NO_OPEN='1'` 下 `cmd /c "echo y| build-setup.bat"`（`samples/reports/_build16.log`，02:02:07 起，release 46.11s）成功；setup `KN_0.1.0_x64-setup.exe` 33,628,804 字节、LastWriteTime 02:03:32、CRC32 0x5925ddca（verify-setup 通过），打包后冒烟 54/54、AGENTS 9/9；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,315,456 字节、02:03:16；02:06:00 启动安装版 PID 104116；`scripts/tmp-*` 清零、agents-check 9/9。
+
+## 80. 页面缩放补全：右上角 % 胶囊与 pageZoomMenu 五预设（ArcMD pagezoom.go:123-177，2026-12-20）
+
+- **目标**：§79 只搬了「更多」菜单里的 − / % / ＋ stepper，登记了两处未搬：`pageZoomMenu` 的五个预设（75 / 100 / 125 / 150 / 200）与缩放 ≠ 100% 时右上角的 `%d%%` 胶囊（`pageZoomButton`）。本轮补齐这两处，让页面缩放的「读数 + 入口」与 ArcMD 一致。
+- **ArcMD 取值**（`internal/app/pagezoom.go`）：
+  - `pageZoomPresets = []float32{0.75, 1.00, 1.25, 1.50, 2.00}`（:14）；
+  - `pageZoomMenuFor(d, m)`（:131-151）：`放大页面`（`zoom >= MaxPageZoom` 禁用）→ `stepPageZoomFor(d, 1)`；`缩小页面`（`zoom <= MinPageZoom` 禁用）→ `stepPageZoomFor(d, -1)`；`重置为 100%`（`zoom == DefaultPageZoom` 禁用）→ `resetPageZoomFor(d)`；`m.Separator()`；五个预设 `fmt.Sprintf("%d%%", percent)`，`menuChoiceItem(m, ..., percent == curPct)` 当前档打勾 → `setPageZoomFor(d, pct)`；
+  - `showPageZoomButton(d) = canZoomPage(d) && pageZoomFor(d) != DefaultPageZoom`（:153-155）；
+  - `pageZoomButton(d)`（:157-177）：tooltip `页面缩放：%d%%`、label 页面缩放；`Height(28)`、`Padding(0,8,0,8)`、`Radius(7)`、居中、`Cursor(CursorPointer)`；底色 `Palette.Accent.Alpha(0.14)`（窗口内）否则玻璃；文字 `%d%%`、`FontSize(12)`、`FontWeight(500)`、`TextColor(Text)`、`NoWrap`。
+- **KN 改动**：
+  - 新文件 `src/components/PageZoomPill.tsx`：`PAGE_ZOOM_PRESETS = [0.75, 1, 1.25, 1.5, 2]`；`PageZoomPill()` 读 `pageZoom`（store），`pct = Math.round(pageZoom * 100)`；100% 时 `return null`；非 100% 渲染 `.kn-zoom-pill-anchor` 容器 + `.kn-zoom-pill` 按钮（`aria-label="页面缩放"`、`aria-haspopup="menu"`、`aria-expanded`、`title={\`页面缩放：${pct}%\`}`、文字 `{pct}%`）；点开 `.kn-menu kn-zoom-pop`（role menu，aria-label 页面缩放）：`role="menuitem"` 的「放大页面」（`disabled={pageZoom >= PAGE_ZOOM_MAX}`，`zoomBy(1)`）/「缩小页面」（`disabled={pageZoom <= PAGE_ZOOM_MIN}`，`zoomBy(-1)`）/「重置为 100%」（`disabled={pageZoom === 1}`，`setPageZoom(1)`）→ `.kn-menu-sep` → 五个 `role="menuitemradio"`、`aria-checked={pct === presetPct}`、`data-zoom-pct` 的预设（`setPageZoom(preset)`，选中档 `.kn-menu-check` 显示 ✓）；点外面 pointerdown 或 Esc 收起；`pageZoom === 1` 时菜单一起关掉；
+  - `src/App.tsx`：import `PageZoomPill`；在工作区、有当前文档、非记忆模式、非首页时挂 `<PageZoomPill />`（`{workspace && active && !inMemory && !homeOpen && <PageZoomPill />}`），位于主区内，绝对定位到编辑区右上角；
+  - `src/styles/writing.css`：`.kn-zoom-pill-anchor`（absolute、top 10、right 14、z-index 6）；`.kn-zoom-pill`（inline-flex 居中、28 高、padding 0 8、border-box、无边框、圆角 7、`--kn-accent-soft` 底、`--kn-text`、12px/500、line-height 1、nowrap、pointer）；`:hover` `--kn-hover`；`.kn-zoom-pop`（top calc(100% + 6px)、left auto、right 0、min-width 150px，贴在胶囊下往左展开）；
+  - `scripts/space-check.mjs` 新增 1 条（535/535）：PageZoomPill 的五个预设数组、aria/label/tooltip、menu/menuitem/menuitemradio/aria-checked/data-zoom-pct、三种禁用条件、100% 返回 null、Esc 收起、App 的 import 与挂载、CSS 的 anchor/pill/pop 规则；
+  - 未搬（差异）：ArcMD 的 zoom 快捷键（Ctrl+= / Ctrl+- / Ctrl+0，`internal/app/keymap.go`）KN 不在键位表里；ArcMD 每篇文档各记 `docZoom` / `baseZoom`，KN 仍是全局 `settings.pageZoom`；`canZoomPage` 的分屏 / 图表判断（KN 无分屏）；ArcMD 专注模式条右侧也会画这个 pill，KN 的胶囊只挂在主区（首页与记忆模式不显示）。
+- **断言**：
+  - `scripts/space-check.mjs` **535/535**（+1：PageZoomPill.tsx 的 PAGE_ZOOM_PRESETS / pill 按钮 aria / pageZoomMenu 的 menuitem + menuitemradio + data-zoom-pct + aria-checked + 三个 disabled 条件 + 100% 返回 null + Esc；App 的 import 与 `{workspace && active && !inMemory && !homeOpen && <PageZoomPill />}`；writing.css 的 anchor / pill / pop）；
+  - `scripts/geometry-accept.mjs` **85/85**（+9）：100% 时无胶囊；更多菜单放大到 110% → Esc → 右上角胶囊「110%」（28 高 / r7 / pad 0 8 / 12px 500 / accent 底 / aria-label 页面缩放 / tooltip 页面缩放：110% / 离主区右 8–20、顶 4–18）；点胶囊 → pageZoomMenu 的 8 个条目与 role（3 menuitem + 5 menuitemradio）、分隔线 1、110% 不在预设里都不勾；点 125% 预设 → pageZoom 1.25、CSS zoom 1.25、胶囊 125%、菜单收起；再开 → 125% 打勾；点缩小页面 → 1.15 / 115%；重置为 100% → pageZoom 1、胶囊与菜单一起消失；`setPageZoom(2)` → 200% 时放大页面禁用、200% 打勾；Esc 收起菜单后胶囊仍在；
+  - `scripts/smoke-release.mjs` **57/57**（+3）：更多菜单放大两次到 120% → Escape → 胶囊「120%」/ label / tooltip / 28 高；点开 pageZoomMenu → 八项（`放大页面 / 缩小页面 / 重置为 100% / 75% / 100% / 125% / 150% / 200%`）都不勾；截图 `samples/reports/smoke-zoom-pill.png`；点 125% 预设 → 1.25、CSS zoom 1.25、胶囊变 125%、菜单收起、settings.json pageZoom 1.25；再开 125% 打勾、点重置为 100% → 1、胶囊与菜单消失、CSS zoom 1；
+  - 截图：`samples/reports/smoke-zoom-pill.png`（右上角 120% 胶囊 + 点开的 pageZoomMenu：放大页面 / 缩小页面 / 重置为 100% / 分隔线 / 75% 100% 125% 150% 200%）。
+- **踩坑**：
+  - 几何首跑 83/85：预设项的 textContent 是 `✓125%`（`.kn-menu-check` 的勾也在文本里），与 `["125%"]` / `["200%"]` 比较失败 → 在新块内把 `(el.textContent ?? "").trim()` 换成 `.replace("✓", "").trim()`（只改新块 5 处 / smoke 3 处）→ 85/85；
+  - smoke 首跑 56/57：「排序方式」的 `sortDefault.names` 为空数组（state.treeSorts 也是 null）——刷新后等 `.kn-tree-row:has-text('note 10.md')` 与展开目录 children 异步补齐之间的竞态（第 14 轮旧断言，非本轮改动，与 pill 无关）；在 `sortDefault` 读取前加 `await sleep(250)`，重跑 57/57。
+- **回归**：15 个脚本全部跑过（逐项日志 `samples/reports/_regress17-*.log`，汇总 `_regress17.log`）：m1-accept 56/56（首跑 55/56，唯一失败是「标签页和活动笔记恢复 — 验收笔记.md / 相对路径图片.md」，单独重跑 56/56，属 m1 重启恢复的既有偶发，与第 13 轮同类）、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 21/21、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87，其余全 EXIT=0。回归前 debug exe 用 `cargo build --manifest-path src-tauri\Cargo.toml` 重建为连 vite 的 dev 版（02:15:38，23,938,560 字节）。
+- **收尾**：停旧安装版 PID 104116 → `$env:KN_NO_OPEN='1'` 下 `cmd /c "echo y| build-setup.bat"`（`samples/reports/_build17.log`，02:21:22 起，02:22:38 结束）BUILD_EXIT=0、verify-setup 通过；setup `KN_0.1.0_x64-setup.exe` **33,628,968 字节**（32.07 MiB）、LastWriteTime 02:22:37、日志 CRC **0x80a03df7**；打包后冒烟 **57/57**、AGENTS **9/9**；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,315,456 字节**、02:22:22；02:24:11 启动安装版 **PID 109832**；`scripts/tmp-*` 清零、agents-check 9/9。
+
+## 81. 页面缩放快捷键 Ctrl+= / Ctrl+- / Ctrl+0 与「更多」菜单 tooltip 键位（ArcMD keymap.go，2026-12-20）
+
+- **目标**：§80 未搬项之一是 ArcMD 的页面缩放快捷键（`internal/app/keymap.go:35-42`、`:72-74`、`:182`、`:191-197`）：Windows 下 `Ctrl+=` 放大页面、`Ctrl+-` 缩小页面、`Ctrl+0` 重置页面缩放；并让更多菜单 / 命令面板的缩放提示跟着当前键位走（`withKey`）。
+- **ArcMD 取值**：
+  - `zoomInDefaults()`：mac（`ui.Cmd == ui.Super`）时 `[Cmd+=, Cmd+Shift+=]`，否则 `[Cmd+=]`；`zoom-out` = `Cmd+-`；`zoom-reset` = `Cmd+0`；bindings 的 label 分别是「放大页面」「缩小页面」「重置页面缩放」。
+  - `keyLabel(id)` 多键位用 " / " 连接；`withKey(tip, id)` 取第一个键位，拼成 `tip + " (" + key + ")"`（没绑就原 tip）；`moremenu.go:413/419/460` 的缩小页面 / 重置为 100% / 放大页面 tooltip 与 `palette.go:813-816` 三条命令的提示都用它。
+- **KN 改动**：
+  - `src/lib/keymap.ts`：`KEYMAP_ACTIONS` 在 `ai` 与 `focus` 之间加三条（group 都是「界面」）：`zoom-in` 放大页面 `Ctrl+=`、`zoom-out` 缩小页面 `Ctrl+-`、`zoom-reset` 重置页面缩放 `Ctrl+0`（keywords 带 zoom in/out/reset、放大/缩小/重置、页面、缩放）。
+  - `src/app/controller.ts`：`KEYMAP_RUNNERS` 加 `"zoom-in": () => zoomBy(1)`、`"zoom-out": () => zoomBy(-1)`、`"zoom-reset": () => setPageZoom(1)`；命令面板三条 zoom 命令各加 `hint: keyHint("zoom-in" | "zoom-out" | "zoom-reset")`（`keyHint` 读 `getState().keymap[actionId]`）。
+  - `src/components/TitleBar.tsx`：import `formatKey`；模块级 `zoomTip(tip, key)` → `key ? `${tip} (${formatKey(key)})` : tip`；`const keymap = useStore((s) => s.keymap)`；三个缩放按钮 title 改成 `zoomTip("缩小页面", keymap["zoom-out"])` / `zoomTip("重置为 100%", keymap["zoom-reset"])` / `zoomTip("放大页面", keymap["zoom-in"])`。
+  - 未搬（差异）：macOS 的 `Cmd+Shift+=` 第二键位（KN 只做 Windows 的 `Ctrl+=`，且键位模型每动作一个键）；`keyLabel` 多键位 " / " 拼接；每文档 `docZoom` / `baseZoom`；`canZoomPage` 的分屏判断；专注模式条上的 pill（同 §80）。
+- **断言**：
+  - `scripts/space-check.mjs` **536/536**（+1）：keymap.ts 三条动作（id/title/group/defaultKey/keywords）、KEYMAP_RUNNERS 三行、三条 `hint: keyHint("zoom-…")`、`zoomTip` 签名与三个 title 表达式。
+  - `scripts/keymap-check.mjs` **22/22**（+1）：三条动作、`resolveKeymap` 三键、`actionForEvent({key:"=",ctrlKey:true})` / `{key:"-",ctrlKey:true}` / `{key:"0",ctrlKey:true}` 命中、`isBindableKey("Ctrl+=")`、`setBinding("zoom-in","Ctrl+Alt+=")` 成功。
+  - `scripts/geometry-accept.mjs` **90/90**（+6）：`Control+=` → 110%、再来一次 → 120%、`Control+-` → 110%、`Control+0` → 100% 且 pill 消失；更多菜单三个按钮 tooltip 带当前键位（`缩小页面 (Ctrl+-)` / `重置为 100% (Ctrl+0)` / `放大页面 (Ctrl+=)`）；`window.__kn.bindKey("zoom-in","Ctrl+Alt+=")` 后新键 → 110%、tooltip 变 `放大页面 (Ctrl+Alt+=)`、旧 `Ctrl+=` 不生效。
+  - `scripts/smoke-release.mjs` **57/57**（未改这条）；`scripts/keymap-accept.mjs` **17/17**（动作 18 行动态计数）。
+- **踩坑**：
+  - geometry 首跑 87/90：三条 tooltip 期望串漏了右括号（真实是 `缩小页面 (Ctrl+-)` / `放大页面 (Ctrl+=)` / `重置为 100% (Ctrl+0)`；改键后 `放大页面 (Ctrl+Alt+=)`）→ 用 `scripts/tmp-zoomkeys-fix.mjs` 给 `zoomMenu.plus`、`zoomTips.plus`、`zoomRebound.tip` 补 `)` → 90/90。
+  - `readSrc` 不归一 CRLF，space-check 只断单行片段。
+- **回归**：15 个脚本全部跑过（逐项日志 `samples/reports/_regress18-*.log`，汇总 `_regress18.log`）：m1-accept 56/56（首跑因 debug exe 是内嵌 dist 的 `pnpm tauri build --debug` 版、找不到 localhost:1420 页面而中断 EXIT=2；`cargo build` 重建 dev exe 后 55/56，唯一失败是既有的「标签页和活动笔记恢复」偶发，再重跑 56/56）、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17（内嵌版首跑 16/17，callout 对比度算出 NaN；dev exe 下 17/17）、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 22/22、organize-check 36/36、workspaces-accept 13/13（内嵌版首跑找不到页面；dev exe 下 13/13）、ai-accept 87/87。
+- **收尾**：停旧安装版 PID 109832 → `$env:KN_NO_OPEN='1'` 下 `cmd /c "echo y| build-setup.bat"`（`samples/reports/_build18.log`，02:39:14 起，02:40:15 结束）BUILD_EXIT=0、release 35.96s、verify-setup 通过；setup `KN_0.1.0_x64-setup.exe` **33,629,809 字节**（32.07 MiB）、LastWriteTime 02:40:15、CRC **0xfb18789b**；打包后冒烟 **57/57**、AGENTS **9/9**；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,315,968 字节**、02:39:58；02:41:13 启动安装版 **PID 109132**；tmp 清零、agents-check 9/9。
+
+## 82. 每篇文档自己的页面缩放（docZoom / baseZoom，ArcMD pagezoom.go:26-38、:78-96、document.go:300，2026-12-20）
+
+- **目标**：§81 未搬项之一——此前的页面缩放是全局一个值，ArcMD 是每篇文档记自己的 `docZoom`，没有时用打开文档时记下的 `baseZoom`（= 当时的默认 `prefs.Zoom()`），再否则默认。
+- **ArcMD 取值**：
+  - `internal/app/pagezoom.go:26-38 pageZoomFor(d)`：`d.hasDocZoom` → `NormalizePageZoom(d.docZoom)`；否则 `d.baseZoom > 0` → `NormalizePageZoom(d.baseZoom)`；否则 `a.defaultPageZoom()`（= prefs.Zoom()）。
+  - `:78-96 setPageZoomFor(d, zoom)`：归一后 `d.hasDocZoom = true; d.docZoom = next; rememberReadingPosition(d)`；当 next ≠ `prefs.Zoom()` 时把 `prefs.PageZoom` 改成 next（100% 写 0）并 `savePrefs`。
+  - `:99-101 stepPageZoomFor(d, delta)`、`:103-110 resetPageZoomFor(d)` 都走同一函数；`pageZoom()` 是当前文档的；`internal/document/document.go:96-98` 字段 `hasDocZoom/docZoom/baseZoom`，`:300` 打开文档时 `d.baseZoom = a.defaultPageZoom()`。`readingpos.go` 把 HasZoom/Zoom 存进阅读位置——KN 没有阅读位置持久化，这里改存 settings。
+- **KN 取舍**：`settings.pageZoom` 仍是默认值（沿用 §80），新增 `settings.docZooms`（绝对路径 → 比例）记每篇的 docZoom；`baseZoom` 是会话级变量 `docZoomBase`（当前载入文档打开时的默认），不落盘——ArcMD 的 baseZoom 也只属于本次打开的 Document。文件改名 / 移动时 `applyPathChange` 同步换 docZooms 的键；删除文档不主动清它的条目（按路径，无害）。
+- **KN 改动**：
+  - `src/lib/store.ts`：AppState 加 `docZooms: Record<string, number>;`，initialState `docZooms: {},`。
+  - `src/app/controller.ts`：Settings 加 `docZooms: Record<string, number>;`；默认 settings 与 fallback 各加 `docZooms: {},`；parseSettings 调 `parseDocZooms(data.docZooms)`（只收有限数值，`normalizePageZoom` 归一）；新增 `export function pageZoomFor(path: string | null): number`（docZooms → `docZoomBase` → `settings.pageZoom`）、`let docZoomBase = 1`、`function applyDocZoom(path)`（没有 docZoom 的文档在载入时记下 `docZoomBase = normalizePageZoom(settings.pageZoom)`，然后 setState pageZoom）；`setPageZoom(zoom)` 同时写 `state.docZooms[docPath]`、`settings.docZooms` 和默认 `settings.pageZoom`；`zoomBy(delta)` 改用 `getState().pageZoom`（当前文档）步进；boot setState 加 `docZooms: settings.docZooms`；调用 applyDocZoom：doSync 成功（path）/ 失败（null）、adoptUntitled（path）、冲突另存（candidate）、closeVault（null）；`applyPathChange` 里 docZooms 的键按 replace 重映射并把新对象写回 settings.docZooms + saveSettings。
+  - 没有改界面：更多菜单 / 胶囊 / 快捷键读的都是 `state.pageZoom`，现在它就是当前文档的有效缩放。
+- **断言**：
+  - `scripts/space-check.mjs` **537/537**（+1）：docZooms 字段与 `parseDocZooms`、`pageZoomFor` 签名、setPageZoom 里 `nextDocZooms`、zoomBy 用 `getState().pageZoom`、boot `docZooms: settings.docZooms`、`applyDocZoom(` 出现 ≥6 次、applyPathChange 的 docZooms 重映射；并同步两条旧 boot setState 断言（空间图标 #6、空间重命名 #7）加 docZooms。
+  - `scripts/geometry-accept.mjs` **91/91**（+1）：「每篇文档自己的页面缩放…」正文.md 125% → 新开 嵌套.md 打开即 125%（baseZoom）→ 嵌套调 150% → 回正文仍是 125%（自己的 docZoom）→ 回嵌套 150% → 嵌套重置 100% 后正文仍 125% → 复位；detail `{"zoomDocOpen":{"zoom":1.25,"docZooms":{"D:\\kn\\samples\\geometry-vault\\正文.md":1.25}},"zoomDocBack":1.25,"zoomDocNested":1.5,"zoomDocFinal":1.25,"zoomDocClean":1}`。
+  - `scripts/smoke-release.mjs` **57/57**（未改断言）；`pnpm exec tsc --noEmit` 0；`pnpm build` ✓ 1.77s；`pnpm tauri build --debug` ✓（debug exe 54,646,272 字节 02:47:34，内嵌 dist 跑 geometry/smoke）。
+- **踩坑**：
+  - 首版把 baseZoom 写成按路径的 Map、记整个会话；后来改回「跟着载入重记」的一个变量 `docZoomBase`——ArcMD 的 baseZoom 是 Document 的字段、每次打开文档时取当时的 default；若沿用旧 Map 值，早先打开过的文档在默认值变了以后重开还会拿旧默认。
+  - space-check 首跑 535/537：两条旧断言（空间图标 / 空间重命名）硬编码了 boot `setState` 整串，加了 `docZooms: settings.docZooms` 后对不上 → 同步改两处 → 537/537。
+- **回归**：15 个脚本全部跑过（逐项日志 `samples/reports/_regress19-*.log`，汇总 `_regress19.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 22/22、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1），全部 EXIT=0。回归前用 `cargo build --manifest-path src-tauri\Cargo.toml` 重建 dev exe（02:49:24，23,938,560 字节，连 vite 1420），跑前把系统光标移到屏幕中部 (660,480) 避免 rightPeek。
+- **收尾**：停旧安装版 PID 109132 → `$env:KN_NO_OPEN='1'` 下 `cmd /c "echo y| build-setup.bat"`（`samples/reports/_build19.log`，02:54:11 起，02:55:51 结束）BUILD_EXIT=0、release 36.41s、verify-setup 通过（32.07 MiB，CRC 0xefabee3f）；打包后冒烟 **57/57**、AGENTS **9/9**；setup `KN_0.1.0_x64-setup.exe` **33,630,315 字节**（32.07 MiB）、LastWriteTime 02:55:13；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,315,968 字节**、02:54:56；02:56:48 启动安装版 **PID 112116**。tmp 清零、agents-check 9/9。
+- **未搬**：ArcMD 的 readingPosition 里记每文档的缩放（HasZoom/Zoom）→ KN 只记在 settings.docZooms、不随阅读位置；`canZoomPage` 的 modal / 分屏判断（同 §80/§81）；macOS 的 `Cmd+Shift+=` 第二键位。
+
+## 83. 命令面板空查询的「最近」= 最近展示过的文档（ArcMD recentPlaces，2026-12-20）
+
+- **目标**：§82 未搬项之一——命令面板空查询时最前面那 4 条「最近」原来按修改时间取 `notes.slice(0, IDLE_RECENT)`；ArcMD 的「最近」是**最近展示过的文档**（导航历史倒序，排除当前这篇）。
+- **ArcMD 取值**：
+  - `internal/app/search.go:857-875 recentPlaces(n)`：注释「the documents last shown, newest first, without the open one, at most n」；`seen[a.doc]`，从 `a.history` 尾部往前扫，跳过 `seen` 与已经关掉的 space，凑满 n 篇为止。
+  - `internal/app/palette.go:962-971 idleResults`：`for _, p := range a.recentPlaces(recentLimit)`（`recentLimit = 4`，:959-960）→ 每篇一条 kind「最近」动作，接着最近命令 → 其余命令 → 非命令动作 → 截 `paletteLimit`。
+- **KN 取舍**：KN 的「展示历史」是 controller 的 `navStack`（`openFile` 时记；`goBack/goForward` 走 openFile 但 `navGoing` 时不重复记；新打开截断前进分支）；`recentDocPlaces(limit)` 从 `navStack` 尾倒序扫，用 `active ?? docPath` 排除当前这篇，`isWithin(vault, path)` 滤掉库外路径，再用 `notes` 的小写路径表查回索引里仍存在的文档（不在索引里的跳过）；最多 4 篇。`navStack` 不持久化、切库不清——KN 重启后「最近」为空（ArcMD 的 `a.history` 同样是会话内内存）。
+- **KN 改动**：
+  - `src/app/controller.ts`：`goForward()` 之后新增 `export function recentDocPlaces(limit: number): string[]`：`const { vault, active, docPath, notes } = getState(); if (!vault) return [];`、`const byKey = new Map(notes.map((note) => [note.path.toLowerCase(), note.path]));`、`const seen = new Set<string>();`、`const current = (active ?? docPath ?? "").toLowerCase(); if (current) seen.add(current);`、`for (let i = navStack.length - 1; i >= 0 && out.length < limit; i--) { const path = navStack[i]; const key = path.toLowerCase(); if (seen.has(key) || !isWithin(vault, path)) continue; const known = byKey.get(key); if (!known) continue; seen.add(key); out.push(known); } return out;`。
+  - `src/components/Palette.tsx`：import `recentDocPlaces`；文件头 idle 顺序改成「最近展示过的文档（导航历史倒序、不含当前这篇，最多 4 篇，palette.go:962-971 / search.go:857-875）」；空查询分支 `const byPath = new Map(notes.map((note) => [note.path, note])); const recent: NoteSummary[] = []; for (const path of recentDocPlaces(IDLE_RECENT)) { const note = byPath.get(path); if (note) recent.push(note); }`（原来的 `notes.slice(0, IDLE_RECENT)` 删掉）；「最近」kind 标签、`shown` 集合与后面的命令/文档/空间不变。
+- **断言**：
+  - `scripts/space-check.mjs` **538/538**（+1）：`recentDocPlaces(limit: number): string[]` 签名 / `for (let i = navStack.length - 1; i >= 0 && out.length < limit; i--)` / `if (seen.has(key) || !isWithin(vault, path)) continue;` / `byKey` 小写路径表 / `(active ?? docPath ?? "").toLowerCase()` / `const known = byKey.get(key);`；Palette 调 `recentDocPlaces(IDLE_RECENT)`、`byPath` Map、且不再有 `const recent = notes.slice(0, IDLE_RECENT);`。
+  - `scripts/smoke-release.mjs` **59/59**（+2）：依次 `openFile(冒烟.md)`、`openFile(第二篇.md)`、`openFile(归档/嵌套.md)` 后打开命令面板，kind「最近」四行是 第二篇 → 冒烟 → 改名冒烟 → 快捷键新建（不含当前 嵌套）；点第一条「最近」打开 第二篇、面板关掉；再开面板，最近行变成 嵌套 → 冒烟 → 改名冒烟 → 快捷键新建（不含现在的 第二篇）。截图 `samples/reports/smoke-recentplaces.png`。
+  - `scripts/geometry-accept.mjs` **91/91**（未改断言）；`pnpm exec tsc --noEmit` 0；`pnpm build` ✓ 1.74s。
+- **踩坑**：无（实现、space-check 538/538、smoke 59/59、geometry 91/91 首跑全过）。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress20-*.log`，汇总 `_regress20.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 22/22、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）；m1 跑前系统光标归位（660,480）。
+- **收尾**：停旧安装版 PID 112116 → `$env:KN_NO_OPEN='1'` 下 `cmd /c "echo y| build-setup.bat"`（`samples/reports/_build20.log`，03:14:35 起，03:16:17 结束）BUILD_EXIT=0、release 37.44s、verify-setup 通过（32.07 MiB，CRC 0x007fe027）；打包后冒烟 **59/59**、AGENTS **9/9**；setup `KN_0.1.0_x64-setup.exe` **33,630,443 字节**（32.07 MiB）、03:15:38；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,315,968 字节**、03:15:22；**03:16:43 启动安装版 PID 112868**（运行中）；tmp 清零。
+- **未搬**：ArcMD 的 `a.history` 是 App 维护的展示历史（还会在切空间/关闭文档等动作时更新）；KN 只记 `openFile` 的 navStack、不持久化；palette 的 fuzzy / 最近命令 +12 加权（§73）、插件 kind 仍未搬；`recentPlaces` 的 n 篇上限在 KN 固定为 `IDLE_RECENT = 4`（同 ArcMD `recentLimit = 4`）。
+
+
+## 84. 收藏瓷砖右键菜单（ArcMD favorites.go:293-312，2026-12-20）
+
+- **目标**：§76 未搬项之一——侧栏收藏瓷砖原来只能点击打开，没有右键菜单；ArcMD 的收藏瓷砖右键 `contextMenu(tile, …)`（`internal/app/favorites.go:293-312`）。
+- **ArcMD 取值**：`internal/app/favorites.go:293-312`：`contextMenu(tile, func(m *editor.PopupMenu) { … })` 依次是「在分屏中打开」（:295）、「重命名…」（:298 → `renameIn`）、「复制」Cmd+C（:301 → copyEntries）、「从收藏中移除」（:304 → `toggleFavorite`）、`m.Separator()`（:307）、`copyPathMenuItems`（:308 → 复制相对路径 / 复制绝对路径）、「在资源管理器中显示」（:309 → revealIn）；:290-292 正在改名的 tile 在 `renameUnder(tile)`（:327-345）下挂卡片，200 宽、浮在瓷砖下 6，Enter 或失焦采纳、Esc 放弃。
+- **KN 改动**：
+  - `src/components/Sidebar.tsx`：`MenuState` 加 `favorite?: { path: string; title: string }`；新增 `favoriteRenaming` state；`<Favorites>` 接 `renaming` / `onRenameDone` / `onMenu`；菜单 JSX 在 space 与树分支之间插 favorite 分支：重命名…、从收藏中移除、分隔线、复制相对路径、复制绝对路径、在资源管理器中显示（沿用 `copyEntryPath` / `revealInExplorer`）；`FavoriteTile` 外包 `.kn-favorite-cell`，button 加 `data-path` 与 onContextMenu；新增 `FavoriteRename` 行内输入（aria-label「收藏名称」，Enter 或失焦 commit → `renameNode`，Esc 放弃）。
+  - `src/styles/space.css`：`.kn-favorite-cell{position:relative;min-width:0}`、`.kn-favorite-rename`（absolute、`top: calc(100% + 6px)`、left 0、z-index 30、200 宽、28 高、6 圆角、`--kn-raised` 底、12.5px）、`:focus` 强调色边框；`.kn-favorite-tile` 加 `width: 100%; box-sizing: border-box;`。
+- **未搬**：「在分屏中打开」（KN 无分屏）、「复制」Cmd+C（KN 无条目剪贴板，§76）；外部空间条目（ArcMD 在 sp==nil 时禁用这几项，KN 无外部空间）。
+- **断言**：`scripts/space-check.mjs` **539/539**（+1；同步 reveal check 三入口→四入口）；`scripts/geometry-accept.mjs` **92/92**（+1：打开侧栏 → 收藏正文.md → 瓷砖 ≥100 宽 / 47 高 / r13 → 右键 5 项顺序 + 1 分隔线 → 截图 geometry-favmenu.png → Esc → 取消收藏 → 收侧栏）；`scripts/smoke-release.mjs` **62/62**（+3：右键菜单项与复制相对路径/显示注入点；重命名… 输入卡 →「收藏改名」→ 磁盘与收藏改到 收藏改名.md 再改回；从收藏中移除）；`pnpm exec tsc --noEmit` 0；`pnpm build` ✓。
+- **踩坑**：
+  - `.kn-favorite-cell` 包住按钮（grid item）后 button 不再被 grid stretch，宽度掉到 30 → `.kn-favorite-tile` 加 `width: 100%; box-sizing: border-box;`（探针实测 30 → 240）。
+  - geometry 量首页时把侧栏收起了（`toggleSidebar()`），这条检查要先确认 `sidebarOpen` 并打开、量完恢复。
+  - smoke 重命名后 `refreshDir` 是异步的：等 favorites 含新路径后还要等 `.kn-favorite-tile` 文本出现「收藏改名」再读 tile（否则 tiles 为空）。
+  - space-check 模板字符串生成的正则里 `\.` / `\{` / `[\s\S]` 反斜杠要双写（生成出 `[sS]` 首跑 537/539）。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress21-*.log`，汇总 `_regress21.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 22/22、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）；跑前系统光标归位 (660,480)，debug exe 为 02:49:24 的 dev 版（连 vite 1420）。
+- **收尾**：停旧安装版 PID 112868 → `$env:KN_NO_OPEN='1'` 下 `cmd /c "echo y| build-setup.bat"`（`samples/reports/_build21.log`，03:40:25 起，03:42:10 结束，末行「完成，窗口自动关闭」）release 37.36s、verify-setup 通过（32.07 MiB，CRC 0x4d42bc9f）；打包后冒烟 **62/62**、AGENTS **9/9**；setup `KN_0.1.0_x64-setup.exe` **33,629,443 字节**（32.07 MiB）、03:41:28；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,316,480 字节**、03:41:10；**03:42:35 启动安装版 PID 110984**（运行中）。tmp 清零、agents-check 9/9。
+
+## 85. 命令面板模糊打分（ArcMD internal/fuzzy/fuzzy.go 的字面部分，2026-12-20）
+
+- **目标**：§73/§77/§83 未搬项——命令面板查询原来只做 `toLowerCase().includes()` 包含匹配（无打分、无排序）；本轮照 ArcMD `internal/app/palette.go:878-948` + `internal/fuzzy/fuzzy.go:14-134` 换成字面子序列模糊打分：连击 / 串首 / 词首加分，双词 AND + 整串顺序奖励，标题 +5000、标题 / 提示分词分派，最近命令 +12，按分数降序稳定排序。拼音部分没搬（KN 没有拼音库）。
+- **ArcMD 取值**：
+  - `internal/fuzzy/fuzzy.go:14-44 Score(query, s)`：query 小写去首尾空白；空 → (0,true)；`fields := strings.Fields(query)`；单 token → `scoreToken`；多 token 逐个 `scoreToken` 都中才累加；最后再 `scoreToken(query, s)`（整串含空格）中则 `total += 500 + seq/4`。
+  - `fuzzy.go:46-75 ScoreWithHint(query, title, hint)`：先 `Score(query, title)` 整串命中 → `分 + 5000`；否则每个 token 各自 `scoreToken(tok, title)` / `scoreToken(tok, hint)`：标题中 +300、否则只取 hint 分的一半（`sh/2`）；两边都不中 → 不命中。
+  - `fuzzy.go:101-134 scoreLiteral(query, s)`：`ls := strings.ToLower(s)`，按 rune 前扫：匹配前进、run++、`score += 1 + run*2`；i==0 再加 8；否则 `!unicode.IsLetter(prev) && !unicode.IsDigit(prev)` 再加 5；不匹配 run=0；没吃完 query 不中；命中 `score*100 - len(s)`（字节长度）。`scoreToken`（:77-95）对含汉字的字符串还会和拼音分比较（`pinyin.HasHanzi/ScoreToken`、字面 +1000）——**没搬**。
+  - `internal/app/palette.go:878-948 results()`：有查询时文档走 `fuzzy.ScoreWithHint(q, title, hint)`、其它 action 走 `fuzzy.Score(q, title)`，不中且 keywords 非空再 `fuzzy.ScoreWithHint(q, title, keywords)`；`slices.Contains(prefs.RecentCommands, act.title)` 的给 `score += recentBonus`（:944-948，=12）；`slices.SortStableFunc` 按 score 降序；之后才拼 textHits。
+- **KN 改动**：
+  - 新 `src/lib/fuzzy.ts`（LF）：`FuzzyResult { score; ok }`、`FUZZY_RECENT_BONUS = 12`、`fuzzyScore(query, s)`、`fuzzyScoreWithHint(query, title, hint)`、内部 `scoreToken` / `scoreLiteral`（Go 的字节长度换成码点数、`strings.Fields` 换成 `split(/\s+/)`、`unicode.IsLetter/IsDigit` 换成 `/[\p{L}\p{N}]/u`；拼音没搬）。
+  - `src/components/Palette.tsx`：import 换成 fuzzy 三件套（删 `rankNotes` import；`[[` 补全的 suggest.ts 不动）；`titleMatches` 用 `fuzzyScoreWithHint(q, note.title, note.rel)` 打分、按 score 降序 order 升序稳定排、取前 20；`commands` useMemo：空查询保持原来的「最近命令置顶 + 其余按 getCommands 原顺序」，有查询时 `fuzzyScore(q, command.title)` → 不中再 `fuzzyScoreWithHint(q, command.title, command.keywords)` → 命中最近 +FUZZY_RECENT_BONUS → `scored.sort((a, b) => b.score - a.score || a.order - b.order)`；`spaces` 有查询时 `fuzzyScore(q, space.title)` 打分排序；文档 → 命令 → 空间 → 正文命中的分组顺序不变。
+- **断言**：
+  - 新 `scripts/fuzzy-check.mjs` **15/15**：空查询中 0 分；xyz 不中；dn → Daily notes 1889、Random thoughts and 581 且前者高；new → New note 2292 / Renew subscription 1482；日记 → 我的日记本 795；大小写；notes daily 8278 / daily notes 12675（整串 +500+分/4）；daily missing 不中；d n → 2975；ScoreWithHint 报 5298 / 杂 549 / 杂 报 1147；空提示不中；+12。
+  - `scripts/space-check.mjs` **540/540**（+1，同步空间 kind 一条断言去掉旧 includes）；`scripts/smoke-release.mjs` **65/65**（+3：快笔 → 命令首项 快速切换笔记；快建 → 文档首项 快捷键新建；新建 → 前四条命令 新建笔记 / 新建库… / 新建笔记… / 从模板新建笔记…，截图 `samples/reports/smoke-fuzzy.png`）；`scripts/geometry-accept.mjs` **92/92**（未改）；`pnpm exec tsc --noEmit` 0；`pnpm build` ✓ 1.77s。
+- **踩坑**：smoke 的截图路径写了 `path.join(reports, …)`，但 smoke-release.mjs 没有 `path` import（只有 `join(root, …)`）→ 首跑 ReferenceError 后改成 `join(root, "samples", "reports", "smoke-fuzzy.png")`。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress22-*.log`，汇总 `_regress22.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 22/22、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）；回归用的是 `cargo build` 的 dev exe（03:51:25，23,938,560 字节，连 vite 1420），跑前把系统光标归位到 (660,480)。
+- **收尾**：停旧安装版 PID 110984 → `$env:KN_NO_OPEN='1'` 下 `cmd /c "echo y| build-setup.bat"`（`samples/reports/_build22.log`，03:55:30 起，03:57:18 结束，末行「完成，窗口自动关闭」）BUILD_EXIT=0、release 37.26s、verify-setup 通过（32.07 MiB，CRC 0x8b709500）、打包后冒烟 **65/65**、AGENTS **9/9**；setup `KN_0.1.0_x64-setup.exe` **33,631,237 字节**、03:56:34；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,316,992 字节**、03:56:18；03:57:34 启动安装版 **PID 115668**；`scripts/tmp-*` 清零。
+- **未搬**：拼音（`fuzzy.go:77-95` 的 HasHanzi / pinyin.ScoreToken，104 KB 字表；声母缩写 / 全拼查中文标题不命中）；Go 用字节长度、这里用码点数（只影响极少数平分）；文档 / 命令 / 空间的分组顺序没照 ArcMD 混排（同分也不跨组）；最近命令按 id 的 rank 集合判最近（ArcMD 按 title 含在 RecentCommands 里）；fuzzy_test.go 的拼音用例不搬。
+
+## 86. 热力档按空间首色 HSB 着色 + 选中某天后其余有更新的格淡出（ArcMD theme.go:2153-2192 spaceDeskHeatPalette，2026-12-20）
+
+- **目标**：§70 未搬项「按空间强调色 HSB 着色的热力档」。写作足迹热力卡的 5 档原来只有无彩 greens 两套（浅 `#ebedf0`…`#216e39`、深 `#2a2e37`…`#39d353`），不随空间强调色；本轮照 ArcMD `internal/app/theme.go:2153-2192 spaceDeskHeatPalette` 改成按空间首色 HSB 生成 5 档 + 边框色（写进 `--kn-heat-0..4` / `--kn-heat-border`），并补上 ArcMD `spacehome.go:2646-2648` 的「选中某天后其它有更新的格朝 heat[0] 混 45%」。
+- **ArcMD 取值**：
+  - `theme.go:2153-2192 spaceDeskHeatPalette(rawHex, intensity, dark, ink)`：`chromatic := s >= 0.12 && intensity >= 0.08`（HSB 的 S 来自 `space.HSB(space.Components(rawHex))`，`Components` 非法 hex → 0.5/0.5/0.5）。
+  - 不 chromatic：浅 `#EBEDF0 / #9BE9A8 / #40C463 / #30A14E / #216E39`、边框 `rgba(27,31,35,0.10)`；深 `#2A2E37 / #0E4429 / #006D32 / #26A641 / #39D353`、边框 `rgba(255,255,255,0.08)`。
+  - 浅色 chromatic：`tintSoft = FromHSB(h, .22, .90)`，`heat[0] = #EBEDF0.Mix(tintSoft, 0.28)`、`heat[1..4] = FromHSB(h, {.34/.56/.70/.78}, {.91/.80/.65/.46})`，边框 `ink.Alpha(0.11)`。
+  - 深色 chromatic：`tintDark = FromHSB(h, .22, .28)`，`heat[0] = #2A2D36.Mix(tintDark, 0.24)`、`heat[1..4] = FromHSB(h, {.54/.62/.68/.62}, {.38/.54/.72/.88})`，边框 `rgba(255,255,255,0.08)`。
+  - 调用：`theme.go:2195-2202`（dark，ink `#ECEEF2`）、`:2270`（light，ink 为空间墨色）；`theme.go:2092-2129` 的 `spaceDeskPalette` 里 `heat [5]style.Color` / `heatBorder style.Color`。ArcMD 的 `l.Accent` 来自 `space.Theme.light()/dark()`（`space/theme.go` 的 `liftForLight` / `Shade(c, 0.064)`）而不是原始首色，KN 直接用 `theme.colors[0]` 原始首色（不搬 lift / shade，登记差异）。
+  - `spacehome.go:2646-2648`：`if cellData.level > 0 && !dateWithinRange(cellData.date, rangeStart, rangeEnd) { fill = fill.Mix(pal.heat[0], 0.45) }`；`homeRangeBounds`（`:1463-1470`）选中某天时区间就是该天（今天 / 本月 / 默认各有区间）。
+  - `internal/space/theme.go:312-378`：`Components` / `HexOf`（`math.Round(clamp01(v)*255)`）/ `HSB` / `FromHSB`（h 归一到 [0,360) 再 /60，六段分支）。
+- **KN 改动**：
+  - `src/lib/spaceTheme.ts`：新 `hsbOf` / `fromHsb` / `hexOfChannels`、`export interface SpaceHeatPalette { colors: [string,string,string,string,string]; border: string; chromatic: boolean }`、`export function spaceDeskHeatPalette(rawHex: string, intensity: number, dark: boolean, ink: string): SpaceHeatPalette`（逐行照上面）；`spaceCssVars` 在 `deriveSpace` 后算 `const heat = spaceDeskHeatPalette(clean.colors[0] ?? "", clean.intensity, look.dark, look.ink);`，返回对象追加 `"--kn-heat-0"`..`"--kn-heat-4"` 与 `"--kn-heat-border"`（写进 html 的 inline style，优先于 CSS 选择器）。KN 的 `intensity` 本来就是 0–1（`AppearanceDialog.tsx:239-242` 显示 `×100%`），直接透传。
+  - `src/styles/space.css`：热力档色块从写死的 `#ebedf0` 等换成 `var(--kn-heat-0..4)`；`:root` 与 `html.dark, html[data-space-dark="1"]` 的 `--kn-heat-0..4`、`--kn-heat-border` 仍留无彩 greens 兜底（`#ebedf0…#216e39` / `#2a2e37…#39d353`）——没有空间主题（无色 / 低浓度）时同 ArcMD 的 chromatic=false 分支。
+  - `src/components/Home.tsx`：`.kn-heat-cell` 的 inline style 增加 `...(selectedDay !== null && cell.date !== selectedDay && cell.level > 0 ? { background: 'color-mix(in srgb, var(--kn-heat-${cell.level}) 55%, var(--kn-heat-0))' } : {})`（ArcMD 的 `Mix(heat[0], 0.45)`）。
+- **断言**：
+  - `scripts/space-check.mjs` **541/541**（+1）：`spaceDeskHeatPalette` 的 `#6CBAD9` 浅 `#dbe7ed…#1a5b75`（边框 `rgba(28, 28, 28, 0.11)`）/ 深 `#2d323a…#55b9e0`、`#F29BBB` 浅 `#eadde4…#751a3b` 且尾档与蓝不同、纯白与浓度 0.05 退回无彩 greens；`spaceCssVars` 的 `--kn-heat-0/-4/-border`、colors 为空时 `--kn-heat-4 === "#216e39"`；Home 的 color-mix 公式与条件。旧的「无彩热力两套」check 同步改成 `--kn-heat-*` 变量断言。
+  - `scripts/geometry-accept.mjs` **94/94**（+2）：① 首页点开足迹卡后 5 个 `.kn-heat-swatch` 的 computed 背景 = html 上 `--kn-heat-0..4` 的解析值（运行在深色阶段：`#2d323a / #2d5261 / #34718a / #3b94b8 / #55b9e0`，解析成 `rgb(45, 50, 58)`…），不是无彩 `rgb(235, 237, 240)` / `rgb(42, 46, 55)`，`--kn-heat-border` 是 rgba；② 把 `嵌套.md` 写一笔并把 mtime 拨到昨天（等 `state.notes` 的 mtimeMs 变成昨天）→ 点今天 → 唯一被淡出的是昨天那格（`kn-heat-l1`），inline `background` 为 `color-mix(in srgb, var(--kn-heat-1) 55%, var(--kn-heat-0))`，选中格 `style.background === ""`，`dimmed === 1`；再写回原内容 + 原 mtime 等索引恢复；截图 `samples/reports/geometry-heat-tint.png`。
+  - `scripts/smoke-release.mjs` **65/65**（不改断言，回归通过）。
+- **踩坑**：
+  - 只 `fsp.utimes` 不会刷新前端：`index.rs:1094-1096` 在 `old.content == note.content` 时只 `insert_note` 就 `continue`，不 emit `vault-changed`（探针 `tmp-heat-probe2.mjs`：utimes 3 秒后 `state.notes` 的 mtimeMs 仍是旧值）。→ 同时写一笔内容再 utimes，watcher 才会读了新 mtime 并推送。geometry 首跑（只 utimes）超时 `page.waitForFunction: Timeout 8000ms exceeded`（`_geometry-heat.log`，89/89 后抛出）。
+  - 数值不能靠猜：独立用 go1.25.5 跑的 HSB / FromHSB 中间值（`%TEMP%\heatgo\main.go`，手抄 `space.HSB` 等纯函数）与 TS 实现逐项一致；ArcMD 完整 `go test` 跑不了（`go.mod` 要 go ≥ 1.27.5，`GOTOOLCHAIN=local` 报版本不足、下载要 GOSUMDB），在 ArcMD 副本里留的 `internal/app/zz_tmp_heat_test.go` 已删。
+  - space-check 的模板字符串里写 `\${cell.level}` 要转义，正则需要双写。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress23-*.log`，汇总 `_regress23.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 22/22、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87。回归前 `cargo build --manifest-path src-tauri\Cargo.toml` 重建 dev exe（连 vite 1420；04:10:35、23,938,560 字节），跑前把系统光标归位（660,480）。
+- **收尾**：停旧安装版 PID 115668 → `$env:KN_NO_OPEN='1'` 下 `echo y| build-setup.bat > samples\reports\_build23.log 2>&1`（04:14:27→04:16:16，388 行）：release `Finished release profile [optimized] target(s) in 39.74s`、`verify-setup` 通过（32.07 MiB，CRC 0xeccdd2e9）、打包后冒烟 **65/65**、AGENTS **9/9**、末行「完成，窗口自动关闭」。setup `D:\kn\src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` 33,632,465 字节、04:15:32。静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,317,504 字节、04:15:16；04:16:30 启动安装版 **PID 112740**。收工 `scripts/tmp-*` 0、无占位、agents-check 9/9。
+- **未搬**：写作范围 / 月份区间选中后的淡出（只做了「选中某一天」）；ArcMD `space.Theme.light()/dark()` 的 `liftForLight` / `Shade(c, 0.064)` 换算后的 accent（KN 用原始首色，取色可能偏亮/偏暗一点）；`dark` 色板取 `look.dark`（太阳阶段）与 ArcMD 同源但未逐项对拍。
+
+## 87. 空间图标选择器的 emoji 目录换成 ArcMD 全量（emojidata.go，1870 条，2026-12-20）
+
+- **目标**：把 §69/§77 未搬的「ArcMD 全量 emoji 目录没搬（KN 只留 148 个常用）」补上：空间图标浮层的表情页换成 ArcMD `internal/app/emojidata.go` 的全量目录（8 类 1870 条，Unicode 顺序、英文名照抄），搜索规则本来就是每词包含，不改。
+- **ArcMD 取值**：
+  - `internal/app/emojidata.go`（35,313 字节）：文件头「Code generated from Cra's emoji catalog (MIT, Copyright (c) 2026 Victor Kildahl), itself made from Unicode's emoji-test.txt 17.0 with emoji up to 15.0. DO NOT EDIT.」；`var emojiData = []struct{ id, lines string }{…}` 8 类，一行一个 `"<emoji> <英文名>"`，类内按 Unicode 顺序。逐类条数：smileys 529 / nature 157 / food 128 / activities 85 / travel 218 / objects 261 / symbols 223 / flags 269，共 **1870**。
+  - `internal/app/spaceicons.go:44-58 init()`：`for _, d := range emojiData` → `first: len(emojiAll)`（8 类 first = 0 / 529 / 686 / 814 / 899 / 1117 / 1378 / 1601）→ `strings.SplitSeq(d.lines, "\n")` 每行 `strings.Cut(line, " ")` 分出 emoji 与 name。`:60-80 searchEmoji`：`strings.Fields(strings.ToLower(query))`，空查询返回 nil（KN 空查询返回全部，是既有更友好的差异），否则每词都 `strings.Contains(e.name, w)`。
+  - 名字举例：`🌱 seedling`（旧 KN 写 `"seedling sprout"`）、`☕ hot beverage`（旧 KN 写 `"coffee"`）、`😀 grinning face`、`🏳️‍🌈 rainbow flag`、`👨‍👩‍👦 family: man, woman, boy`。
+- **KN 改动**：
+  - `src/lib/spaceIcons.ts`：`RAW` 从 148 条换成 1870 条（文件 296 → 2020 行，约 69 KB）；8 类的中文名与分类条 glyph 沿用 KN 原值（表情 😀 / 自然 🌿 / 食物 ☕ / 活动 🏆 / 旅行 🚗 / 物品 🎁 / 符号 ❤️ / 旗帜 🚩）；`SPACE_EMOJI` / `SPACE_EMOJI_CATEGORIES` 的构造与 `searchSpaceEmoji` 不动（三档图标、24 个 symbol 不动）。文件头注释改成「目录是 ArcMD 的全量 emoji 目录（emojidata.go…）」。
+  - 解析脚本 `scripts/tmp-emoji-parse.mjs` → `tmp-emoji-parsed.json` → `tmp-emoji-full.mjs`（用 Node 正则拆 8 个 `{"id", "lines"}`，整段当作一个 JSON 字符串解码后按 \n 切、首空格切；临时文件用完已删）。
+- **断言**：
+  - `scripts/space-check.mjs` **542/542**（+1）：`await import("../src/lib/spaceIcons.ts")` 直接读运行期模块——`SPACE_EMOJI.length === 1870`、8 类 first 串 `smileys:0,nature:529,food:686,activities:814,travel:899,objects:1117,symbols:1378,flags:1601`、`[0]` 是 `😀 / grinning face`、`[1869].cat === "flags"`、`searchSpaceEmoji("seedling") → 🌱`、`("hot beverage") → ☕`、`("grinning face").length === 5`、`("coffee").length === 0`；旧的源串断言 `["🌱","seedling sprout"]` / `["☕","coffee"]` 同步改成全量名。
+  - `scripts/geometry-accept.mjs` **95/95**（+1）：打开空间图标浮层后 `.kn-icon-cell` 数从 `> 100` 改成 `=== 1870`（全量都渲染在 DOM）；搜索框填 `hot beverage` → 一个 ☕；新增「多词要每个词都出现」：填 `grinning face` → `["😀","😃","😄","😆","😅"]`；再 `seedling` → 🌱 后点选、回显照旧通过。截图 `samples/reports/geometry-spaceicon.png`。
+  - `scripts/smoke-release.mjs` **65/65**（不改断言）。
+  - `pnpm exec tsc --noEmit` 0；`pnpm build` 1.81s。
+- **踩坑**：
+  - 旧断言用的是 KN 缩短名：`coffee` 搜不到任何东西（ArcMD 名叫 `hot beverage`），`seedling sprout` 也要改成 `seedling`——换数据源必须先把名字类断言全部换掉（`grep coffee\|seedling` 只有 space-check 与 geometry 两处）。
+  - 本机 Windows 的 Segoe UI Emoji 字体不含 Unicode 14/15 的新 emoji（截图中 🫠 / 🫩 等约 20 个在表情页前几行显示成方框）：这是系统字体覆盖的上限，不是数据缺漏——1870 条都在 DOM 里（geometry 数到 1870），ArcMD 同样依赖系统字体。已写进 README。
+  - Node 直接 `import "../src/lib/spaceIcons.ts"` 可用（fuzzy-check / keymap-check 同款；`import type { IconName }` 被剥掉），无需编译。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress24-*.log`，汇总 `_regress24.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 22/22、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87。回归用 04:10:35 的 dev exe（cargo build，连 vite 1420；跑前系统光标归位 660,480）。
+- **收尾**：停旧安装版 PID 112740 → `$env:KN_NO_OPEN='1'` 下 `echo y| build-setup.bat > samples\reports\_build24.log 2>&1`（04:28:50→04:30:35，388 行）：release `Finished release profile [optimized] target(s) in 36.96s`、`[ok] 安装包完整性校验通过（32.09 MiB，CRC 0x436a9305）`、打包后冒烟 **65/65**、AGENTS **9/9**、末行「完成，窗口自动关闭」。setup `D:\kn\src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` 33,644,583 字节、04:29:51。静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,332,352 字节、04:29:34；04:31:02 启动安装版 **PID 111920**。收工 `scripts/tmp-*` 0、无占位、agents-check 9/9。
+- **未搬**：56 个 Lucide glyph 仍取 KN 已有 24 个（§69）；空查询 KN 返回全部 emoji（ArcMD `searchEmoji` 空查询返回 nil）；搜索仍按 `includes` 子串（与 ArcMD 同口径，没有 fuzzy）。
+
+## 88. 键盘快捷键补全：新建文件夹 / 今日笔记 / 从磁盘重新载入 / 后退 / 前进 / 切换全宽显示（ArcMD keymap.go:44-74，2026-12-20）
+
+- **目标**：把 ArcMD `internal/app/keymap.go` bindings 里 KN 已有能力、却没进键位表的六条默认快捷键补上：新建文件夹 `Ctrl+Shift+N`、今日笔记 `Ctrl+Alt+T`、从磁盘重新载入 `Ctrl+R`、后退 `Ctrl+[`、前进 `Ctrl+]`、切换全宽显示 `Ctrl+Alt+P`；都能在快捷键设置页改绑，并在命令面板的命令里用 `keyHint` 显示同一处键位。
+- **ArcMD 取值**：`internal/app/keymap.go:44-74` bindings：`new-folder`（:49，`combo(Cmd, Shift, KeyN)`）、`daily`（:50，`combo(Cmd, Alt, KeyT)`）、`back`（:56，`combo(Cmd, KeyLeftBracket)`）、`forward`（:57，`combo(Cmd, KeyRightBracket)`）、`reload`（:58，`combo(Cmd, KeyR)`）、`full-width`（:71，`combo(Cmd, Alt, KeyP)`）；labels 照搬（「新建文件夹」「今日笔记」「从磁盘重新载入」「后退」「前进」「切换全宽显示」）。Windows 上 Cmd 即 Ctrl。
+- **KN 取舍**：`full-width` 在 KN 只有 content / wide / full 三档，做成「full ↔ content」两态切换（宽档仍在更多菜单的三档列宽里）；其余五条直接接 KN 已有动作：`beginCreate(vault, "folder")`、`createDailyNote()`、`reloadActive()`、`goBack()`、`goForward()`，不新写业务函数。`reloadActive` 在脏文档上走 externalConflict 确认（不静默丢本地改动），与 ArcMD 的强制重载有差别，记为未搬。
+- **KN 改动**：
+  - `src/lib/keymap.ts` `KEYMAP_ACTIONS` 在 `zoom-reset` 之后插入 6 条：`new-folder`「新建文件夹」文件组 `Ctrl+Shift+N`、`daily`「今日笔记」文件组 `Ctrl+Alt+T`、`reload`「从磁盘重新载入」文件组 `Ctrl+R`、`back`「后退」导航组 `Ctrl+[`、`forward`「前进」导航组 `Ctrl+]`、`full-width`「切换全宽显示」界面组 `Ctrl+Alt+P`（各自带 keywords）。
+  - `src/app/controller.ts` `KEYMAP_RUNNERS` 追加 6 行：`"new-folder"` → `beginCreate(vault, "folder")`、`daily` → `createDailyNote()`、`back: goBack`、`forward: goForward`、`reload: () => void reloadActive()`、`"full-width": () => setEditorWidth(getState().editorWidth === "full" ? "content" : "full")`。
+  - 命令面板：`daily-note` 加 `hint: keyHint("daily")`，其后新增 `new-folder`（新建文件夹）、`back`（后退）、`forward`（前进）、`reload-doc`（从磁盘重新载入）、`full-width`（切换全宽显示）五条命令，各带 `hint: keyHint("…")`。
+- **断言**：
+  - `scripts/keymap-check.mjs` **23/23**（+1，22→23）：六动作的 title / group / defaultKey 与 ArcMD 同键；`actionForEvent` 对 `{key:"n",ctrlKey:true,shiftKey:true}`、`{key:"t",ctrlKey:true,altKey:true}`、`{key:"r",ctrlKey:true}`、`{key:"[",ctrlKey:true}`、`{key:"]",ctrlKey:true}`、`{key:"p",ctrlKey:true,altKey:true}` 命中对应 id；`isBindableKey` 与 `setBinding` 对六键可用。
+  - `scripts/space-check.mjs` **543/543**（+1）：keymap.ts 含六条动作字面量；controller 的 KEYMAP_RUNNERS 有对应 6 个箭头函数；`daily-note` 与新命令带 `hint: keyHint("…")`。
+  - `scripts/geometry-accept.mjs` **98/98**（+3，95→98；插在每篇文档缩放的检查之后、复制路径段之前）：① `Control+[` 从 嵌套.md 退回 正文.md、`Control+]` 再前进回 嵌套.md（读 `state.docPath`）；② `Control+Shift+N` 在库根弹出 `.kn-tree-input[aria-label="文件夹名称"]`，`state.creating` 为 `{kind:"folder", parent:vault}`，Esc 后回到 `null`、不留文件；③ `Control+Alt+P` 从 content 切到 full 再切回 content。收尾 `setEditorWidth("content")` + `openGeoDoc(geoDocMain)` 复原。
+  - `scripts/smoke-release.mjs` **65/65**（计数不变）：查询「新建」的模糊排序里新命令「新建文件夹」(1595) 与「新建笔记」(1595) 同分、按原表顺序排第 4，断言由 `slice(0,4)` 改成 `slice(0,5)`、期望 `新建笔记|新建库…|新建笔记…|新建文件夹|从模板新建笔记…`，标题同步注明。
+  - `pnpm exec tsc --noEmit` 0；`pnpm build` 1.84s。
+- **踩坑**：新增「新建文件夹」命令与既有「新建笔记」fuzzy 同分（1595）排第 4，smoke 只取前 4 的排序断言翻红（64/65）→ 改成前 5 并把新顺序写进断言标题。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress25-*.log`，汇总 `_regress25.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87；回归前系统光标归位（660,480），dev exe 04:39:39 连 vite。
+- **收尾**：停旧安装版 PID 111920 → `$env:KN_NO_OPEN='1'` 下 `echo y| build-setup.bat > samples\reports\_build25.log 2>&1`（04:44:28→04:46:14，388 行）：release `Finished release profile [optimized] target(s) in 37.08s`、`verify-setup` 通过（32.09 MiB，CRC 0x31e284b4）、打包后冒烟 65/65、AGENTS 9/9；setup `KN_0.1.0_x64-setup.exe` 33,649,587 字节、04:45:30；静默 `/S` exit 0 → 安装版 39,332,352 字节、04:45:14；04:46:46 启动安装版 PID 118384；PLAN 1863 行（§88 在末）、README 264 行、memory 143 行、tmp 清零。
+- **未搬**：mac 的 `Cmd+Shift+=` 第二键位；`reload` 的「强制重载（丢弃本地修改）」分支；ArcMD 的分屏 / 多空间切换 / 源码模式 / bookmark 等 KN 没有对应能力的 binding；kn 的三档列宽里没有单独的「更宽」快捷键（只切 full ↔ content）。
+
+## 89. 清理未引用附件…（ArcMD internal/app/attachments_cleanup.go，2026-12-20）
+
+- **目标**：补 §65 / §70 空间菜单未搬清单里的「清理未引用附件…」：扫出库内 `assets` / `*.assets` 目录下没被任何 Markdown 引用的文件，列成 520 宽可勾选清单，默认全选，确认后逐项移进「最近删除」（30 天内可恢复）。
+- **ArcMD 取值**：
+  - `openAttachmentCleanup(sp)`（:386-402）：外部空间 → notify「外部空间不支持清理未引用附件。」；`scanUnusedAttachments(sp)` 为空 → notify「空间「%s」没有未引用的附件。」；否则开 `cleanupModal{open:true, spaceID, items}`（每项默认 selected:true）。
+  - `scanUnusedAttachments`（:334-384）：`collectSpaceAttachmentRefs(sp, true)` 收集引用（:80-272，走 Markdown 模型 / frontmatter / 撤销栈），WalkDir 根跳过 `.` 开头目录与 `node_modules`、跳过 `.` 开头文件；候选 = `isAttachmentCandidatePath`（:307-332：路径段含 `assets` 或 `*.assets` 目录，`IsAssetsDirName` 的 `.assets` 后缀 / `AssetsSuffix`）里的普通文件；`used[canonical] == 0` → `unusedAttachment{rel, full, size, selected:true}`；按 rel 排序。
+  - `formatAttachmentBytes`（:404-413）：`<1024` → `%d B`；`<1024*1024` → `%.1f KB`；否则 `%.2f MB`。
+  - `runAttachmentCleanup`（:448-508）：逐个选中项删入回收站（keepDeletedAsset → trashItemResult），统计 trashed / freed / failed；清理空的 assets 祖先目录；关 modal；`invalidateResolvedImages()`；`refreshTree()`；notify：「已清理 %d 个未引用附件（释放 %s），另有 %d 个失败。」/「已清理 %d 个未引用附件（释放 %s），可在「最近删除」中恢复。」/「清理未引用附件失败，请检查文件权限。」。
+  - `attachmentCleanupView`（:510-600）：宽 520、gap 12；标题「清理未引用附件」16px/600；提示「共发现 %d 个未引用附件，合计 %s；清理后将移入「最近删除」和系统废纸篓，30 天内可恢复。」13px muted；全选 checkbox + 右侧「已选 %d / %d 项（%s）」12px muted；列表 maxHeight 300、每行 32 高、padding 0 6、radius 8、gap 8：checkbox（标签 = rel 路径）、大小 12px muted、26×26 r6 的 reveal 按钮（aria「在文件夹中显示」→ `a.revealFile(it.full)`）；底部右对齐「取消」+ danger「移至废纸篓 (%d)」（count==0 禁用）。
+- **KN 取舍**：
+  - KN 的回收站是库内 `.kn/trash`（30 天可恢复，没有系统废纸篓）→ 提示写「清理后将移入「最近删除」，30 天内可恢复。」（去掉「和系统废纸篓」）。
+  - 引用判定只做保守的字面判断：把库内所有 `.md/.markdown`（跳过 `.` 开头目录与 `node_modules`）的文本拼成语料，文件名（或把空格换成 `%20` 的形式）出现即算被引用，否则为未引用；不搬 ArcMD 的完整 Markdown 模型 / frontmatter / 撤销栈引用收集——宁可漏报不误删（正文里只是「提到」某个同名文件也会算被引用）。
+  - KN 没有外部空间 → 那条 notify 不搬；清理后留下的空 `assets` 目录不删；`cleanupModal` 的 selected 是每项字段 → KN 用本地 Set。
+- **KN 改动**：
+  - `src-tauri/src/lib.rs`：新 `pub struct UnusedAttachment { rel: String, size: i64 }`；`is_asset_dir_name`（`assets` 或 `*.assets`，大小写不敏感）、`collect_markdown_text`、`attachment_referenced`（`corpus.contains(name) || corpus.contains(&name.replace(' ', "%20"))`）、`walk_unused_attachments`（跳过 `.` 开头与 `node_modules`；只算 rel 中倒数第二段起有 assets 段的普通文件；`out.sort_by(|a, b| a.rel.cmp(&b.rel))`）、`#[tauri::command] fn unused_attachments(vault: String) -> Result<Vec<UnusedAttachment>, String>`；generate_handler 注册 `unused_attachments,`；`mod attachment_tests` 1 个 Rust 单测（`assets/orphan.png` + `子/笔记.assets/孤儿.gif` 被列出、被引用的保留、trash_delete 后剩 1 条）。
+  - `src/lib/bridge.ts`：`export interface UnusedAttachment { rel: string; size: number }`、`unusedAttachments(vault: string): Promise<UnusedAttachment[]>`（invoke `unused_attachments`）。**本轮 bridge.ts 是从 dist bundle 手工重建的**（事故见踩坑）。
+  - `src/lib/store.ts`：`cleanupOpen: boolean`、`cleanupItems: UnusedAttachment[]`（初值 `false` / `[]`）。
+  - `src/app/controller.ts`（:1871 起）：`export function formatAttachmentBytes(bytes: number): string`（`<1024` → `${bytes} B`；`<1MiB` → `(bytes/1024).toFixed(1) KB`；否则 `(bytes/(1024*1024)).toFixed(2) MB`）；`closeAttachmentCleanup()`（关并清空 items）；`openAttachmentCleanup()`（`bridge.unusedAttachments(vault)`，失败 toast「无法扫描未引用附件：…」，空 toast「空间「…」没有未引用的附件。」，否则 setState 开对话框）；`trashUnusedAttachments(rels)`（遍历 `cleanupItems` 里 wanted 的项 `await bridge.trashDelete(vault, join(vault, item.rel))` 统计 trashed/freed/failed → 关对话框、清 items → refreshTrash / refreshTree / refreshIndexData → 三句 toast）。
+  - `src/components/AttachmentCleanupDialog.tsx`（新，132 行）：`AttachmentCleanupDialog`（`cleanupOpen && items.length > 0` 才渲染 `<AttachmentCleanupPanel items={items} />`）；Panel 用 `useState` 全选默认、`busy`、Esc capture 关（busy 时忽略）、`.kn-dialog-backdrop` 点遮罩关；全选 checkbox aria-label「全选未引用附件」+ `el.indeterminate = picked.length > 0 && !allChosen`；计数「已选 {picked.length} / {total} 项（{formatAttachmentBytes(pickedBytes)}）」；`ul.kn-cleanup-list` aria-label「未引用附件列表」；每行 checkbox、`span.kn-cleanup-rel`、`span.kn-cleanup-size`、`button.kn-cleanup-reveal`（aria-label「在文件夹中显示 {rel}」，onClick `revealInExplorer(join(vault, item.rel))`）；底部「取消」与 `kn-btn is-primary is-danger`「移至废纸篓 ({picked.length})」（`picked.length === 0 || busy` 禁用）。
+  - `src/styles/space.css`（:950-1045）：`.kn-dialog.kn-cleanup`（flex column、gap 12、`box-sizing: border-box`、`width: min(520px, calc(100% - 48px))`、max-height min(600px, calc(100vh - 80px))、overflow auto）、`.kn-cleanup-hint`、`.kn-cleanup-head`、`.kn-cleanup-check`、`.kn-cleanup-count`、`.kn-cleanup-list`（max-height 300）、`.kn-cleanup-item`（32 高、r8、hover）、`.kn-cleanup-rel`（ellipsis）、`.kn-cleanup-size`、`.kn-cleanup-reveal`（26×26 r6）。
+  - `src/App.tsx`：`:15` 导入 `AttachmentCleanupDialog`，`:192` `<TrashDialog />` 后挂 `<AttachmentCleanupDialog />`；`src/components/Sidebar.tsx`：`:27` 导入 `openAttachmentCleanup`，`:602` 空间菜单「最近删除…」后加 `<MenuItem icon="trash" label="清理未引用附件…" onClick={() => run(() => void openAttachmentCleanup())} />`。
+- **断言**：
+  - `scripts/space-check.mjs` **544/544**（+1）：读 `src-tauri/src/lib.rs` 与 `AttachmentCleanupDialog.tsx` 源码——`UnusedAttachment` 结构、`is_asset_dir_name`、`attachment_referenced` 的 `corpus.contains(name) || corpus.contains(&name.replace(' ', "%20"))`、`unused_attachments` 签名、`out.sort_by(|a, b| a.rel.cmp(&b.rel));`、generate_handler 的 `            unused_attachments,`；bridge 的 `UnusedAttachment` 与 `unusedAttachments`；controller 的 `formatAttachmentBytes` / `closeAttachmentCleanup` / `openAttachmentCleanup` / `items = await bridge.unusedAttachments(vault);` / 「没有未引用的附件。」/ `trashUnusedAttachments` / `await bridge.trashDelete(vault, join(vault, item.rel));` / toast 文案；dialog 的 `.kn-dialog kn-cleanup`、全选 aria-label、hint 原文、count 原文、`移至废纸篓 ({picked.length})`、reveal aria-label、`el.indeterminate = picked.length > 0 && !allChosen;`；store 四行；App import 与 `<AttachmentCleanupDialog />`；Sidebar 的 MenuItem 行；space.css 的 `.kn-dialog.kn-cleanup {` / `width: min(520px, calc(100% - 48px));` / `max-height: 300px;` / `.kn-cleanup-reveal {`。
+  - `scripts/geometry-accept.mjs` **100/100**（+2，原 98；插在 `// ── 记录项` 前）：① 在 geometry-vault 写 `assets/未引用图.png`（1500 字节）与 `assets/未引用的第二张.gif`（2048 字节，图 E5 < 的 E7 → 「图」在前）→ 空间菜单项里有「清理未引用附件…」→ 等 `.kn-cleanup` 出现再等 250ms（kn-pop 动画）→ 量：标题「清理未引用附件」、role=dialog、aria-modal、宽 520、r10、box-sizing border-box、hint「共发现 2 个未引用附件，合计 3.5 KB；清理后将移入「最近删除」，30 天内可恢复。」、rels `assets/未引用图.png|assets/未引用的第二张.gif`、sizes `1.5 KB|2.0 KB`、checked `true,true`、count「已选 2 / 2 项（3.5 KB）」、button「移至废纸篓 (2)」未禁用、allLabel「全选未引用附件」、allChecked、state.cleanupOpen true / cleanupItems 2 → 截图 `samples/reports/geometry-cleanup.png`；② 点全选 → 「已选 0 / 2 项（0 B）」且按钮禁用（「移至废纸篓 (0)」）→ 点第一行 checkbox → 「已选 1 / 2 项（1.5 KB）」且启用（「移至废纸篓 (1)」）→ Esc → `.kn-cleanup` detached、cleanupOpen false、cleanupItems 0；临时 assets 目录删掉。
+  - `scripts/smoke-release.mjs` **68/68**（+3，原 65；插在「页面缩放」段前）：① 写 `assets/未引用图.png`（1500）、`assets/未引用二.gif`（2048）、`assets/引用图.png`（"used"）与 `引用图.md`（正文含 `![图](assets/引用图.png)`）→ 菜单「清理未引用附件…」→ 只列出 2 项 rels `assets/未引用二.gif|assets/未引用图.png`（二 E4… < 图 E5…）、sizes `2.0 KB|1.5 KB`、hint 合计 3.5 KB、reveal「在文件夹中显示 assets/未引用二.gif」→ 截图 `samples/reports/smoke-cleanup.png`；② 取消全选 → 「已选 0 / 2 项（0 B）」「移至废纸篓 (0)」禁用 → 勾 `assets/未引用图.png` 那行 → 「已选 1 / 2 项（1.5 KB）」「移至废纸篓 (1)」启用 → 点 `.kn-cleanup .kn-dialog-actions .is-primary` → toast「已清理 1 个未引用附件（释放 1.5 KB），可在「最近删除」中恢复。」、cleanupOpen false / cleanupItems 0、trashItems 含「未引用图.png」、磁盘上未引用图.png 没了而未引用二.gif 与引用图.png 还在；③ 空间菜单「最近删除…」→ 那行 `.kn-trash-name` = 未引用图.png、meta 以 `assets/未引用图.png · 今天 ` 开头、恢复按钮 aria-label「恢复 未引用图.png」→ 点恢复 → 文件回原处 1500 字节 → Esc 关对话框。
+  - `cargo test --manifest-path src-tauri\Cargo.toml attachment -j 1` → `unused_attachments_lists_only_unreferenced_assets ... ok`（1 passed, 74 filtered）；`pnpm exec tsc --noEmit` 0；`pnpm build` 1.80s。
+- **踩坑**：
+  - **bridge.ts 被截断的事故**：`tmp-attach.mjs` 的 bridge 补丁写成了 `return (anchor + 新增块)` 而不是 `t.replace(anchor, anchor + 新增块)`，把 501 字节以外的 bridge.ts 整段丢了；无任何备份（无 .bak/.orig、VS Code Local History 无 D:\kn 记录、卷影复制无权限、dev 缓存过旧、vite 只返回新的坏 transform）→ 从上一轮 `dist/assets/index-Br85Lchd.js`（2,073,391 字节，minified 无 sourcemap）里切出 bridge 区段（3485 字符、61 个 invoke 包装 + 少量映射），对照 Rust serde 结构（`index.rs:43-158`、`lib.rs:27` / `:190` / `:392`）手工重写 `src/lib/bridge.ts`（约 500 行，60 个导出），再用 `pnpm exec tsc --noEmit` 的 7 条错补类型（readVaultState / readSettings → `Promise<string | null>`、readSecret → `Promise<string>`、aiSearchNotes → `Promise<SearchResponse>`；两处 `join(vault, ...item.rel.split("/"))` → `join(vault, item.rel)`，因为 `paths.ts` 的 `join` 只收两参）。教训：批量替换函数的返回值必须是「替换后的完整文本」；`must(t, anchor)` 只证明锚点存在，不证明返回的是 t 的变体——同一个脚本改 7 个文件，其它 6 个用的是 `t.replace(...)` 没事，只坏了一个。
+  - Rust 按 rel 的 UTF-8 字节序排序：`assets/未引用二.gif`（二 = E4 BA 8C）在 `assets/未引用图.png`（图 = E5 9B BE）之前；smoke 首跑 67/68（我按直觉写的 `未引用图.png|未引用二.gif` 顺序反了）→ items/rels/sizes 按实测重排（二.gif 先），勾选用 `.kn-cleanup-item` hasText「assets/未引用图.png」定位行。geometry 的两个文件名（图 E5 < 的 E7）才是「图」在前。
+  - `cargo test attachment` 内存不够（13.86GB 机、free 1.58GB；同时编 lib 与 test 两个 rustc）：`memory allocation of 2162704 bytes failed` / `(exit code: 0xc0000409, STATUS_STACK_BUFFER_OVERRUN)` → 加 `-j 1` 一次通过；此后 cargo 构建、打包都用 `-j 1` / `CARGO_BUILD_JOBS=1`。
+  - 全选框 `indeterminate = picked.length > 0 && !allChosen`；全选取消时按钮禁用要断言 disabled 与文案一起（「移至废纸篓 (0)」）。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress26-*.log`，汇总 `_regress26.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 28/28、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1；dev exe 05:18:52，连 vite 1420）。
+- **收尾**：停旧安装版 PID 118384 → `$env:KN_NO_OPEN='1'` 下 `echo y| build-setup.bat > samples\reports\_build26.log 2>&1`（05:23:14→05:25:33，392 行）：release `Finished release profile [optimized] target(s) in 1m 00s`、verify-setup 通过（32.09 MiB，CRC 0x0dfd27d5）、打包后冒烟 68/68、AGENTS 9/9、末行「完成，窗口自动关闭」；setup `src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` 33,653,748 字节、05:24:42；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,352,832 字节、05:24:26；05:25:51 启动安装版 PID 113208；`scripts/tmp-*` 0、无占位、agents-check 9/9。
+- **未搬**：外部空间（KN 没有）；完整 Markdown 模型 / frontmatter / 撤销栈的附件引用解析（KN 只做「文件名是否出现在正文语料里」的保守判断）；删除后清理空的 assets 祖先目录 + `invalidateResolvedImages()`（KN 空目录留下）；系统废纸篓（KN 只进库内 `.kn/trash`）；KN 的空态提示只发 toast。
+
+## 90. 编辑主题颜色…：空间主题自定义 1–3 色（ArcMD internal/app/spaceeditor.go 主题画板，2026-12-20）
+
+- **目标**：把 §65 / §70 空间菜单未搬清单里的「编辑主题颜色…」接上：空间菜单这一项直接打开外观对话框的空间主题段（和「外观…」同一张 520 宽的卡），在 12 个预设之外可以自己配 1–3 个颜色；增删颜色的算法、± 的启用条件与「改色也关太阳周期」照 ArcMD 主题画板的 `addKey` / `±` / `placeKnob` 逐条移植。
+- **ArcMD 取值**：
+  - `internal/app/sidebar.go:2759` spaceEditMenu 的「编辑主题颜色…」→ `a.editSpace(active)`（`dialogs.go:78`）→ `editSpaceProperty(s, "theme")`（:84）→ `themeCard(f, anchor)`（`internal/app/spaceeditor.go:99`）：浮在侧栏空间名旁的卡片，顶上 Light / Dark / Auto，中间是色轮 pad（`RoleSlider Label 空间颜色`），底部 `−` / `+` 两钮。
+  - `placeKnob`（:61-69）：`th.TimeGradient = false; angle := atan2(y,x)*180/pi − WheelOffset(i); sat := min(1, hypot(x,y)/padReach); for j := range th.Colors { th.Colors[j] = WheelColor(angle + WheelOffset(j), sat) }`。
+  - `addKey`（:71-79）：「addKey adds a color round the wheel from the first, up to three.」`if len(th.Colors) == 0 || len(th.Colors) >= 3 { return }`；`th.TimeGradient = false`；`h, s, _ := HSB(Components(th.Colors[0]))`；`th.Colors = append(th.Colors, WheelColor(h + WheelOffset(len(th.Colors)), s))`。
+  - `internal/space/theme.go:385-400`：`WheelSpread = 40.0`；`WheelOffset(i)`：0 → 0、1 → +40、其余 → −40；`WheelColor(hue, saturation) = HexOf(FromHSB(hue, saturation, 0.95))`。
+  - `−`（`spaceeditor.go:376-379`）：label「减少颜色」，启用 `!th.IsTimeGradient() && len(th.Colors) > 1`；点击 `th.TimeGradient = false; th.Colors = th.Colors[:len(th.Colors)-1]`。
+  - `+`（:380-387）：label「增加颜色」，启用 `th.IsTimeGradient() || len(th.Colors) < 3`；点击 `if th.IsTimeGradient() { th.TimeGradient = false } else { addKey(th) }`。
+- **KN 取舍**：KN 没有单独的「主题画板」浮卡与色轮 pad（侧栏旁浮层、指针拖拽、方向键调色都不搬）；「编辑主题颜色…」做成直接打开外观对话框（同一张卡，空间主题段已在），并在预设行下面加「自定义」一行：1–3 个原生取色器（aria-label「空间颜色 1..3」）+ `+`「增加颜色」/ `−`「减少颜色」两枚按钮。取色器改某一格的首色 → `setSpace({ colors: 换掉那一格, timeGradient: false })`（同 ArcMD 的 placeKnob：改色即关太阳周期）。ArcMD 画板顶上的 Light / Dark / Auto 不另做（外观对话框最上面的「主题」已有三态）。
+- **KN 改动**：
+  - `src/lib/spaceTheme.ts`：新增 `SPACE_WHEEL_SPREAD = 40`、`spaceWheelOffset(index)`、`spaceWheelColor(hue, saturation)`（`hexOfChannels(fromHsb(hue, saturation, 0.95))`，小写）、`addSpaceColor(colors)`（空或 ≥3 原样返回；`hsbOf(colors[0])` 取 h、s，加 `spaceWheelColor(h + spaceWheelOffset(colors.length), s)`）、`removeSpaceColor(colors)`（≤1 原样返回，否则 `slice(0, -1)`）。
+  - `src/components/AppearanceDialog.tsx`（434 → 484 行）：import 加 `addSpaceColor` / `removeSpaceColor`；painted 时在 `.kn-space-sliders` 之前加 `.kn-space-custom`：`<span className="kn-space-custom-label">自定义</span>`、每色一个 `input.kn-space-color`（`type="color"`，aria-label 与 title 都是「空间颜色 N」）、两枚 `button.kn-space-color-step`（aria-label「增加颜色」/「减少颜色」；`+` 用 `space.timeGradient ? setSpace({ timeGradient: false }) : setSpace({ colors: addSpaceColor(space.colors), timeGradient: false })`，`−` 用 `setSpace({ colors: removeSpaceColor(space.colors), timeGradient: false })`；disabled 与 ArcMD 同：`!space.timeGradient && space.colors.length >= 3` / `space.timeGradient || space.colors.length <= 1`）。
+  - `src/components/Sidebar.tsx`：空间菜单「外观…」后加 `<MenuItem icon="palette" label="编辑主题颜色…" onClick={() => run(openAppearance)} />`。
+  - `src/styles/space.css`：`.kn-space-custom`（flex、gap 8、margin-top 12）、`.kn-space-custom-label`（44 宽、12.5px muted）、`.kn-space-color`（30×30、r8、border、去内胆）、`.kn-space-color-step`（26×26、r8、透明底、hover 铺底、`:disabled` opacity 0.4）。
+  - `src/styles/appearance.css`：`.kn-appearance` 追加 `max-height: calc(100vh - 80px); overflow-y: auto;`（见踩坑）。
+- **断言**：
+  - `scripts/space-check.mjs` **545/545**（+1）：`SPACE_WHEEL_SPREAD === 40`、`spaceWheelOffset(0/1/2) === 0/40/−40`、`spaceWheelColor(0, 0.5) === "#f27979"`、`spaceWheelColor(197.0642, 0.5023) === "#79d0f2"`、`addSpaceColor(dawn)` 得 `#F2EAE4,#F29BBB,#f2e4e8`、`addSpaceColor([])` 空、三色数组不变长、`removeSpaceColor` 回两色 / 一色不变；AppearanceDialog 的 import、`.kn-space-custom`、`aria-label`、两个 disabled 条件、两个 setSpace 调用；Sidebar 的「编辑主题颜色…」行；space.css 四个新类；`appearance.css` 的 max-height / overflow-y。
+  - `scripts/m4-accept.mjs` **33/33**（+5，原 28；插在 dawn 之后、点 none 之前）：① dawn 的两个取色器在滑杆之前，`空间颜色 1/2` = `#f2eae4` / `#f29bbb`；② 点「增加颜色」→ 3 个、第三个 `#f2e4e8`、名称变「自定义」、没有选中的色板、`+` 禁用 `−` 可用；③ 点「减少颜色」→ 回两色、名称晨雾、选中 dawn、两钮都可用；④ 改第一个取色器为 `#123456` → 设置文件 `space.colors = ["#123456", "#f29bbb"]`、名称自定义、无选中色板；⑤ 点天光 → 1 个取色器、太阳周期勾上、`+` 可用 `−` 禁用 → 点 `+` → 仍 1 个、太阳周期勾掉、名称天光、两钮都可用。
+  - `scripts/geometry-accept.mjs` **101/101**（+1，原 100）：空间头菜单 required 加「编辑主题颜色…」；hover 空间头 → more → 点「编辑主题颜色…」→ 等 `.kn-appearance` 250ms → 标题「外观」、取色器 `["空间颜色 1"]`、按钮 `增加颜色|减少颜色` → Esc 关掉。
+  - `scripts/smoke-release.mjs` **68/68**（计数不变）。
+  - `pnpm exec tsc --noEmit` 0；`pnpm build` 1.89s。
+- **踩坑**：smoke 首跑失败（`_smoke-wheel1.log`）：`TimeoutError page.click … .kn-appearance-close … element is outside of the viewport`（smoke-release.mjs:562）。多了自定义一行后外观卡比 1200 高的窗口还高、`.kn-dialog` 没有 max-height / overflow，居中就把标题与关闭钮顶出视口 → `.kn-appearance` 加 `max-height: calc(100vh - 80px); overflow-y: auto;`，重 build debug 后 68/68。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress27-*.log`，汇总 `_regress27.log`）：m1-accept 56/56、m2-accept 34/34、m4-accept 33/33、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1；dev exe 05:39:22，回归前系统光标归位（660,480））。
+- **收尾**：停旧安装版 PID 113208 → `$env:KN_NO_OPEN='1'` 下 `echo y| build-setup.bat > samples\reports\_build27.log 2>&1`（05:44:24→05:46:20，391 行）：release `Finished release profile [optimized] target(s) in 39.95s`、verify-setup 通过（32.09 MiB，CRC 0x001075f2）、打包后冒烟 68/68、AGENTS 9/9、末行「完成，窗口自动关闭…」；setup `src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` 33,651,903 字节、05:45:32；静默安装 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,353,344 字节、05:45:14；05:46:46 启动安装版 PID 107488。tsc 0、space-check 545/545（+1）、m4-accept 33/33（+5）、geometry 101/101（+1）、smoke 68/68（计数不变）、回归 15 脚本全 EXIT=0；`agents-check` 9/9；`scripts/tmp-*` 0。
+- **未搬**：ArcMD 的主题画板卡片（`spaceeditor.go:99` themeCard，侧栏旁浮卡）、色轮 pad 的指针拖动与方向键调色（`placeKnob` :61-69）、画板顶上的 Light / Dark / Auto 快捷切换（KN 主题三态在外观对话框最上面）、新建空间时的草稿预览、ArcMD 卡片里「先预览、关卡片才提交」（KN 每次改动即 setSpace 写设置）。
+
+## 91. 附件目录三档 + 图片路径的百分号转义（ArcMD internal/app/attachmentdir.go / sidebar.go:2764-2798，2026-12-20）
+
+- **目标**：空间菜单加「附件目录」子菜单，让当前库粘贴图片的落点三选一——文档旁的 `assets/`（默认）、文档旁的 `assets/文档名/`、文档同名的 `文档名.assets/`；写进 Markdown 的相对路径按 ArcMD 的 imagePathEscaper 转义（空格 → `%20` 等），读图时解码。顺手修掉深色空间阶段侧栏菜单「浅字压白底」的观感问题。
+- **ArcMD 取值**：
+  - `internal/app/sidebar.go:2764-2798` spaceEditMenu 的「附件目录」子菜单：就地展开，三档 radio 当前档带 ✓；选了就设 `setSpaceAttachmentDir`。
+  - `internal/app/attachmentdir.go:93-136 resolveDocAssetDest`：`assets` → 文档旁 `assets/`；`assets-subdir` → 文档旁 `assets/<文档名>/`；`per-doc` → 文档旁 `<文档名>.assets/`；文件名不可用（空、`.`、`..`）或 `assets-subdir` 的名字以点开头时退回 `assets`。
+  - `internal/app/attachmentdir.go:308-322 imagePathEscaper`：`%` → `%25`、空格 → `%20`、`#` → `%23`、`?` → `%3F`、`<` → `%3C`、`>` → `%3E`；读端 `internal/app/document.go:2629` 解码。
+  - 默认档 `assets`（`attachmentdir.go:57-68`）；模式按库存，默认档不写。
+- **KN 取舍**：只搬三档「文档旁」模式，ArcMD 的「选择文件夹… / 自定义默认目录名… / 按文档名建子目录 / 空间级附件目录」没搬。模式按库路径存 `settings.attachmentDirs`（默认档删掉这个库的键）。`save_asset` 返回已转义的相对路径写进 Markdown；读图在 `assets.ts` 里 `decodeImagePath` 解回来。
+- **KN 改动**：
+  - 新 `src/lib/attachmentDir.ts`（50 行）：`ATTACHMENT_DIR_MODES = ["assets", "assets-subdir", "per-doc"]`、`ATTACHMENT_DIR_LABELS`（「文档旁的 assets（默认）」「文档旁的 assets/文档名」「文档同名的 .assets」）、`attachmentModeFor(dirs, vault)`（没记或不认识 → assets）、`withAttachmentDir(dirs, vault, mode)`（默认档 delete 掉这个库的键）、`parseAttachmentDirs(raw)`（只留两种非默认）。
+  - `src-tauri/src/lib.rs`：`fn asset_dir_for(doc: &Path, mode: &str) -> (PathBuf, String)`（`assets-subdir` 要文件名可用且不以点开头 → `(dir.join("assets").join(&stem), "assets/{stem}")`；`per-doc` → `(dir.join(&rel), "{stem}.assets")`；否则 assets）、`fn escape_image_path(rel: &str) -> String`（六个字符的转义）、`save_asset(doc_path, bytes, ext, mode: String)` 加 `mode` 并返回 `Ok(escape_image_path(&format!("{prefix}/{name}")))`；单测 `asset_dir_modes_and_url_escape_follow_arcmd`（`cargo test … -j 1` 通过）。
+  - `src/lib/bridge.ts`：`saveAsset(docPath, bytes, ext, mode)` → `invoke<string>("save_asset", { docPath, bytes, ext, mode })`。
+  - `src/lib/paths.ts`：新增 `decodeImagePath(raw: string): string`（`%20` 等解回去）；`src/editor/assets.ts` 用 `resolveRelative(docPath, decodeImagePath(raw))`。
+  - `src/app/controller.ts`：settings 加 `attachmentDirs: Record<string, string>`（默认 `{}`、`parseAttachmentDirs` 解析、boot setState 带入）；`setAttachmentDir(vaultPath, mode)` 写 settings + state + saveSettings + toast「附件目录已设为「…」。」；三处 `saveAsset` 传 `attachmentModeFor(getState().attachmentDirs, getState().vault)`；`resolveRelative(path, decodeImagePath(original))`；`window.__kn.setAttachmentDir`。
+  - `src/lib/store.ts`：`attachmentDirs: Record<string, string>` 字段与初值 `{}`。
+  - `src/components/Sidebar.tsx`：新增 `AttachmentDirMenu`（`.kn-menu-sub`：role="menuitem" 的触发键 aria-haspopup="menu" / aria-expanded，展开 `.kn-menu-subitems[aria-label="附件目录"]` 三项 role="menuitemradio" aria-checked，`is-checked` 显示 ✓）；接在空间菜单「编辑主题颜色…」之后，选档调 `setAttachmentDir(vault, mode)` 后关菜单。
+  - `src/styles/space.css`：`html[data-space]:not([data-space="none"]) .kn-sidebar .kn-menu` 与 `html.dark[…]` 两条（侧栏菜单和标题栏一样把 `--kn-text` 等墨色还原成纸色版）；`src/App.css` 的 `.kn-menu` 加 `color: var(--kn-text);`（否则继承的是 `.kn-sidebar` 算好的浅色 `color`）。
+- **断言**：`scripts/space-check.mjs` **546/546**（+1：import 新模块核对 `attachmentModeFor` / `withAttachmentDir` / `parseAttachmentDirs` 与三档标签，`lib.rs` 的 `asset_dir_for` / `escape_image_path` / `save_asset(…, mode)` / 单测名，`saveAsset` 带 mode，controller 的 `attachmentDirs` / `setAttachmentDir` / 三处 `attachmentModeFor` / 解码，store、`AttachmentDirMenu` 与三档 aria-label，paths / assets 的 `decodeImagePath`，侧栏菜单墨色两条与 `.kn-menu` 的 color）；`scripts/m1-accept.mjs` **61/61**（+5：assets-subdir 落 `assets/附件目录笔记/`、Markdown 引用与编辑器显示；per-doc 落 `附件目录笔记.assets/`；带空格的笔记名 → 文件落 `assets/带 空格/` 而 Markdown 写 `assets/带%20空格/image-…` 读回显示；设回 assets 删掉覆盖）；`scripts/geometry-accept.mjs` **102/102**（+1：空间菜单「附件目录」aria-haspopup="menu"、aria-expanded false→true，三项标签与 aria-checked true/false/false，Esc 关掉；截图 `geometry-attachdir.png`；`required` 菜单标签加「附件目录」）；`scripts/smoke-release.mjs` **68/68**（计数不变）；`pnpm exec tsc --noEmit` 0。
+- **踩坑**：
+  - 第一次打包（`_build28.log`）：release 编 `kn` lib 时 `rustc-LLVM ERROR: out of memory`（14 GB 的机器当时只剩 3 GB 上下可用，rustc 起不来）。`CARGO_BUILD_JOBS=1` 重试通过（2m 37s）——以后 release 构建内存紧时带这个环境变量（和 `cargo test … -j 1` 同理）。
+  - space-check 的 includes 命中不了多行字面量（save_asset 的参数跨行、asset_dir_for 里是 `let rel = format!(…);` 再返回 `(…, rel)`）——改成单行字面量。
+  - 傍晚（太阳周期暗阶段）geometry 截图菜单发白：探针量到 `.kn-menu-item` 的 color 是 rgb(240,240,240) 而菜单底色是白（`--kn-raised` #fff）。根因：深色空间阶段侧栏的 `--kn-space-ink` 变浅、`.kn-sidebar` 设了 `color: var(--kn-text)`；`space.css` 只给 `.kn-titlebar .kn-menu` 还原了墨色。先给 `.kn-sidebar .kn-menu` 加变量规则后探针显示 `--kn-text` 已是 #1c1c1c 但 item 还是 #f0f0f0（color 是继承的 computed 值），再给 `.kn-menu` 加 `color: var(--kn-text)` 才修好。这条顺带修好所有侧栏菜单（树菜单 / 收藏菜单 / 排序子菜单）。
+  - m1 新用例第一版把图片写进 `验收笔记.md`：多开的「带 空格.md」标签页让后面 Mermaid 的 `Control+w` → tabs===2 断言超时；且 `assets/验收笔记/`、`验收笔记.assets/` 目录让 `rowOf(page,"验收笔记")` 的 `.first()` 选到文件夹行，新建文件夹不再落在库根、拖拽也拖错行（接着 3 条失败）。改成单独的 `附件目录笔记.md` 做实验，收尾 `Control+w` 两次（tabs 2 → 1）并 rm 掉两个临时 md 与三个临时目录、刷新文件树。
+  - `m1-accept.mjs` 是 CRLF：改脚本时先归一 `\r\n`→`\n` 再匹配，写回按原 EOL。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress28-*.log`，汇总 `_regress28.log`）：m1-accept 61/61、m2-accept 34/34、m4-accept 33/33、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）
+- **收尾**：停旧安装版 PID 107488 → `$env:KN_NO_OPEN='1'` 下 `echo y| build-setup.bat > samples\reports\_build28.log 2>&1`（06:18:46 起）**首次失败**：`rustc-LLVM ERROR: out of memory` / `Allocation failed` / `error: could not compile kn (lib)`（exit 0xc0000409，`_build28.log` 312 行；可用内存只有 3 GB 上下）→ 设 `CARGO_BUILD_JOBS=1` 重试（06:25:18→06:29:10，`_build28b.log` 391 行）：release `Finished release profile [optimized] target(s) in 2m 37s`、verify-setup 通过（32.09 MiB，CRC 0x4da1adad）、打包后冒烟 68/68、AGENTS 9/9、末行「完成，窗口自动关闭」；setup 33,652,075 字节 / 06:28:22；静默 `/S` exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,353,856 字节 / 06:28:04；06:29:31 启动安装版 **PID 119744**。
+- **未搬**：`选择文件夹…` / `自定义默认目录名…` / `按文档名建子目录` / 空间级附件目录（ArcMD attachmentdir.go 其余模式）；外部空间；转义只覆盖 `% 空格 # ? < >` 六个字符；子菜单只三档、没有 ArcMD 的其它附件目录入口。
+
+
+## 92. 自定义默认附件目录名（ArcMD internal/app/attachmentdir.go:458-522 / internal/space/space.go:171-188 CleanAssetsDirName，2026-12-20）
+
+- **目标**：空间菜单「附件目录」子菜单加「自定义默认目录名…」——把当前库文档旁默认附件目录的名字从 `assets` 换成别的（按库存 `settings.attachmentNames`），三档标签与新图片落点都跟着走；对话框照 ArcMD 的 380 宽 / 提示 / placeholder / 校验 /「恢复默认」。
+- **ArcMD 取值**：
+  - `attachmentdir.go:458-522 openAssetsDirNameModal`：宽 380、输入框 placeholder 是 `assets`、「恢复默认」把名字清空回默认；确认时 `setAssetsDirName` 并 notify「默认附件目录名已设为「%s」。」。
+  - `space.go:171-188 CleanAssetsDirName`：去空白；空或 `assets` 当默认；`.`/`..`/点开头/`node_modules`、含路径分隔符或 `: * ? " < > |`、以小写 `.assets` 结尾都不合法。
+  - 提示文案「修改「%s」在文档旁使用的默认附件目录名称（留空为 assets）。现有目录中的附件不会自动迁移。」。
+- **KN 取舍**：自定义名只作用于「文档旁」三档（`asset_dir_for` 的默认与 `assets-subdir` 档；`per-doc` 档仍是文档同名的 `.assets`）；`walk_unused_attachments` 跟着按自定义名认目录；不迁移旧目录（同 ArcMD 提示），不校验与已有目录冲突。TS 的 `cleanAssetsDirName` 返回 `{ name, ok }`（非法时 ok=false、对话框禁用确定），Rust 的 `clean_assets_dir_name` 遇非法回退 `assets`；默认档在 settings 里不留键（`name === ""` 时删键）。
+- **KN 改动**：
+  - 新 `src/components/AssetsNameDialog.tsx`（LF）：`AssetsNameDialog` / `AssetsNamePanel`，`.kn-dialog.kn-assetsname` 380 宽、`#kn-assetsname-title`「自定义默认附件目录名」、hint 带库显示名、`input[aria-label="默认目录名"]` placeholder `assets`、「恢复默认 / 取消 / 确定」（`disabled={!ok}`，Enter 提交、Esc 关、`.kn-assetsname-error` role=alert）。
+  - `src/lib/attachmentDir.ts`：新增 `cleanAssetsDirName`、`assetsNameFor`、`withAttachmentName`、`parseAttachmentNames`；`attachmentDirLabel(mode, custom)` 按自定义名拼三档标签（默认 `assets` 时与旧文案一致）。
+  - `src-tauri/src/lib.rs`：`clean_assets_dir_name`、`asset_dir_for(doc, mode, assets_name)`、`save_asset(doc_path, bytes, ext, mode, assets_name)`、`walk_unused_attachments(…, asset_name, …)`、`unused_attachments(vault, asset_name)`；Rust 单测补 `clean_assets_dir_name`、`图片` 目录与第二参。
+  - `src/lib/bridge.ts`：`saveAsset(docPath, bytes, ext, mode, assetsName)`、`unusedAttachments(vault, assetName)`。
+  - `src/app/controller.ts`：Settings `attachmentNames`（默认 `{}`、`parseAttachmentNames`、boot setState）；`openAssetsNameDialog` / `closeAssetsNameDialog` / `setAttachmentName(vaultPath, raw): boolean`（toast「默认附件目录名已设为「…」。」）；三处 `saveAsset` 传 `assetsNameFor(getState().attachmentNames, getState().vault)`；`unusedAttachments` 与 `setAttachmentDir` 的标签也走它；`window.__kn` 暴露 `setAttachmentName`。
+  - `src/lib/store.ts`：`attachmentNames: Record<string, string>`、`assetsNameOpen: boolean` 及初值；`src/App.tsx` 挂 `<AssetsNameDialog />`。
+  - `src/components/Sidebar.tsx`：`AttachmentDirMenu` 三档 label 用 `attachmentDirLabel(mode, assetsName)`，三项后加分隔线与「自定义默认目录名…」（pencil 图标，点击 `openAssetsNameDialog()`）。
+  - `src/styles/space.css`：`.kn-dialog.kn-assetsname` 380 宽、`.kn-assetsname-hint` / `.kn-assetsname-error` / `.kn-assetsname-actions` / `.kn-assetsname-reset { margin-right: auto; }`。
+- **断言**：`scripts/space-check.mjs` **547/547**（+1：`cleanAssetsDirName` / `assetsNameFor` / `withAttachmentName` / `parseAttachmentNames` / `attachmentDirLabel` 的取值表，Rust / bridge / controller / store / 对话框 / Sidebar / CSS 源码）；`scripts/m1-accept.mjs` **64/64**（+3：菜单项与 380 宽对话框、输入 a/b 禁用确定、填 图片 后 settings 生效、新图片落到 `图片/` 且 Markdown 引用、编辑器显示；重开回显与「恢复默认」删键 + toast）；`scripts/geometry-accept.mjs` **103/103**（+1：菜单项、对话框 380 宽 r10 box-border / 提示 / 聚焦 / 按钮、a/b 错误与禁用、`图片` 确定后 `attachmentNames` 与三档 label 变化、`setAttachmentName(v,"")` 复位）；`pnpm exec tsc --noEmit` 0；`pnpm build` 1.87s；冒烟 68/68。
+- **踩坑**：
+  - m1-accept 首跑 63/64：「自定义默认附件目录名生效」`hasMd:false`——前一步带空格笔记验收之后活动文档还是同目录的「带 空格.md」，粘贴的图写进了它的 `图片/`，断言读的却是 `附件目录笔记.md`。在自定义目录名段前用 `window.__kn.openFile(attachNotePath)` 切回附件目录笔记再粘贴（先试了点树行没切过去）。
+  - m1-accept 第二次 25/25 中断 `waitForFunction: Timeout 10000ms exceeded`（等 `active.endsWith("附件目录笔记.md")`）——同样换用 `__kn.openFile` 后通过。
+  - 构建顺序：`pnpm tauri build --debug` 的内嵌 dist exe 页面是 `http://tauri.localhost/`，只能给 geometry / smoke 用；`m1-accept` 严格等 `http://localhost:1420`，要用 `cargo build` 出来的连 vite 的 dev exe。两个都得重建（`CARGO_BUILD_JOBS=1` 防内存不足）。
+  - 打包第一次也 OOM（`_build29.log`）：release 编 `kn` lib 时 `rustc-LLVM ERROR: out of memory`；带 `CARGO_BUILD_JOBS=1` 重跑（`_build29b.log`）通过。
+- **回归**：15 个脚本全 EXIT=0（逐项日志 `samples/reports/_regress29-*.log`，汇总 `_regress29.log`）：m1-accept 64/64、m2-accept 34/34、m4-accept 33/33、m5-accept 37/37（KN_EXE=1）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87（KN_EXE=1）。
+- **收尾**：停旧安装版 PID 119744 → `$env:KN_NO_OPEN='1'` 下 `echo y| build-setup.bat > D:\kn\samples\reports\_build29.log 2>&1`（07:02:19 起）**首次失败**：release 编 `kn` lib 时 `rustc-LLVM ERROR: out of memory`（当时内存只剩约 3.2 GB）。带 `CARGO_BUILD_JOBS=1` 重跑（`_build29b.log`，07:10:53→07:14:48）：release `Finished release profile [optimized] target(s) in 2m 39s`、verify-setup 通过（32.10 MiB，CRC 0xa71be63e）、打包后冒烟 68/68、AGENTS 9/9、末行「完成，窗口自动关闭」。setup `KN_0.1.0_x64-setup.exe` 33,655,455 字节、07:13:59；`/S` 静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,365,632 字节、07:13:42；07:15:15 启动安装版 **PID 117024**。
+- **未搬**：自定义文件夹（「选择文件夹…」）、按文档名建子目录、空间级附件目录；ArcMD 的迁移询问；重命名后旧目录不搬（已登记）；不校验与已有目录重合。
+
+## 93. 空间菜单「更换文件夹…」（ArcMD internal/app/spacefolder.go:343-432 relocateSpaceFolder / applySpaceFolderRelocation，2026-12-20）
+
+- **目标**：空间菜单补上 ArcMD 的「更换文件夹…」（`internal/app/sidebar.go:2747` 一带 listMenu 里 `refresh` 之后的那一项）：把当前库的根换到另一个文件夹，这个空间的名字、图标、排序、附件目录、文档缩放与收藏都跟着搬到新根。
+- **ArcMD 取值**（`internal/app/spacefolder.go:343-432`）：`relocateSpaceFolder(sp)` 开目录对话框 Title「选择新的空间文件夹」、Directory:true；`applySpaceFolderRelocation(spaceID, dir)`：clean 后空 → 返回；`os.Stat` 失败 → notify「无法打开文件夹：%v」；不是目录 → 「所选路径不是文件夹：%s」；`pathsReferToSameDir(sp.Root, clean)` → `refreshSpaceFolder(sp,true)`（toast「已刷新空间「%s」。」）；`findSpaceByRoot(clean)` 命中别的空间 → 「该文件夹已作为空间「%s」打开。」；`confirmLeaveDocs`；`sp.Root = clean`；saveState / syncWatches / refreshTree；notify「已将「%s」的文件夹更改为 %s。」。
+- **KN 改动**：
+  - `src/app/controller.ts`：新增 `export async function relocateSpaceTo(dir: string): Promise<boolean>`：`normalizeVault(dir.trim())`；同路径 → `await refreshTree()` + toast「已刷新空间「…」。」+ `return false`；`externalConflict` → toast「请先解决当前笔记的外部修改冲突」；`pathExists` 失败 → 「无法打开文件夹：<to>」；`listDir` 失败 → 「所选路径不是文件夹：<to>」（选到文件时）；然后用 `moveVaultPath` 把 `spaceIcons` / `spaceNames` / `attachmentDirs` / `attachmentNames` / `docZooms` 的键换根（`replacePrefix(key, from, to) ?? key`），`moveTreeSorts` 把 `treeSorts` 的库键与目录小写键都换根，`favorites` 逐条 `replacePrefix(p, from, to) ?? p`，`recent` 里等于旧库的那条换成新根；`setState` 同步这些 state 字段、`void saveSettings()`、`await openVault(to)`、toast「已将「<name>」的文件夹更改为 <to>。」。另有 `relocateSpaceFolder()`：`openDialog({ directory:true, multiple:false, title:"选择新的空间文件夹" })` → `relocateSpaceTo(picked)`。`window.__kn.relocateSpaceTo` 暴露（`KnDebug` 接口也加 `relocateSpaceTo: (dir: string) => Promise<boolean>;`）。
+  - `src/components/Sidebar.tsx`：import 加 `relocateSpaceFolder`；空间菜单「刷新」之后加 `<MenuItem icon="folder-open" label="更换文件夹…" onClick={() => run(() => void relocateSpaceFolder())} />`。
+- **断言**：`scripts/space-check.mjs` **548/548**（+1：controller 的 relocateSpaceTo / relocateSpaceFolder / moveVaultPath / moveTreeSorts 的语句、三条提示、`__kn` 与 `KnDebug`；Sidebar 菜单项与 import）；`scripts/geometry-accept.mjs` **105/105**（+2：① `__kn.relocateSpaceTo(子目录)` 换根后 vault 变子目录，spaceNames / spaceIcons / treeSorts（外键与内键）/ attachmentDirs / attachmentNames / docZooms / favorites / recent 都到新根、旧键不再在，toast「已将「几何空间」的文件夹更改为 <子目录>。」；② 同路径 → 「已刷新空间「几何空间」。」且库根不变，选到文件（正文.md）→ 「所选路径不是文件夹：…」，打不开的路径 → 「无法打开文件夹：…」，`relocateSpaceTo(原库)` 搬回后设置都回来；另把「更换文件夹…」加进空间头菜单 required 列表）。smoke **68/68**。
+- **踩坑**：
+  - 本轮 `pnpm tauri build --debug` 两次死在 `rustc-LLVM ERROR: out of memory`（`samples/reports/_tauri-debug-err.log`；14 GB 机器当时 FreeMB≈2.6 GB，`CARGO_BUILD_JOBS=1` 也扛不住）；本轮没有 Rust 改动，直接用上一轮 `cargo build` 的 dev exe（连 vite 1420）跑 geometry 与 smoke 都通过（geometry 第 98 行取 `localhost:1420` 的页面）。以后内存紧时 geometry / smoke 也可用 dev exe。
+  - space-check 的源码断言里，模板字面量会被检查代码自己求值（`${name}` 取到检查作用域里的变量）→ 改成双引号字符串片段（只断言 `已刷新空间「${name}」。` 这类静态文本）；读到的文件是 CRLF，不能 `includes("…\n")`，去掉 `\n`。
+- **回归**：15 个脚本全 EXIT=0（`samples/reports/_regress30.log`）：m1-accept 64/64、m2-accept 34/34、m4-accept 33/33、m5-accept 37/37、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87；用上一轮 06:45:51 的 dev exe（连 vite 1420）。
+- **收尾**：`build-setup.bat`（`$env:KN_NO_OPEN='1'; $env:CARGO_BUILD_JOBS='1'`）07:30:33 → 07:33:36 退出 0（`samples/reports/_build30.log` 391 行）：`Finished release profile [optimized] target(s) in 1m 45s`、verify-setup `[ok] 安装包完整性校验通过：…（32.10 MiB，CRC 0x918be167）`、打包后冒烟 **68/68**、AGENTS **9/9**、末行「完成，窗口自动关闭」；setup `src-tauri/target/release/bundle/nsis/KN_0.1.0_x64-setup.exe` **33,654,973 字节**、07:32:45；`/S` 静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,366,144 字节**、07:32:28；07:34:07 启动安装版 **PID 117016**（旧 PID 117024 已停）；`scripts/tmp-*` 0、无占位、agents-check 9/9、PLAN 1998 行 / README 268 行 / memory 189 行。
+- **未搬**：多空间的「该文件夹已作为空间「…」打开。」校验（KN 同一时间只开一个库，未做）；ArcMD 的 `confirmLeaveDocs` 未保存文档询问（KN 切库前 `flush` 保存，有外部修改冲突时直接拒绝）；标签页 / 展开目录不迁移（新文件夹读它自己的 `.kn/workspace.json`）；ArcMD 换根后文档的重新解析与 PDF 句柄释放；菜单图标用 folder-open（KN 图标集里没有 ArcMD 的 folder-input）。
+
+## 94. 重命名或合并标签…（ArcMD internal/app/tags.go:28-187 / internal/wiki/wiki.go RenameTag / internal/app/links.go:233-253、:401，2026-12-20）
+
+- **目标**：把 ArcMD 的「重命名或合并标签…」搬过来：命令面板输 `#标签`（已存在的标签名）时首行出这条命令，正文里的标签芯片右键也能打开；380 宽对话框改名或合并，全库把 `#from` 与 `#from/…` 子标签改成 `#to` 与 `#to/…`，代码里的不变。
+- **ArcMD 取值**：`internal/app/tags.go:28` 的 `openTagRename(from)` 关掉面板、打开 `tagRename{open, from, to}`；`tags.go:44-139` `renameTag`：`tagCount` 数索引里这个标签的篇数，`merging = !EqualFold(from,to) && tagCount(to) > 0`；扫常驻与磁盘文档，改完 `notify("已重命名 #%s，共 %d 篇文档")` / 合并时 `"已合并到 #%s，共 %d 篇文档"`、零篇 `"没有文档使用 #%s。"`、只读文档跳过数并 `offerUndo`；`tags.go:141-187` `tagRenameView`：380 宽模态，标题「重命名标签 #from」、提示「%d 篇文档使用这个标签；其下的标签（#%s/…）一起改名。代码中的不变。」、输入 placeholder「新的标签名」、非法提示「标签只能包含文字、数字和 _ - /，且至少有一个文字。」、合并提示「已有标签 #%s（%d 篇），将合并为一个。」、取消 / 重命名（`Disabled(!valid)`）；`links.go:233-253` tagResults 的第一条命令「重命名或合并标签 #……」、`:401` 标签芯片右键「重命名或合并标签…」。`internal/wiki/wiki.go` 的 `ValidTag` 与 `RenameTag`：只改正文里的 `#标签`（按 `#` 前空白/标点规则、标签体字母数字与 `_ - /`、至少一个文字），同名的（不区分大小写）与 `from/…` 子标签保留后缀一起改；代码与注释里的不变。
+- **KN 改动**：
+  - 新 `src/lib/tags.ts`（LF，312 行）：`normalizeTagInput`（trim + 去一个前导 `#`）、`validTagName`（只含文字 / 数字 / `_ - /`、至少一个文字、不以 `-` 或 `/` 结尾）、`renameTags(markdown, fromRaw, toRaw): TagRenameResult {text, changed}`。扫描规则照 `src-tauri/src/index.rs` 的 `parse_tag` / `prev_allows_tag`（`#` 前须是空白或 `( [ { 「 『 （ 【 《` 之一），围栏代码块、行内代码、HTML 注释与 frontmatter 之外的正文才认；frontmatter 的 `tags` / `tag` 行内数组与列表条目也改名（本仓索引认它）。
+  - 新 `src/components/TagRenameDialog.tsx`（LF，100 行）：`.kn-dialog.kn-tagrename` 380 宽（box-sizing border-box），`#kn-tagrename-title`「重命名标签 #{from}」，提示行 `{count} 篇文档使用这个标签；其下的标签（#{from}/…）一起改名。代码中的不变。`，`input[aria-label="新的标签名"]` placeholder「新的标签名」，自动聚焦并全选；非法或同名时 `.kn-tagrename-warn` role=alert 给固定文案并 `disabled`；输入的 to 已在 tags 里则 `.kn-tagrename-warn` 给「已有标签 #{name}（{mergeCount} 篇），将合并为一个。」；按钮「取消」「重命名」（is-primary，Enter 提交、Esc 关、点遮罩关）。
+  - `src/app/controller.ts`：`openTagRename(tag)`（normalizeTagInput → toLowerCase → `setState({ tagRenameFrom: from })`）、`closeTagRenameDialog()`、`renameTagEverywhere(fromRaw, toRaw): Promise<number>`——两边 normalize，`!from || !validTagName(to) || from === to` → 0；`await flush()`；`merging = getState().tags.some(tag => tag.tag.toLowerCase() === to)`；候选文档从当前 `tags` 里取 `lower === from || lower.startsWith(from + "/")` 的名字，逐个 `bridge.searchNotes(\`tag:${name}\`, 100000)` 收集 paths；每篇 `readTextFile` → `renameTags(file.content, from, to)` → `writeTextFile(path, text, file.bom, file.crlf)` → `touchSelf(path)`、当前文档 `lastSaved/dirty/markTabDirty/setMarkdown/markSaved`、`void quiet(bridge.indexUpsert(path, result.text))`；有改动则 `void refreshIndexData()`；toast：0 篇「没有文档使用 #from。」否则「(已重命名|已合并到) #to，共 N 篇文档」。`src/lib/store.ts`：`tagRenameFrom: string | null`（初值 null）；`src/App.tsx` 挂 `<TagRenameDialog />`。
+  - `src/components/Palette.tsx`：`PaletteRow` 加 `{ kind: "tagRename"; tag: string }`；tagMode 且 tagName 与某个 tag 小写相等时把它放在 `out` 最前；渲染 `CommandRow`（id `tag-rename`，title ``重命名或合并标签 #${row.tag}…``，group「命令」），activate → `openTagRename(row.tag)`；`src/components/RightPanel.tsx`：TagChip 右键菜单加「重命名或合并标签…」→ `openTagRename(tag)`。
+  - `src/styles/space.css` 末尾：`.kn-dialog.kn-tagrename` 380 宽、`.kn-tagrename-title` / `.kn-tagrename-hint` / `.kn-tagrename-warn`。
+- **断言**：`scripts/space-check.mjs` **549/549**（+1：`normalizeTagInput` / `validTagName` / `renameTags` 的取值表——正文改名、子标签、代码与 HTML 注释不变、frontmatter 行内数组与列表、大小写不敏感、无匹配 changed=false；Rust 没有改动）；`scripts/m2-accept.mjs` **43/43**（+9：命令面板 #工作 首行「重命名或合并标签 #工作…」开 380 宽对话框（标题 / hint / 聚焦 / 取消|重命名 / 初始禁用）；非法名字警告并禁用；填 归档 确定后「已重命名 #归档，共 2 篇文档」toast 与 frontmatter 改写；输入已有标签提示「已有标签 #…，将合并为一个。」；合并 toast 与两篇都改；正文 `#复习` 与 `#复习/子` 一起改（changed=2）；不存在的标签 →「没有文档使用 #…。」且 changed=0、非法名字 → 0；标签 chip 右键菜单有「重命名或合并标签…」并能开框 / Esc 关）；`scripts/geometry-accept.mjs` **106/106**（+1：打开标签检查.md 后 `#几何` 首行命令 kind「命令」+ title「重命名或合并标签 #几何…」；点开 `.kn-tagrename` 380 宽 r10 box-border、标题 / 提示两行 / 聚焦输入 / 按钮「取消|重命名」/ 初始禁用 / 面板已关；填 `a b` 显示 warning 并禁用；Esc 关）；`pnpm exec tsc --noEmit` 0；`pnpm build` 2.38s；冒烟 **68/68**。
+- **踩坑**：
+  - m2-accept 首跑 4 项失败 + 中断：① 改名/合并是异步落盘（`await flush()` + 逐篇 write），dialog 刚关就读 `.kn-toast` 读到 "" 或旧 toast → 先 `waitForFunction` 等 toast 文本含期望再断言；② fixture `正文里的标签：#复习` 的 `#` 前是全角冒号，按 `prev_allows_tag`（须空白或开括号）不算标签 → 把 fixture 与期望改成 `： #复习`，这样 `renameTagEverywhere("复习")` 才改到 2 篇；③ `(await loc.allInnerTexts()).map(flat).catch(...)` 的 `.catch` 写在数组上 → 去掉。
+  - 本仓没有批量改写 API：`renameTagEverywhere` 用 `searchNotes("tag:<name>", 100000)` 按精确标签名找候选（子标签 `from/…` 要逐个名字搜），再逐篇 read → renameTags → writeTextFile 保留原 BOM / CRLF，改完 indexUpsert + refreshIndexData。
+  - 大文件里 `TagRenameDialog` 的 `.kn-btn:disabled` 没有变灰的样式（既有 `.kn-btn` 无 disabled 规则），只靠 `disabled` 属性挡提交——这一轮没有改全局按钮样式。
+- **回归**：`samples/reports/_regress31.ps1` 15 步全 EXIT=0（dev exe 06:45:51 连 vite 1420）：m1 64/64、m2 43/43、m4 33/33、m5 37/37（`m5-report.json`）、m3 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13（`workspaces-report.json`）、ai-accept 87/87（`ai-report.json`）。日志 `_regress31-*.log`，汇总 `_regress31.log`。
+- **收尾**：停旧安装版 PID 117016（07:34:07 起，第 30 轮）→ `$env:KN_NO_OPEN='1'; $env:CARGO_BUILD_JOBS='1'` 下 `echo y| build-setup.bat > samples/reports/_build31.log 2>&1`（07:56:49→07:59:54，`BUILD_EXIT=0`，日志 391 行 41586 字节）：`Finished `release` profile [optimized] target(s) in 1m 48s`、verify-setup `[ok] 安装包完整性校验通过：…（32.10 MiB，CRC 0x72620f2e）`、打包后冒烟 68/68、AGENTS 9/9、末行「完成，窗口自动关闭」。setup `D:\kn\src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` **33,659,313 字节** 07:59:04；`/S` 静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,368,192 字节** 07:58:46；08:00:24 启动安装版 **PID 90656**。删掉全部 tmp 脚本 → tmp 0、待填 0、agents-check 9/9；README 268 行 / PLAN 2017 行 / memory 198 行。
+- **未搬**：ArcMD 的撤销 toast（`offerUndo` / `undoToast`「已重命名 #…」带撤销按钮）——KN 直接落盘，不提供一键撤销；只读文档跳过数提示（KN 无只读文档标记）；PDF / 白板 / 数据库文档类型与 ArcMD `tags.go` 里的那些判断（KN 只有 Markdown 笔记）；ArcMD 在改名后对搜索与最近文档的额外刷新。
+
+## 95. 清理后收掉变空的附件祖先目录（ArcMD internal/app/attachments_cleanup.go:418-445 addCleanableAttachmentAncestors、:485-497，2026-12-20）
+
+- **目标**：把「清理未引用附件…」最后一步补齐：移走未引用附件之后，把因此变空的附件目录（`assets`、`*.assets`、自定义默认目录名及其在文档旁的上层）一层层删掉，不留空壳；还有文件的目录与库内普通目录不动。
+- **ArcMD 取值**：`attachments_cleanup.go:418-445` 的 `addCleanableAttachmentAncestors(sp, fileRel, out)` 从 `fileRel` 的目录开始一路向上，只要当前目录的路径段里有 `IsAssetsDirNameWith(seg, aname)`（`aname = attachmentAssetsName(sp)`，默认 `assets`）就记下来并继续往上，碰到第一段不是附件目录就停；`runAttachmentCleanup`（`:485-497`）对每个成功进回收站的选中项收集这些祖先目录，按「`/` 多者先、同深度名字长者先」排序，逐个 `os.ReadDir`，空了就 `os.Remove`，错误忽略。ArcMD 随后还调 `invalidateResolvedImages()`——那是 Go 端图片解析缓存；KN 的 `src/editor/assets.ts` 用 MutationObserver 按当前 DOM 的 `img.src` 解析，没有「路径→URL」缓存，这一条不需要搬。
+- **KN 改动**：
+  - `src-tauri/src/lib.rs`：新增 `fn cleanable_attachment_ancestors(file_rel: &str, asset_name: &str, out: &mut Vec<String>)`——反斜杠归一成 `/`，逐段 `rfind('/')` 截掉最后一段；段里 `is_asset_dir_name(seg)`（`assets` 不分大小写、或 `*.assets`）或与 `asset_name` 不分大小写相等才算附件目录，碰到不是的即停（`i == 0` / `.` / `..` 也停）。新增 `#[tauri::command] fn prune_empty_attachment_dirs(vault: String, rels: Vec<String>, asset_name: String) -> Result<Vec<String>, String>`：canonicalize 库根，跳过空 / 绝对 / 含 `..`、`.` 的 rel；收集候选、`sort_by`（`/` 多者先、同数 `len` 大者先）并去重；逐个 canonicalize 后必须仍在库根之内且是目录，`fs::read_dir().next().is_none()` 才 `fs::remove_dir`，返回实际删掉的相对目录。`generate_handler!` 在 `unused_attachments` 后注册；单测 `prune_empty_attachment_dirs_follows_arcmd`（`attachment_tests`）：空的 `assets/子/更深` 收掉、`assets/子` 因还有文件不动；`*.assets` 与自定义默认名也认；普通空目录 `普通` 不动；越界 `../外部/x.png` 不碰。
+  - `src/lib/bridge.ts`：`export function pruneEmptyAttachmentDirs(vault: string, rels: string[], assetName: string): Promise<string[]>` → `invoke<string[]>("prune_empty_attachment_dirs", { vault, rels, assetName })`。
+  - `src/app/controller.ts` 的 `trashUnusedAttachments`：`const trashedRels: string[] = [];`，每项 `trashDelete` 成功后 `trashedRels.push(item.rel);`；循环后若有成功项，`await bridge.pruneEmptyAttachmentDirs(vault, trashedRels, assetsNameFor(getState().attachmentNames, vault)).catch(() => [])`（自定义默认目录名与 `*.assets` 一起认）。删目录失败不会让清理失败。
+- **断言**：`scripts/space-check.mjs` **550/550**（+1：bridge 签名与 invoke、controller 的 `trashedRels` 三处、Rust 的 `cleanable_attachment_ancestors` / `prune_empty_attachment_dirs` / `asset_name` 判定 / `fs::remove_dir` / 单测名 / handler 注册）；`cargo test … -j 1 prune` → `attachment_tests::prune_empty_attachment_dirs_follows_arcmd ... ok`（1 passed, 77 filtered）；`scripts/geometry-accept.mjs` **106/106**（不变）；`scripts/smoke-release.mjs` **69/69**（+1：清理未引用附件后新建 `assets/孤儿目录/孤儿图.png`（1200 B）→ 对话框 3 项（含恢复回来的 `assets/未引用图.png`，它还是没被引用）合计 4.6 KB → 取消全选、只勾 `assets/孤儿目录/孤儿图.png` → 已选 1 / 3 项（1.2 KB）、主按钮「移至废纸篓 (1)」→ 点掉后文件没了、空的 `assets/孤儿目录` 被删掉，`assets/`、`未引用二.gif`、`引用图.png` 都还在，toast 报 1.2 KB）。
+- **踩坑**：
+  - 新 smoke 段的 `nestedDir` / `nestedPng` 与文件开头的 `const nestedDir = join(vault, "归档")` 撞名 → `ReferenceError: Cannot access 'nestedDir' before initialization`；改成 `emptyDir` / `emptyPng` / `emptyOpened` / `emptyOne` / `emptyDone`。
+  - 上一段「恢复 未引用图.png」恢复回来的文件还是没人引用，所以再到清理对话框时是 3 项（4.6 KB），不是 2 项（3.2 KB）；断言按 3 项写，只勾 `assets/孤儿目录/孤儿图.png` 这一项，验证「只删选中的，不把另外两个未勾的删掉」。
+  - 本轮 Rust 有改动，必须重编；`pnpm tauri build --debug` 仍报 `rustc-LLVM ERROR: out of memory`（FreeMB≈2.5 GB）→ 改用 `cargo build --manifest-path src-tauri\Cargo.toml`（`CARGO_BUILD_JOBS=1`）得 dev exe（24,019,968 字节 08:08:57，连 vite 1420），geometry / smoke 都用它跑；先停掉旧安装版（PID 90656）释放内存。
+  - Rust 新命令签名是多行，space-check 里不能用整行字面量 → 改断言 `fn prune_empty_attachment_dirs(` + `asset_name: String,`（首跑 549/550，修后 550/550）。
+- **回归**：`samples/reports/_regress32.ps1` 15 步全 EXIT=0（dev exe 08:08:57 连 vite 1420；`samples/reports/_regress32.log`）：m1 64/64、m2 43/43、m4 33/33、m5 37/37（`m5-report.json`）、m3 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13（`workspaces-report.json`）、ai-accept 87/87（`ai-report.json`）。
+- **收尾**：停旧安装版 PID 90656（08:00:24 起，第 31 轮；本轮中途停掉让路给编译）→ `$env:KN_NO_OPEN='1'; $env:CARGO_BUILD_JOBS='1'` 下 `echo y| build-setup.bat > samples/reports/_build32.log 2>&1`（08:17:12→08:21:20，`BUILD_EXIT=0`，日志 392 行 42658 字节）：`Finished release profile [optimized] target(s) in 2m 48s`、verify-setup 通过（32.10 MiB，CRC 0x659c4697）、打包后冒烟 **69/69**、AGENTS **9/9**、末行「完成，窗口自动关闭」。setup `D:\kn\src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` **33,664,149 字节**（08:20:28）；`/S` 静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,380,480 字节**（08:20:12）；08:21:46 启动安装版 **PID 100500**（窗口「index.md — memory」）。
+- **未搬**：ArcMD 的 `invalidateResolvedImages()`（KN 的 `src/editor/assets.ts` 是 DOM 级解析，没有路径→URL 缓存）；`assets` 以外的自定义文件夹（folder 模式）没有搬（KN 只有文档旁三档）；同批里的失败项留下的空目录不减（只按成功进回收站的 rel 剪）。
+
+## 96. 空间图标集补齐 ArcMD 的 56 个 Lucide glyph（ArcMD internal/app/spacesymbols.go，2026-12-20）
+
+- **目标**：§69 的「图标集」当时只取 KN 已有的 24 个图标名。ArcMD 的图标页是 Arc 的 56 个 Lucide glyph 按固定顺序排（`internal/app/spacesymbols.go` 的 `spaceSymbols`，注释 "Code generated from Lucide 1.70.0 icons"）。本轮把 56 个名字与图形补齐：「图标集」页 6 列网格按 ArcMD 的顺序画 56 格（star → tram-front）。
+- **ArcMD 取值**：`internal/app/spacesymbols.go` `var spaceSymbols = []string{…}` 56 个名字，顺序：star, bookmark, heart, flag, zap, triangle, asterisk, bell, lightbulb, shapes, layout-grid, grip, layers, database, archive, copy, folder, inbox, calendar, mail, square-check, file, book, message-circle-more, users, terminal, wrench, square, egg, circle, moon, sun, earth, leaf, cloud, paw-print, shopping-basket, gift, bed-double, utensils, dumbbell, plane, eighth-note, palette, video, bandage, code-xml, volleyball, cloudy, map, flame, cake, drama, scroll, thumbs-up, tram-front；同文件 `lucideIcons`（62 条，只有这 56 个被 `spaceSymbols` 用）每条是按名字存的 `lucide(…)` SVG 内文；`icons.go:10-12` 的 `lucide(body)` 把 body 套进 24×24、fill none、stroke currentColor、stroke-width 2、圆头圆角的 svg；`spaceicons.go:344-373` 图标页按 `spaceSymbols` 顺序画 6 列网格。
+- **KN 取舍**：KN 的 `Icon` 是统一 `strokeWidth={1.7}` 的自绘组件；新补的 46 个只把 ArcMD 的 SVG 内文原样搬进 `paths`（path / rect / circle / ellipse / polyline，属性名都直接可用），渲染时套 `Icon` 的统一描边。与 ArcMD 重名的 10 个（star / folder / calendar / file / database / copy / moon / sun / palette / flame）沿用 KN 原来自绘的同名图标，不改既有 49 个图标的形状。分类条上的 emoji 代表图案没有换。
+- **KN 改动**：
+  - `src/components/icons.tsx`（CRLF，286 → 612 行）：`IconName` 联合追加 46 个名字（行尾 `| "tram-front";`）；`paths` 末尾追加 46 个条目（带 `-` 的名字用引号 key，多元素用 `<>` fragment，格式同既有条目）。
+  - `src/lib/spaceIcons.ts`：`SPACE_SYMBOLS: IconName[]` 从 24 个换成 ArcMD `spaceSymbols` 的 56 个（同一顺序，带注释说明 10 个沿用 KN、46 个新补）；文件头「24 个」注释改为 56 个 Lucide glyph。
+  - `scripts/space-check.mjs`：**+1**（→ 551）断言 `SPACE_SYMBOLS` 长度 56 且逐个名字等于 ArcMD 的 `spaceSymbols` 顺序、`icons.tsx` 的 IconName 联合与 `paths` 每个名字都有条目、bookmark / heart 的 Lucide 路径片段原样、`library` 仍在、`spaceIconSymbol("icon:bookmark")` / `icon:tram-front` / `icon:star` 生效而 `icon:library` 不再算（它不在 56 里）；并把 §69 那条描述里的「图标集从 KN 已有图标取 24 个」改成 56 个。
+  - `scripts/geometry-accept.mjs`：两处 24 → 56（第一处 `symbols.count === 56 && firstLabel === "图标 star" && lastLabel === "图标 tram-front"`，第二处 `symTab.symbols === 56`），标题改成「56 个 Lucide glyph（ArcMD spacesymbols.go 的 spaceSymbols 顺序：star … tram-front）」；截图仍 `samples/reports/geometry-spaceicon-symbols.png`。
+- **断言**：`pnpm exec tsc --noEmit` 0；space-check **551/551**；geometry **106/106**（同条数）；smoke **69/69**；`pnpm build` ✓。
+- **踩坑**：
+  - 生成脚本用 `t.replace(anchor, block)` 把 check 插到 `space-check.mjs` 末尾时，替换串里的正则模板字面量里 $ 后面紧跟一个反引号——JS 的替换串把这一对当「匹配之前的整段文本」→ 文件被插进了一大段重复的文件开头、语法坏掉。改成 `t.replace(anchor, () => block)` 或纯字符串拼接重写尾部才修好。以后替换串带 $ 的一律传函数。
+  - KN 的 `IconName` 实际是 49 个（旧文档里写 47 个是过时口径）；与 ArcMD 56 重名的 10 个，需补 **46** 个。
+  - `spacesymbols.go` 的 `lucideIcons` map 有 62 条（6 条不在 `spaceSymbols` 里）；只取 `spaceSymbols` 列出的 56 个，不按 map 顺序。
+  - `spaceSymbols` 最后一行在 310 高的浮层里只露一半（滚动条出现），浮层尺寸 272×310 照旧不动（与 ArcMD 的 `spaceicons.go` 几何同值）。
+  - 图标里的 SVG 属性都是 JSX 可用的（无 kebab-case 属性）；转换脚本按「元素拼回去去掉空白后与原文一致」逐条校验了无损。
+  - 回归首跑 m1-accept 在 38 条断言后 Node V8 原生栈 OOM 崩（EXIT=-2147483645，非断言失败）：m1 的 WebView2 子进程比 kn.exe 活得久，继续占着 127.0.0.1:9222；m2 的新 exe 把 9222 绑在 `::1` 上，Playwright 连 `http://127.0.0.1:9222` 连到旧实例而卡死（窗口 title 只有「KN」）。按端口查 OwningProcess 停掉孤儿进程后回归继续；单跑 m1/m2 都通过。
+- **回归**：15 个脚本全 EXIT=0（`_regress33-*.log`；m1 64/64、m2 43/43、m4 33/33、m5 37/37、m3 43/43、keymap-accept 17/17、style 17/17、doc-style 20/20、trigger 12/12、trigger-check 43/43、callout 19/19、keymap-check 23/23、organize 36/36、workspaces 13/13、ai 87/87）。首轮 m1-accept 在 38 条断言后 Node V8 原生栈 OOM（`Fatal process out of memory: Zone`，EXIT=-2147483645，当时 FreeMB≈1.8GB）崩溃，留下 8:29:51 的 WebView2 孤儿进程占着 127.0.0.1:9222；m2 的 exe（PID 117676）8:35:25 起把 9222 绑在 `::1`，`http://127.0.0.1:9222` 连到旧 webview 卡住。停掉 m2 的 node 20088 / exe 117676 / 孤儿 webview 后回归继续，m4…ai 13 个脚本全 EXIT=0；随后单独重跑 m1-accept **64/64** EXIT=0、m2-accept **43/43** EXIT=0，`_regress33.log` 对应两行改为 EXIT=0。
+- **收尾**：停安装版 PID 100500 后打包：`$env:KN_NO_OPEN='1'`、`$env:CARGO_BUILD_JOBS='1'` 下 `echo y| build-setup.bat > samples\reports\_build33.log 2>&1`（BUILD_PID 117880，08:54:25→08:57:31，EXIT=0，日志 392 行 42658 字节）：`Finished `release` profile [optimized] target(s) in 1m 47s`、verify-setup 通过（32.11 MiB，CRC 0x3783ae28）、打包后冒烟 69/69、AGENTS 9/9、末行「完成，窗口自动关闭」。setup `KN_0.1.0_x64-setup.exe` **33,668,331 字节**、08:56:39；`/S` 静默安装 exit 0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` **39,383,552 字节**、08:56:22；08:57:58 启动安装版 **PID 121212**。tmp 全删（tmp-ico*.mjs、tmp-doc96.mjs、tmp-fill96a/b.mjs）。
+- **未搬**：分类条上的 Lucide 图案（KN 仍用 emoji 代替，§69 的差异保留）；ArcMD 用 `ui.SVG` 直接渲染 stroke-width 2（KN 的 `Icon` 统一 1.7）；10 个同名图标的形状仍是 KN 自绘、不是 Lucide 原路径。
+
+## 97. 在所有文档中查找和替换（ArcMD internal/app/replace.go，2026-12-20）
+
+- **目标**：§64 的「全局查找替换」一直没搬。ArcMD 的 `replaceEverywhere` / `replaceFold` / `undoReplace` 是一套小机制：`Ctrl+Shift+R` 打开「在所有文档中查找和替换」对话框，输入即列命中（逐篇处数 + 汇总），「替换为」留空即删除，「全部替换」逐篇写盘并在提示条上给一个「撤销」。
+- **ArcMD 取值**：`internal/app/replace.go:35` `replaceLimit = 500`；`:39` `openReplaceAll` 把编辑器里选中的文字带进查找框；`:58` `replaceHits`：`search.Worth` 门槛（至少两个字符或一个汉字），索引一次最多拿 500 篇；`:75` `replaceFold`：查找词逐码点 `ToLower`、从左到右不重叠、替换文字原样写入、命中 0 处原文返回；`:117` `replaceEverywhere` 逐篇读盘 → `replaceFold` → 写回（保留 BOM/换行）→ 刷新已打开的编辑器 → 重建索引 → notify；`:231` `undoReplace`：只写回磁盘内容仍等于替换结果的文件，替换后被改过的跳过；`:265` `replaceView`：`style.Width(min(620, w-20))`、`style.Height(min(520, h-20))`，标题 16px 600「在所有文档中查找和替换」，两行标签「查找」「替换」，placeholder「要查找的文字（不区分大小写）」「替换为（留空即删除）」，范围 Segmented「当前空间 / 所有空间」，命中列表滚动区，底部汇总 `%d 篇文档，共 %d 处` 与「取消 / 全部替换」，`:344` `replaceRow` 是命中行。
+- **KN 取舍**：KN 只有一个库，「范围：当前空间 / 所有空间」的 Segmented 不搬（全部替换就是全库）；处数不能直接用索引 `hit.matches.length`（`index.rs` 的 `MAX_SNIPPETS` 只留 3 条片段）→ 逐篇读盘用 `countFold` 数；命中行按 KN 的两行样式（标题 + 相对路径 / 首条命中片段 + 「N 处」）重画，点行 → 关对话框 + `openSearchHit`（打开笔记并选中命中词）；toast 扩展出可选动作按钮（`toastAction`）供「撤销」用；只读文档的单独跳过提示没搬，读/写失败计入「N 篇失败」。
+- **KN 改动**：
+  - 新 `src/lib/replace.ts`（LF，44 行）：`replaceFold(text, find, replacement): { text; count }`（空串保护、`Array.from` 码点、逐个 `toLowerCase` 比较、不重叠、替换文字原样、count 为 0 时原文返回）与 `countFold(text, find): number`。
+  - 新 `src/components/ReplaceAllDialog.tsx`（LF，205 行）：`ReplaceAllDialog()` 读 `replaceOpen` / `replaceSeed`，`key={seed}` 重建 panel；查找框 120ms 防抖，`worth` 门槛（至少两个字符或一个汉字）；`bridge.searchNotes(query, REPLACE_LIMIT)` → 逐篇 `readTextFile` → `countFold` → 行 `{hit, count}`；命中行 `<button className="kn-replace-hit" role="listitem">`（`.kn-replace-hit-title` 标题、`.kn-replace-hit-place` `hit.rel`、`.kn-replace-hit-snippet` 首条片段 + `<mark>`、`.kn-replace-hit-count`「N 处」），点行 → `closeReplaceAll()` + `openSearchHit(row.hit, query)`；底部 `.kn-replaceall-summary` `${rows.length} 篇文档，共 ${total} 处` + 取消 / 全部替换（`disabled={busy || !rows || rows.length === 0}`）；Enter 提交、Escape 关、点遮罩关；`.kn-dialog.kn-replaceall` role dialog aria-modal aria-labelledby `kn-replaceall-title`；hint 三态「输入至少两个字符（或一个汉字）开始查找。」/「正在查找…」/「没有找到「{query}」。」。
+  - `src/lib/store.ts`：`toastAction: string | null`（初值 null）、`replaceOpen: boolean`（false）、`replaceSeed: string`（""）。
+  - `src/app/controller.ts`：`toast(message, action?: { label, run })` 记 `toastUndo = action?.run` 并设 `toastAction: action ? action.label : null`，5s 超时与清空时一起清；`runToastAction()` 先收提示条再跑 `toastUndo`；`openReplaceAll()`（取 `window.getSelection()`，单行、≤ 80 码点做 seed，`paletteSeq += 1`、`setState({ palette: null, replaceOpen: true, replaceSeed: seed })`）/`closeReplaceAll()`；`REPLACE_LIMIT = 500`；`lastReplaced: ReplacedFile[]`；`replaceAllAcross(findRaw, withText): Promise<ReplaceSummary>`（`await flush()` → `searchNotes(find, REPLACE_LIMIT)` → 无命中 toast「没有可替换的文档。」→ 逐篇 `readTextFile` → `replaceFold` → `writeTextFile(hit.path, next.text, file.bom, file.crlf, file.content)` → 已加载文档 `lastSaved=next.text` / `dirty=false` / `markTabDirty` / `editor.setMarkdown` / `markSaved` → `touchSelf` → `indexUpsert` → `refreshIndexData()` → toast「已在 N 篇文档中替换 M 处」（+「，N 篇失败」）带 {label:"撤销"}）；`undoReplaceAll()`（逐项 `readTextFile`，内容 !== `item.after` → kept++ 跳过，否则写回 `item.before`、更新已加载编辑器与索引；`kept > 0` → toast「N 篇文档在替换后又被修改，没有撤销。」否则「已撤销：N 篇文档恢复原样。」）；`KEYMAP_RUNNERS` 加 `"replace-all": openReplaceAll`；命令面板加 `{ id: "replace-all", group: "查找", title: "在所有文档中查找和替换", hint: keyHint("replace-all"), keywords: "replace all find 替换 查找 全部", run: openReplaceAll }`；`KnDebug` / `window.__kn` 加 `replaceAllAcross` / `undoReplaceAll` / `openReplaceAll`。
+  - `src/lib/keymap.ts`：`KEYMAP_ACTIONS` 加 `{ id: "replace-all", title: "在所有文档中查找和替换", group: "导航", defaultKey: "Ctrl+Shift+R", keywords: "replace all find 替换 查找 全部" }`。
+  - `src/components/Toast.tsx`：toast 文字后面有 `action` 时多一个 `<button type="button" className="kn-toast-action" onClick={runToastAction}>`。
+  - `src/App.tsx`：挂 `<ReplaceAllDialog />`（AppearanceDialog 之后）。
+  - `src/App.css`（3372 行）：`.kn-toast-action`（accent 文字、hover 下划线）之后新增 `.kn-dialog.kn-replaceall`（620 宽、`max-height: min(520px, 100% - 48px)`、`box-sizing: border-box`）与 `.kn-replaceall-*`、`.kn-replace-hit*`（hover 底色、`mark` 用 accent 淡底）样式。
+  - `scripts/space-check.mjs`：**+1**（→ 552）：`replace.ts` 的 `replaceFold` 取值（大小写不敏感、不重叠、空串、替换文字原样、无命中原文）、`keymap` 的 `replace-all`/`Ctrl+Shift+R`、controller 的仓库/函数/命令、dialog 文案与 class、Toast 动作按钮、App 挂载、CSS 类。
+  - `scripts/m1-accept.mjs`：**+5**（64 → 69）：两篇临时笔记（替换甲 3 处 quartz、替换乙 2 处）的端到端：`Control+Shift+R` 打开对话框（标题 / 两个 placeholder / hint / 初始禁用 / 聚焦）→ fill `quartz` → 两行、处数 `2 处|3 处`、汇总 `2 篇文档，共 5 处`、`<mark>` 有 → 替换为「石英」→ 全部替换 → 对话框关、两篇文件与编辑器都是新文本、toast「已在 2 篇文档中替换 5 处」+ `.kn-toast-action`「撤销」→ 点击撤销 → 两篇恢复原文且 md 同步、toast「已撤销：2 篇文档恢复原样。」→ 再开、找「不存在的词」→ hint「没有找到「不存在的词」。」+ 按钮禁用 → Esc 关。
+  - `scripts/geometry-accept.mjs`：**+1**（106 → 107）：`window.__kn.openReplaceAll()` 后量 `.kn-replaceall`：620 宽、r10、border-box、max-height `min(520px, 100% - 48px)`、aria-modal、title、aria-label「查找」「替换为」与 placeholder、hint、聚焦、取消|全部替换、初始禁用；填「一段」→ 命中行 `正文 / 正文.md / 1 处` + `<mark>一段</mark>` + 汇总「1 篇文档，共 1 处」、按钮可用；Esc 关掉且 `state.replaceOpen === false`；截图 `geometry-replace-dialog.png` / `geometry-replace-hits.png`。
+- **断言**：`pnpm exec tsc --noEmit` 0；space-check **552/552**；m1-accept **69/69**；geometry-accept **107/107**；smoke **69/69**；`pnpm build` ✓（dist `index-Dxkjvenl.js`）。
+- **踩坑**：
+  - m1-accept 首跑 54 条后中断：`ReferenceError: tabsBeforeReplace is not defined`——`page.waitForFunction` 的 predicate 在浏览器里跑，拿不到 Node 变量 → 改成传参 `([n]) => …tabs.length === n, [tabsBeforeReplace + 1]`。
+  - geometry 首跑 106/107 两条不符：computed `max-height` 是 `min(520px, 100% - 48px)` 不是 `520px`；「一段」在正文里只命中「第一段」一处（「第二段」不匹配）→ 断言改 1 处。
+  - 索引 `matches` 只保留 3 条（`index.rs` 的 `MAX_SNIPPETS`），处数必须读盘用 `countFold` 数。
+  - `replaceFold` 不用正则/`String.prototype.replace`（大小写不敏感与 `$` 展开语义都不同）→ 按码点手写扫描。
+- **回归**：15 个脚本全 EXIT=0（`_regress34-*.log`、`_regress34.log`）：m1-accept **69/69**（本轮 +5）、m2-accept 43/43、m4-accept 33/33、m5-accept 37/37（`m5-report.json`）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13（`workspaces-report.json`）、ai-accept 87/87（`ai-report.json`）。
+- **收尾**：停旧安装版 PID 121212（08:57:58 起，第 33 轮）后：`$env:KN_NO_OPEN='1'`、`$env:CARGO_BUILD_JOBS='1'` 下 `echo y| build-setup.bat > samples\reports\_build34.log 2>&1`（09:22:10→09:25:17，EXIT=0，392 行 42658 字节；`Finished `release` profile [optimized] target(s) in 1m 48s`、verify-setup 通过（32.11 MiB，CRC 0x3bdc930d）、打包后冒烟 69/69、AGENTS 9/9、末行「完成，窗口自动关闭」）；setup `src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` 33,667,320 字节 09:24:27；`/S` 静默安装 EXIT=0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,385,088 字节 09:24:10；09:25:48 启动安装版 PID **121744**；tmp 全删。
+- **未搬**：ArcMD 的「范围：当前空间 / 所有空间」Segmented（KN 单库，替换总是全库）；ArcMD 对只读文档的单独跳过与提示（KN 把读/写失败写成「N 篇失败」）；ArcMD `replaceRow` 的多行排版（KN 用首条命中片段 + 处数）。
+
+## 98. 重命名/合并标签的撤销（ArcMD internal/app/tags.go:166 offerUndo → internal/app/replace.go:231 undoReplace、undo.go:15 undoTimeout，2026-12-20）
+
+- **目标**：把 §94 留下的「ArcMD 的撤销 toast（offerUndo / undoToast）」补上：重命名或合并标签后提示条带「撤销」，点一下把这次改过的文档写回原文；带动作的提示条停 6 秒（`undo.go:15 undoTimeout = 6s`），普通提示仍是 5 秒。
+- **ArcMD 取值**：`internal/app/tags.go:166` `a.offerUndo(fmt.Sprintf("%s #%s，共 %d 篇文档%s", verb, to, n, note), "#"+from+" → #"+to, func() { a.undoReplace(files, edited) })`；`internal/app/undo.go:15` `undoTimeout = 6 * time.Second`；`internal/app/replace.go:231-262` `undoReplace(files, edited)`：已打开的文档交给编辑器 Undo，其余读盘，内容还等于替换结果才写回 before，替换后又被改的 `kept++`，`kept > 0` 提示「%d 篇文档在替换后又被修改，没有撤销。」。
+- **KN 取舍**：复用 §97 的 `ReplacedFile` / `lastReplaced` / `undoReplaceAll()`，不另写一套；KN 不保留 ArcMD `a.undos` 那种可层层回退的列表，只留「上一次全局替换或标签改名」，下一次替换 / 改名覆盖它（同「提示条上那条最新的撤销」）。ArcMD 对「已打开的文档交给编辑器 Undo」这一路 KN 没有：`undoReplaceAll` 直接读盘比对 `after` 再写 `before`，并把已加载编辑器 `setMarkdown` 成 before。
+- **KN 改动**：`src/app/controller.ts` 的 `renameTagEverywhere`：`const changedFiles: ReplacedFile[] = [];`，每篇写成功后 `changedFiles.push({ path, before: file.content, after: result.text, bom: file.bom, crlf: file.crlf });`；有改动时 `lastReplaced = changedFiles;` 再 `refreshIndexData()`；有改动时 `toast(\`${merging ? "已合并到" : "已重命名"} #${to}，共 ${changed} 篇文档\`, { label: "撤销", run: () => void undoReplaceAll() })`，没有文档使用该标签时仍只 `toast(\`没有文档使用 #${from}。\`)`；`toast()` 的定时器改为 `}, action ? 6000 : 5000);`（有动作的提示条停 6 秒）。
+- **断言**：`tsc` 0；`space-check` **553/553**（+1：`changedFiles` 的声明与 push、`lastReplaced = changedFiles;`、带「撤销」的 toast 字面量、`run: () => void undoReplaceAll(),`、`}, action ? 6000 : 5000);` 的源码断言）；`m2-accept` **44/44**（+1：合并那一步的 toast 上带「撤销」按钮（`mergeUndoLabel === "撤销"`）；改名 `#复习 → #温习` 后读 `.kn-toast-action` 并点击，两篇文档恢复原文（首页「正文里的标签： #复习 和 #记忆曲线。」、带标签的笔记「正文里的标签 #复习。」）、toast「已撤销：2 篇文档恢复原样。」）。
+- **踩坑**：
+  - 第一次 m2-accept 跑到第 16 条（`命令面板执行「显示或隐藏侧栏」`）后挂住 15 分钟：node 与 WebView 进程 CPU 为 0、日志停在 09:32:17、窗口标题已是「首页.md — m2-vault」（`openBySwitch` 已打开首页）；此时 9222 被 m2 的 Playwright 占着，二次 CDP 附加不上（`connectOverCDP` 的 `contexts()[0].pages()` 为空）。杀掉该 job 及其子进程、停掉旧安装版（腾出约 700 MB）后重跑，44/44 通过。判定为资源紧张时的偶发，不是断言失败；挂住时按「最后一条打勾」定位挂点。
+  - toast 的 `textContent` 把按钮文字也拼进去（`已重命名 #温习，共 2 篇文档撤销`）——现有断言用的是 `includes` 所以不受影响；新断言读 `.kn-toast-action` 的 `innerText`。
+  - 读「撤销」按钮必须在等待 tags 刷新之前做：带动作的提示条只停 6 秒，m2 等索引刷新可能要好几秒。
+- **回归**：15 个脚本全 EXIT=0（`_regress35-*.log`、`_regress35.log`）：m1-accept **69/69**、m2-accept **44/44**（本轮 +1）、m4-accept 33/33、m5-accept 37/37（`m5-report.json`）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13（`workspaces-report.json`）、ai-accept 87/87（`ai-report.json`）。
+- **收尾**：停旧安装版 PID 121744（09:25:48 起，第 34 轮）后：`$env:KN_NO_OPEN='1'`、`$env:CARGO_BUILD_JOBS='1'` 下 `echo y| build-setup.bat > samples\reports\_build35.log 2>&1`（09:54:45→09:57:59，EXIT=0，392 行 42658 字节；`Finished `release` profile [optimized] target(s) in 1m 54s`、verify-setup 通过（32.11 MiB，CRC 0x1f530968）、打包后冒烟 69/69、AGENTS 9/9、末行「完成，窗口自动关闭」）；setup `src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` 33,667,732 字节 09:57:07；`/S` 静默安装 EXIT=0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,385,088 字节 09:56:50；09:58:21 启动安装版 PID **120616**；tmp 全删。
+- **未搬**：ArcMD 的撤销栈（只记最近一次，下一次替换 / 改名覆盖）；ArcMD 对已打开文档走编辑器 Undo 的路径；只读文档提示；`undo.go` 的 `undoToast` 名称 / 标题双行排版（KN 的提示条是一行文字 + 动作按钮）。
+## 99. 空间图标选择器分类条的 Lucide 图案（ArcMD internal/app/spaceicons.go:45-54 emojiCategories、:321-335、icons.go:10-12 lucide()，2026-12-20）
+
+- **目标**：把空间图标选择器底部 8 个分类按钮从 KN 临时用的 emoji 字符（😀 🌿 ☕ 🏆 🚗 🎁 ❤️ 🚩）换成 ArcMD 的 Lucide 图案；补上分类用到的 4 个新 glyph（face-slightly-smiling / coffee / trophy / truck），其余 4 个（sun / gift / heart / flag）沿用 KN 已有的同名自绘（§96 已登记 10 个同名沿用，其中就包括这 4 个）。
+- **ArcMD 取值**：`internal/app/spaceicons.go:45-54` 的 `emojiCategories` 每类第三个字段 `icon` 是 Lucide 名——smileys→`face-slightly-smiling`、nature→`sun`、food→`coffee`、activities→`trophy`、travel→`truck`、objects→`gift`、symbols→`heart`、flags→`flag`；`:321-335` 分类按钮 28×26、图标 font-size 14、默认 muted 色、`ui.Icon(lucideIcons[cat.icon])`；`internal/app/icons.go:10-12` `lucide(body)` 包成 `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">body</svg>`；4 个新 glyph 的路径照抄 `internal/app/spacesymbols.go:78-81`（lucideIcons 表）：face-slightly-smiling（4 条：两条 M15 10V9 / M9 10V9 短竖线、`M16.472 15a6 6 0 01-8.943 0` 弧线、circle r10）、coffee（4 条：M10 2v2、M14 2v2、杯身+把手、M6 2v2）、trophy（6 条：两条奖杯柄带 14.66V17 前缀、`M17.916 10H19.5…`、`M4 22h16`、`M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z`、`M6.084 10H4.5…`）、truck（3 条 path + 两个 circle r2：`M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2`、`M15 18H9`、车头 `M19 18h2…`、cx=17/cy=18 与 cx=7/cy=18）。
+- **KN 取舍**：`Icon` 原有 `strokeWidth` 写死 1.7（KN 自绘图标统一用细描边），ArcMD 的 Lucide 是 2——`Icon` 加可选 `strokeWidth?: number`（默认仍 1.7），分类条传 `strokeWidth={2}`，其它调用点零改动；8 个按钮的尺寸、圆角 6、muted 色 0.72、hover 1 的 CSS（`src/styles/space.css:897-920`）早已与 ArcMD 一致，不动；沿用 KN 同名自绘的 sun / gift / heart / flag 保持原路径（差异已记 §96，不另补一套 ArcMD 路径）。分类数据含义从「emoji 字符」改成「IconName」，`SpaceEmojiCategory.icon`、`RawCategory` 第三列随之从 `string`/`glyph` 改成 `IconName`/`icon`。
+- **KN 改动**：
+  - `src/components/icons.tsx`（653 行）：`IconName` 末尾（`"tram-front"` 之后）新增 `"face-slightly-smiling"`、`"coffee"`、`"trophy"`、`"truck"` 四个名字；`paths` 表末尾（`tram-front` 之后）按 ArcMD 原文补 4 条 Lucide 路径（JSX 自闭合；含连字符的 `"face-slightly-smiling"` 键加引号，其余按既有 `coffee` / `trophy` / `truck` 写法不带连字符的键不加引号）；`Icon` 签名加 `strokeWidth = 1.7` 与 `strokeWidth?: number`，`<svg>` 的 `strokeWidth={strokeWidth}`。
+  - `src/lib/spaceIcons.ts`（2055 行）：`SpaceEmojiCategory.glyph: string` → `icon: IconName`（注释引 `spaceicons.go:45-54`）；`RawCategory` 第三列 `glyph: string` → `icon: IconName`；`RAW` 八个类头的第三列 emoji 换成 Lucide 名（smileys→`"face-slightly-smiling"`、nature→`"sun"`、food→`"coffee"`、activities→`"trophy"`、travel→`"truck"`、objects→`"gift"`、symbols→`"heart"`、flags→`"flag"`，只改类头行，emoji 条目本身（`["🏆", "trophy"]` 之类）不动）；循环 `for (const [id, label, icon, items] of RAW)`、`SPACE_EMOJI_CATEGORIES.push({ id, label, icon, first: SPACE_EMOJI.length })`。
+  - `src/components/Sidebar.tsx:916`：分类按钮里的 `{cat.glyph}` 换成 `<Icon name={cat.icon} size={14} strokeWidth={2} />`（Sidebar 早已 import `Icon`）。
+  - `scripts/space-check.mjs`：**+1**（553 → 554）：`SPACE_EMOJI_CATEGORIES.map(c => c.icon).join(",")` 等于 `face-slightly-smiling,sun,coffee,trophy,truck,gift,heart,flag`，且 `glyph` 属性不再存在；`icons.tsx` 的 `IconName` 四个新名、`paths` 四个键与关键 path d、`strokeWidth = 1.7` / `strokeWidth?: number` / `strokeWidth={strokeWidth}`；`Sidebar` 的 `<Icon name={cat.icon} size={14} strokeWidth={2} />` 且不再含 `{cat.glyph}`；`RawCategory` 类型与 push 行。
+  - `scripts/geometry-accept.mjs`：**+1**（107 → 108）：在图标选择器的 picker check 之后、截 `geometry-spaceicon.png` 之前读 `.kn-icon-picker .kn-icon-cat` 8 个按钮的 `aria-label`、`textContent`、有无 `svg`、`svg.getAttribute("stroke-width")`、`svg.getAttribute("width")`、`svg` 首条 path 的 `d`、宽高；断言 labels `表情|自然|食物|活动|旅行|物品|符号|旗帜`、每个按钮 `svg` 存在且文字为空、`stroke-width="2"`、`width="14"`、28×26；4 个新 glyph 的首 path d 以 `M15 10V9` / `M10 2v2` / `M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2` / `M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2` 开头，heart 沿用自绘的首段 `M2 9.5a5.5 5.5 0 0 1 9.591-3.676`。
+- **断言**：`pnpm exec tsc --noEmit` 0；`space-check` **554/554**；`geometry-accept` **108/108**（含新分类条 check：8 个按钮的 `catBar` 数据与 `stroke-width=2` / `width=14` 实测通过）；`smoke-release` **69/69**；`pnpm build` ✓（✓ built in 1.89s）。
+- **踩坑**：
+  - 首次 `geometry-accept`（`_geometry36.log`）只跑到 22/22 就停在 `locator.click('.kn-context-menu .kn-menu-item' 最近删除…)` 的 30 秒超时上（element is not stable 重试后超时），不是本轮断言；当时内存紧（FreeMB≈1.7 GB，还留着旧安装版进程与 5 个上一轮失败留下的 `msedgewebview2` 孤儿进程）。杀掉孤儿 webview（10:05:08 起的 5 个 PID）后停旧安装版 PID 120616（装 35 轮，腾出约 700 MB），FreeMB≈2142 重跑 → **108/108** 通过。属既有「内存紧时敲击偶发不稳」现象，非功能问题。
+  - `Icon` 组件的 `strokeWidth` 取值：新增的 4 个 Lucide glyph 画在 KN 自己的 `Icon` 里默认仍是 1.7 细描边，只有分类条传 2，两条路径（选择器里图标集 56 格用 `size={15}` 默认描边、分类条 14px 粗描边）同时成立。
+  - 分类条数据从 emoji「字符」换成「图标名」：`spaceIcons.ts` 的 RAW 第三列只改 8 个类头那 8 行；逐条 emoji 条目里同名 emoji 仍留在数据里，不能全局替换 `"🏆"` 这类字面量。
+- **回归**：15 个脚本全 EXIT=0（`_regress36-*.log`、`_regress36.log`）：m1-accept **69/69**、m2-accept **44/44**、m4-accept 33/33、m5-accept 37/37（`m5-report.json`）、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13（`workspaces-report.json`）、ai-accept 87/87（`ai-report.json`）。
+- **收尾**：停第 35 轮安装版 PID 120616（09:58:21 起；为跑 geometry 释放内存时已停，本轮打包时无 kn 在跑）后：`$env:KN_NO_OPEN='1'`、`$env:CARGO_BUILD_JOBS='1'` 下 `echo y| build-setup.bat > samples\reports\_build36.log 2>&1`（10:33:38→10:36:52，EXIT=0，392 行 42658 字节；`Finished `release` profile [optimized] target(s) in 1m 42s`、verify-setup 通过（32.11 MiB，CRC 0x6ba44042）、打包后冒烟 69/69、AGENTS 9/9、末行「完成，窗口自动关闭」）；setup `src-tauri\target\release\bundle\nsis\KN_0.1.0_x64-setup.exe` 33,673,179 字节 10:36:02；`/S` 静默安装 EXIT=0 → `C:\Users\xywan\AppData\Local\KN\kn.exe` 39,385,600 字节 10:35:44；10:37:20 启动安装版 PID **114184**；tmp 全删，待填 0，agents-check 9/9。
+- **未搬**：ArcMD `spaceicons.go:321-335` 的 phone 布局例外（窄屏改成横向滚动分类条，KN 只有桌面一种布局）；ArcMD 对分类条图标 font-size 14 的 Go 端懒创建 `ui.Icon`（KN 用同一套 React `Icon` 组件）；`emojiCategories` 里的 `name` / `icon` 以外的分类元数据（KN 现有 `SpaceEmojiCategory` 只带 id / label / icon / first）。
+
+## 100. 左下角空间坞对齐 ArcMD spaceBar：library 按钮 + 当前空间 glyph + 加号（ArcMD internal/app/sidebar.go:2818-3083、internal/app/library.go:1189-1260，2026-12-20）
+
+- **目标**：用户 m35666 指出「左下角的样式和arcmd不一样，现在是显示多个曾经打开的工作空间的图标」。ArcMD 的侧栏底部空间坞（`spaceBar`）是：左 library 按钮（`libraryFootButton`，30×30 r8，`libraryGlyph` 的盒+云+点+三角）、中间当前 library 的 spaces 均布（`state.Spaces`，30×30 r8，当前 accent 17px，其余 15px opacity 0.42，hover 0.8）、右加号（30×30 r8，plus 16px）。KN 之前把 `recent`（最近打开的库，最多 8 个）铺成一排圆点，没有 library 按钮。
+- **ArcMD 取值**：`internal/app/sidebar.go:2835` `foot := ui.Row().Key("spaces").Style(style.Height(36), style.Gap(2), style.Align(style.Center), style.Radius(10))`；`:2861-2863` 左 `a.libraryFootButton(barTheme).OnClick(func() { a.toggleLibrary() })`；`:2864-2869` 中 `ui.ScrollView` 横向 `space-list`（Grow 1、MinWidth 0、Height 34、无滚动条）内 `ui.Row().Key("space-row")`（MinWidth = 列表宽、Height 34、Gap 2、Justify SpaceEvenly、Align Center）`ui.For(a.state.Spaces)`；`:2878` 每个空间 30×30、NoShrink、Radius 8；`:3047-3060` `spaceBarGlyph`：默认 size 15、color t.Text、opacity 0.42；hover 0.8；当前 size 17、color t.Accent、opacity 1；`:3011-3041` `addSpace` 30×30 Radius 8、`ui.Icon(iconPlus)` 16px、Text.Alpha(0.72)；`internal/app/library.go:1189-1211` `libraryFootButton`：30×30、NoShrink、Radius 8、Label「资料库」、Tooltip「资料库」+ key "library"、Checked library.open、hover fill；`:1213-1256` `libraryGlyph`：ink = black.Alpha(0.26)（dark: white.Alpha(0.55)），slot = white.Alpha(0.7)（dark: black.Alpha(0.5)）；box rect (7,13) 14×11 r2.5；slot rect (11.5,15.4) 5×1.6 r0.8；cloud path（MoveTo 8.6,10 → LineTo 14.9,10 → CubeTo(16.7,10)(16.7,7.1)(14.9,7.1) → CubeTo(14.8,3.4)(10.1,3.4)(10.1,6.4) → CubeTo(7.2,6.0)(6.7,10)(8.6,10) → Close）；dot circle (18.3,5) r1；triangle (22.5,5)-(24.7,9)-(20.3,9)。
+- **KN 取舍**：KN 一次只开一个库（单 vault），没有 ArcMD 的 library 页（空间/卡片/插件/最近删除）也没有多空间；所以中间只放当前库的 glyph（`SpaceGlyph`，size 17），不再把 `recent` 铺成多个圆点——recent 仍保留在标题栏库菜单的「最近打开」里（`TitleBar.tsx`）。左侧 library 按钮点击改为展开标题栏的库菜单（打开库… / 新建库… / 最近打开 / 关闭库）——ArcMD 是 `toggleLibrary()` 打开 library 页，KN 没有该页，用库菜单代替（差异记此）。菜单状态从 TitleBar 的本地 `useState` 挪进 store 的 `vaultMenuOpen`，标题栏库按钮与空间坞 library 按钮共用同一个菜单（`setVaultMenuOpen`）。`library` 图标（立方体）仍用于标题栏库按钮与空间菜单「打开库…」，空间坞的 library 按钮用新的 `LibraryGlyph` 组件（ArcMD 的盒+云+点+三角，28 DIP SVG）。
+- **KN 改动**：
+  - `src/lib/store.ts`：`AppState` 加 `vaultMenuOpen: boolean;`（`vault` 之后），`initialState` 加 `vaultMenuOpen: false,`。
+  - `src/app/controller.ts`：`export function setVaultMenuOpen(open: boolean): void { if (getState().vaultMenuOpen !== open) setState({ vaultMenuOpen: open }); }`（`toggleSidebar` 之后）；`KnDebug` 加 `setVaultMenuOpen: (open: boolean) => void;`；`window.__kn` 加 `setVaultMenuOpen,`。
+  - `src/components/TitleBar.tsx`：import `setVaultMenuOpen`；`const menuOpen = useStore((s) => s.vaultMenuOpen);` + `const setMenuOpen = (open: boolean) => setVaultMenuOpen(open);`（替换本地 `useState(false)`）；库按钮 `onClick={() => setVaultMenuOpen(!menuOpen)}`。
+  - `src/components/Sidebar.tsx`：import 去掉 `tryOpenVault`、加 `setVaultMenuOpen`；去掉 `const recent = useStore((s) => s.recent);`；加 `const vaultMenuOpen = useStore((s) => s.vaultMenuOpen);`；空间坞 DOM 重写：`<div className="kn-sidebar-dock" role="toolbar" aria-label="库">` 内左 `<button className="kn-dock-dot kn-dock-library" title="资料库" aria-label="资料库" aria-haspopup="menu" aria-expanded={vaultMenuOpen} onClick={() => setVaultMenuOpen(!getState().vaultMenuOpen)}><LibraryGlyph /></button>`，中 `.kn-dock-list > .kn-dock-row` 里 `{vault !== null && (<button className="kn-dock-dot is-current" title="更改空间图标" aria-label="更改空间图标" aria-pressed={true} onClick={…setIconPicker((open) => (open?.path === vault ? null : { path: vault, left, top }))}><SpaceGlyph icon={spaceIcons[vault]} name={spaceDisplayName(vault, spaceNames)} size={17} /></button>)}`，右 `.kn-dock-dot kn-dock-add` 不变；文件末尾加 `function LibraryGlyph()`（28×28 viewBox 0 0 28 28 的 SVG：rect 7,13 14×11 r2.5、rect 11.5,15.4 5×1.6 r0.8、cloud path `M8.6 10 L14.9 10 C16.7 10 16.7 7.1 14.9 7.1 C14.8 3.4 10.1 3.4 10.1 6.4 C7.2 6.0 6.7 10 8.6 10 Z`、circle 18.3,5 r1、triangle `M22.5 5 L24.7 9 L20.3 9 Z`，类名 `kn-lib-ink` / `kn-lib-slot`）。
+  - `src/App.css`：`.kn-dock-dot.kn-dock-add:hover` 之后加 `.kn-dock-dot.kn-dock-library { opacity: 1; }`、`:hover { opacity: 1; }`、`.kn-dock-library .kn-lib-ink { fill: rgba(0, 0, 0, 0.26); }`、`.kn-dock-library .kn-lib-slot { fill: rgba(255, 255, 255, 0.7); }`、`html.dark .kn-dock-library .kn-lib-ink, html[data-space-dark="1"] .kn-dock-library .kn-lib-ink { fill: rgba(255, 255, 255, 0.55); }`、`html.dark .kn-dock-library .kn-lib-slot, html[data-space-dark="1"] .kn-dock-library .kn-lib-slot { fill: rgba(0, 0, 0, 0.5); }`。
+  - `scripts/space-check.mjs`：**+1**（554 → 555）：空间坞 DOM check 重写（library 按钮 + LibraryGlyph + 只放当前库 glyph + 不再 `recent.map(`）；图标三档 check 的坞 glyph 正则改 `size={17}`；空间图标选择器 check 改 `size={17}` / `title="更改空间图标"` / `setIconPicker((open) => (open?.path === vault ? null : { path: vault, left, top }))`；空间重命名 check 的 dock 标题改 `title="更改空间图标"`；新增 check 断言 `kn-dock-library` / `LibraryGlyph` 的 5 个形状 / 浅深两套 ink/slot 色 / `vaultMenuOpen` 在 store、controller、TitleBar、Sidebar 的接线 / Sidebar 不再含 `tryOpenVault`。
+  - `scripts/geometry-accept.mjs`：**+2**（108 → 110）：skeleton 读 `.kn-dock-library`（30×30 r8、opacity 1、title/aria-label「资料库」、svg 28×28 viewBox 0 0 28 28、ink rgba(0,0,0,.26) / slot rgba(255,255,255,.7)、2 rect + 2 path + 1 circle）与 `.kn-dock-dot` 计数（`dockCurrent === 1`、`dockRecent === 0`）；点 `.kn-dock-library` 展开 `.kn-vault-menu`（含 打开库… / 新建库… / 最近打开…，aria-expanded true）→ Esc 关掉（aria-expanded false）。
+- **断言**：`pnpm exec tsc --noEmit` 0；`space-check` **555/555**；`geometry-accept` **110/110**（`_geometry37.log`）；`smoke-release` **69/69**（`_smoke37.log`）；`pnpm build` ✓。
+- **踩坑**：
+  - library 按钮的 `onClick` 一开始写成 `setVaultMenuOpen(!vaultMenuOpen)`（闭包里的旧值）：菜单开着时点它，pointerdown 先把菜单关掉、click 又用旧值 `true` 取反成 `false`，行为取决于重渲染时机 → 改成 `setVaultMenuOpen(!getState().vaultMenuOpen)` 读当前状态。
+  - 空间坞的 `.kn-dock-dot` 默认 `opacity: 0.42`，library 按钮的图案是自带颜色的 SVG（不是 currentColor），必须单独给 `.kn-dock-dot.kn-dock-library { opacity: 1; }` 与 `:hover { opacity: 1; }`，否则整颗按钮被压暗。
+  - geometry 里 `getComputedStyle(ink).fill` 对 SVG 元素返回 `rgba(0, 0, 0, 0.26)`（带空格），断言按这个格式写。
+- **回归**：15 个脚本全 EXIT=0（`_regress37-*.log`、`_regress37.log`）：m1-accept **69/69**、m2-accept 44/44、m4-accept 33/33、m5-accept 37/37、m3-accept 43/43、keymap-accept 17/17、style-accept 17/17、doc-style-accept 20/20、trigger-accept 12/12、trigger-check 43/43、callout-check 19/19、keymap-check 23/23、organize-check 36/36、workspaces-accept 13/13、ai-accept 87/87。
+- **收尾**：停第 36 轮安装版 PID 114184（10:37:20 起）→ `$env:KN_NO_OPEN='1'; $env:CARGO_BUILD_JOBS='1'` 下 `cmd.exe /c "echo y| build-setup.bat > D:\kn\samples\reports\_build37.log 2>&1"`（11:31:20→11:34:10 BUILD_EXIT=0，392 行 42658 字节）：`Finished `release` profile [optimized] target(s) in 1m 33s`、verify-setup 通过（32.11 MiB，CRC 0x470eb826）、打包后冒烟 69/69、AGENTS 9/9；setup 33,669,106 字节 11:33:21；`/S` 静默安装 exit 0 → kn.exe 39,386,112 字节 11:33:04；11:38:18 启动安装版 PID 84496（窗口「index.md — memory」）。tmp 清零、agents 9/9。README 273 行 / PLAN 2140 行 / memory 251 行。
+- **未搬**：ArcMD 的 library 页（空间卡片 / 卡片 / 插件 / 最近删除 四页 rail，`library.go:21-74` 的 113 rail / 304 list / 97×80 按钮等）；ArcMD 的多空间（`state.Spaces` 多个空间并排、`spaceswitch.go` 的 pager 横向滑动切换）；ArcMD 的 `spaceBar` 文件拖入（`openDroppedFoldersAsSpaces`）；ArcMD 的 `spaceIconDrag` 拖拽图标；ArcMD 的 `addSpace` 右键菜单（新建空白空间… / 打开已有文件夹作为空间… / 从云端拉取空间…）——KN 的加号仍是「打开另一个库…」。
+
+## 101. 写作默认：收文件树、目录常驻正文左侧、正文 15px（ArcMD `internal/app/theme.go` / `internal/app/outline.go` 与 KN 实测；2026-12-21）
+
+- **目的**：用户打开一篇笔记先看到文章与它的目录，而不是占用 260px 的文件树；空出来的面积给正文，同时把默认正文从 16px 收小一档。原来右侧面板的目录会随默认收起的右栏藏起来，这次单独做一条和正文并排的目录轨，不盖字。
+- **几何与材质出处（不眼估）**：
+  - 轨宽 248px（`internal/app/outline.go:30-38` 的默认宽度 248）、最小 / 最大 160 / 400、窄窗阈值 600 是 ArcMD 的窗口行为；KN 沿用自己的浮层断点 `max-width: 760px`，窄窗时目录改为 `position: absolute` 的 200px 浮层，不挤正文。
+  - 目录头「大纲」和条目都是 14px、行高 28px、圆角 6px（`outline.go:35-41`、`:125-160`）；标题相对父级每层缩进 12px，最深按 4×12 封顶（`outline.go:35-37`、`:132-136`）。
+  - 条目左右 padding 8 / 8+缩进（`:136`）；静止墨色用 text 的 72%，hover 铺 5% 墨色，当前项用 accent 色 + 8% accent 底 + 左侧 2.5px 指示条（`:144-155`、`:125-133`；`theme.go` 的混合在 `mix` 处）；轨本身 `flex: 0 0 248px; box-sizing: border-box; padding: 12px 12px 16px 16px; gap: 8px`，对应 `outline.go:70-110` 的 panel padding / buttonTop 12 / gap 8。浅深两套颜色走既有 `--kn-accent` 与 `--kn-ink-rgb`，不新造色。
+  - 字号 / 行距 / 字重 / 标题与表头字重 / 表对齐 / 纸色仍是 `src/lib/docStyle.ts` 的 `DEFAULT_DOC_STYLE`：**15px / 1.75（26.25px）/ 400**，三档预设紧凑 14/1.55、标准 15/1.75、宽松 17/1.95。旧默认 16px 只改默认值，不碰用户的显式定制。
+- **实现与状态**：
+  - `src/lib/store.ts` 新字段 `outlineOpen`（默认 true）；`sidebarOpen` 默认 false。`src/App.tsx` 用 `.kn-workbench` 包住 `.kn-editor-area` 与 `ArticleOutline`；首页 / 记忆 / 无可编辑文档时不显示轨。
+  - `src/components/ArticleOutline.tsx`（外置左轨，保留完整 `outline`、`activeHeading`、`revealOutline`；点击走既有光标定位 / 滚动）；`RightPanel.tsx` 只留反向链接与标签，删掉重复目录；`TitleBar.tsx` 左侧栏按钮旁增加「显示或隐藏文章目录」按钮（aria-pressed，当前开启 `.is-on`），右栏按钮文案改为记忆 / 反向链接 / 标签；命令面板新增 `toggleOutline`。
+  - `src/app/controller.ts` 的 `toggleOutline`、`outlineOpen` 纳入 AppState，持久化在 `layoutVersion: 2` 的 workspace 里。旧 workspace（没有 `layoutVersion`）迁移一次到 v2：`sidebarPinned` 回落 false、`outlineOpen` 回落 true；从这里起记住用户自己的开合。`parseWorkspace` / `persistNow` 在 `controller.ts` 的 workspace 读取 / 写盘段，落盘文件 `.kn/workspace.json`。
+  - 旧 docStyle 只在尺寸仍是旧的 16px + 1.75 且其余排版项都是旧默认 / 未写时，迁移为新的 15px + 1.75；显式改成 18px、1.6、500 等一律原样保留。「恢复默认」回落到 15 / 1.75 / 400 / 标题 400 / 表头 600 / left / 不染色。
+  - `src/App.css`：`.kn-outline-rail` / 条目 / 轨宽与窄窗浮层；`src/styles/space.css` 不再依赖右栏。保持宽度三档、页面缩放、专注、打字机留白换行不回归。
+- **实测（真实 Tauri WebView2，1200×800，DPR 1）**：
+  - 改前基线 `samples/reports/edit-defaults-before.json`：文件树可见 x20 w260，main x300 w880，editorArea x301 w878，`.ProseMirror` x301 w868，font 16px / line-height 28px；sidebarOpen=true、rightOpen=false，右栏无目录，目录不可见。30 个 Input.insertText：DOM 更新 P50 2.7ms / P95 3.3ms，下一帧 P50 30.1ms / P95 37.8ms，rAF 间隔 P50 66.8ms / P95 83.4ms，30 键主线程 task 432.1ms、script 60ms、layout 25.2ms。
+  - 改后 `samples/reports/edit-defaults-after-left.json`（目录在左侧 248px）：main x20 w1160，rail x21 w248，editorArea x269 w910，ProseMirror x269 w900，font 15px / line-height 26.25px / weight 400；sidebarOpen=false、rightOpen=false、outline 10 条。正文可用宽 868→900px：文件树省下的 280px 中 260px 给了正文，248px 目录轨占掉大部分。点击标题栏目录开关收起后 editorArea 910→1158（见 `edit-defaults-accept.json`），展开文件树 260px 后回到 630px。截图为 `samples/reports/edit-defaults-after-left.png`。
+  - 改后 40 键（`edit-defaults-after-left.json`，测的是默认布局；此报告生成时 `chars` 仍同步上报，之后的 160ms 防抖未在这个按键报告里重测）：DOM P50 2.3 / P95 3.2 / max 5.9ms；下一帧 P50 29.6 / P95 38.3 / max 38.7ms；rAF P50 66.7 / P95 83.4ms；40 键主线程 task 475ms、script 75.3ms、layout 17.5ms、style 15.2ms。单看数字相对旧基线低一点，但按键数不同且都只是小块文档的合成输入，不宣称稳定提速；100 万字符仍有 `perf-large*.json` 记录的边界（DOM 约 113–125ms/键），未改变虚拟化红线。
+- **中文 IME 与轻量更新（不改技术栈）**：
+  - `src/editor/createEditor.ts` 暴露 `isComposing`（`crepe.editor.ctx.get(editorViewCtx).composing`）。`controller.ts` 把 `chars` 从每次 `onDocChanged` 同步 `setState` 改为 `scheduleChars`（160ms）延迟量，`onDocChanged` 在 composing 中直接返回，根节点 `compositionend` 后在下一拍重新上报实际 doc size；`flush` / `doSync` 取消待执行的 chars 定时器。这样 React 的订阅层不会在候选字每一个 compositionupdate 时被同步唤醒；保存仍走原有 800ms / 3s 节奏与 `flush`，不牺牲保存语义。
+  - 合成 IME 实测（`samples/reports/edit-ime-current.json`，每次 3 个 compositionupdate + commit）：更新操作 DOM P50 2.0ms / P95 3.0ms / max 7.4ms；更新帧 P50 28.8ms / P95 36.2 / max 37.9ms；提交帧 P50 30.2ms / P95 37.2ms；rAF P50 66.7 / P95 67.1ms；80 个操作主线程 task 724.8ms（script 121.1、layout 32.3、style 40.5）。
+  - 延迟 chars 的实验对照（临时探针已按作业纪律删除，10 轮 × 3 更新 + 260ms 停顿，临时换回旧同步 onDocChanged 再恢复）：新旧两边各 40 次停顿、无 longtask，停顿后的最大帧间隔 P50 17.0 vs 16.9ms、P95 17.2 vs 17.2ms；整段 task 845.3 vs 787.6ms。也就是说这次只去掉了每敲一个组合更新就同步读 React 的重复量，**没有测出合成停顿的净收益**，真正让 IME 更顺需要 WebView2 / ProseMirror 层面的实测，不再叠 hack；报告中如实保留「未改善」结论，不把 30ms 级帧耗时包装成流畅。
+  - 剩余风险：`onMarkdown` 只在 `doc.content.size < 50_000` 走全文序列化，小文档每次按键仍整篇 `getMarkdown()` 后再走 `onDocChanged` 的脏检查与 150ms 防抖的大纲计算；这次没有把大纲改为直接从 ProseMirror 文档收集。输入延迟若还要继续压，下一步应先拆「onDocChanged 只报字数、保存时才序列化」。不把当前数字包装成没有序列化成本。
+- **验收**：
+  - 新增 `scripts/edit-defaults-accept.mjs`：真实调试窗口 20 项，含默认隐藏树 / 显示 248px 左轨 / 10 个标题与层级 / 15px 与 26.25px / 正文占主区 >70% / 点击目录第 6 条滚动且 activeHeading 对齐 / 开关目录时正文区 910→1158 / 开树 260 后 630 / 重启记住选择 / 右栏无目录项 / 旧工作区 v1 迁移 / 旧 docStyle 迁移与显式定制保留。日志 `samples/reports/edit-defaults-accept.log`、报告 `edit-defaults-accept.json`。
+  - `doc-style-accept` 重跑 20/20（更新重置值为新默认）；`m1` 69/69、`m2` 44/44、`m3` 43/43、`m4` 33/33、`m5` 37/37（m5 量列宽前同时收起目录）、`workspaces` 13/13、`style` 17/17、`geometry` 111/111、`space-check` 556/556、`agents-check` 9/9。m1/m2/m5 假定旧默认右栏或两栏可见的地方已按新默认改为先打开对应面板 / 收齐三栏。`smoke-release` 的右栏断言改为「反向链接 / 标签仍在右栏，目录只在左侧、不在右栏重复」；当前前端由 Vite 热更新挂到已运行的 debug exe 上重跑 **69/69**（`samples/reports/_smoke-editdefaults.log`）。`pnpm build`（前端）与 `tsc --noEmit` 均 exit 0（`samples/reports/_build-editdefaults.log`）。
+  - **发布包重打与安装（2026-12-21 晚续做）**：首次 `pnpm tauri build` 因 `rustc-LLVM ERROR: out of memory` 失败（`_tauri-release-editdefaults.log`），`CARGO_BUILD_JOBS=1` 重试又因中断留下的增量对象报 14 个 `LNK2019`（`_tauri-release-editdefaults-retry.log`）。随后执行 `cargo clean --manifest-path src-tauri\Cargo.toml --release -p kn`（只清 kn crate 的 release 产物，移除 6538 文件 / 3.0 GiB），再以 `CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 运行 `pnpm exec tauri build`：exit 0，release 1m54s，`_tauri-release-editdefaults-clean.log`。新 `src-tauri\target\release\kn.exe` 39,419,392 字节 / 23:04:02；`KN_0.1.0_x64-setup.exe` 33,667,526 字节 / 23:04:02，`verify-setup` CRC `0xfba734a5`（32.11 MiB）通过。打包后 release exe 冒烟 **69/69**（`_smoke-editdefaults-release.log`）；`/S` 静默安装 exit 0，安装版 `C:\Users\xywan\AppData\Local\KN\kn.exe` 更新为 39,419,392 字节 / 23:03:42，安装版冒烟 **69/69**（`_smoke-editdefaults-installed.log`）。**发布包与安装版现已包含本次改动。**
+
+## 102. 文件树不再左缘悬停，空间坞独立常显（2026-12-21 晚）
+
+- **用户反馈**：文件树默认收起后，鼠标蹭到窗口左缘会浮出一整列透明文件树，盖住左侧大纲的标题与计数；同时左下角的三个空间切换按钮不应随文件树一起消失。要求彻底去掉左缘悬停，只保留标题栏按钮 / `Ctrl+B` 开合；空间坞独立于文件树常显；右缘悬停保留。
+- **实现**：
+  - `src/App.tsx` 删除 `peekSidebar` 与左缘 `EDGE_REVEAL` 分支，`sidebarShown = workspace && memoryMode !== "review" && sidebarOpen`；右缘 `peekRight` 不变。`sidebarOpen` 为 false 且处于工作区时，`.kn-app` 加 `is-dock-floating`，在 `.kn-space-dock` 里单独渲染 `SpaceDock`（`left/bottom` 跟随空间主题 10px 或 0，宽度取 `sidebarWidth`）。
+  - `src/components/Sidebar.tsx` 把空间坞与 `SpaceIconPicker` 从 `Sidebar` 拆成导出的 `SpaceDock()`；`src/lib/store.ts` 删除 `sidebarPeek`；`src/app/controller.ts` 的 `toggleSidebar` 只翻转 `sidebarOpen`，删除 `peekSidebar` 导出与调试字段。
+  - `src/App.css` 删除 `.kn-sidebar-slot.is-peek` 与 `kn-peek-left` 动画；`.kn-sidebar` 底部留 44px；`.kn-space-dock` 绝对定位 z-index 30、容器 `pointer-events: none`，坞本身与 `.kn-icon-picker` 恢复 `pointer-events: auto`（否则选择器继承 none，点击穿透到文件树，geometry 在点 🌱 时超时）。`.kn-app.is-dock-floating .kn-outline-rail` 底部留 60px，避免目录最后一项被坞压住。
+- **验收**：
+  - `scripts/sidebar-hover-probe.mjs` 20/20：左缘悬停 350ms 不出树、正文宽度不变、坞仍 3 个圆点；右缘仍浮出；展开后只有一个坞且不在侧栏内。截图 `samples/reports/sidebar-no-left-peek.png`。
+  - `scripts/m1-accept.mjs` 69/69：默认无 `sidebarPeek`、`.kn-space-dock .kn-sidebar-dock` 1 个、`.kn-dock-dot` 3 个；左缘悬停无树、主区宽度不变；展开后坞仍只有一份。
+  - `scripts/space-check.mjs` 558/558（新增坞独立与无左缘 peek 断言）；`scripts/geometry-accept.mjs` 111/111（含空间图标选择器点 🌱 / 图标集 / 移除回落）；`pnpm exec tsc --noEmit` 通过。
+- **踩坑**：`pointer-events` 会继承；只给 `.kn-space-dock .kn-sidebar-dock` 设 `auto` 不够，浮层 `.kn-icon-picker` 是坞容器的兄弟节点，必须单独设 `auto`。调试版 `kn.exe` 若不带隔离的 `WEBVIEW2_USER_DATA_FOLDER` 会因 WebView2 0x8007139F 启动失败；验收用临时配置与 WebView2 目录，不碰安装版。
+- **发布与冒烟（2026-12-21 23:54）**：`pnpm build` 7.50s 通过后，以 `CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 重跑 `pnpm exec tauri build` 成功（2m01s，`_tauri-release-editdefaults-dock.log`）；新 `release/kn.exe` 39,419,392 字节 / 23:54:25、`KN_0.1.0_x64-setup.exe` 33,669,486 字节 / 23:54:25。release exe 冒烟 **69/69**（`_smoke-editdefaults-dock-release.log`）；停旧安装版 PID 5688 后 `/S` 静默安装 exit 0，安装版 39,419,392 字节 / 23:54:06，安装版冒烟 **69/69**（`_smoke-editdefaults-dock-installed.log`），含右栏不再重复大纲、空间坞回显 🌱。**发布包与安装版现已包含 §101 与 §102 的全部改动。**
+
+## 103. `build-setup.bat` 只打包，不再自动跑冒烟（2026-12-23）
+
+- **用户要求**：去掉 BAT 脚本里自带的冒烟测试，没必要。
+- **改动**：`build-setup.bat` 删除 `SMOKE` / `nosmoke` / `KN_SMOKE` 判定、`call pnpm smoke`、对应的 `:smoke_fail` 分支及冒烟文案；打包成功后只做 `pnpm package`（`tauri build` + `verify-setup` NSIS CRC 校验），再查 `AGENTS.md` 作业须知并选中安装包。保留 `hold` / `KN_PAUSE` / `KN_NO_OPEN`。`pnpm smoke` 命令与 `scripts/smoke-release.mjs` 不动，需要时单独跑。README「打安装包」同步改写并注明 `nosmoke` / `KN_SMOKE` 已移除；`tools/agents-check.mjs` 注释里的「冒烟失败」改为「失败」。
+- **实测**：`build-setup.bat`（`KN_NO_OPEN=1`、隔离的 tasklist 检测使正在运行的安装版不被询问/关闭）用默认参数运行：exit 0，`_build-editdefaults-no-bat-smoke.log` 中 release 1m33s、`verify-setup` 通过（32.11 MiB，CRC `0x1051f08a`）、setup 33,667,523 字节、日志中没有任何 `pnpm smoke` / 冒烟输出，`agents-check` 9/9，末行「完成，窗口自动关闭」；用户正开着的 KN PID 24132 未被关闭。`node --check tools/agents-check.mjs` 通过；BAT 仍为 CRLF（164 个 LF 全部是 CRLF，无裸 LF）。
