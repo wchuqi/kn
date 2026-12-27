@@ -58,6 +58,8 @@ const pins = {
   rust: "dtolnay/rust-toolchain@v1",
   cache: "Swatinem/rust-cache@v2.9.3",
   artifact: "actions/upload-artifact@v7.0.2",
+  downloadArtifact: "actions/download-artifact@v8.0.2",
+  release: "softprops/action-gh-release@v3.1.1",
 };
 const allowedUses = new Set(Object.values(pins));
 
@@ -72,11 +74,16 @@ check(
     /workflow_dispatch:/.test(workflow),
 );
 check(
-  "权限最小化：contents: read，没有写权限",
+  "工作流默认权限只读：contents: read，没有 write-all",
   workflow !== null &&
     /permissions:\s*\n\s*contents:\s*read/.test(workflow) &&
-    !/contents:\s*write/.test(workflow) &&
     !/write-all/.test(workflow),
+);
+check(
+  "发布 Release 的写权限只给独立 job：contents: write + actions: read 只出现一次，构建 job 不持有写权限",
+  workflow !== null &&
+    (workflow.match(/contents:\s*write/g) ?? []).length === 1 &&
+    /needs:\s*windows-amd64[\s\S]*?permissions:\s*\n\s*contents:\s*write\s*\n\s*actions:\s*read\s*\n/.test(workflow),
 );
 check(
   "job 固定为 windows-amd64（Windows x64 runner）",
@@ -87,7 +94,7 @@ check(
   workflow !== null && /concurrency:/.test(workflow) && /cancel-in-progress:/.test(workflow),
 );
 check(
-  "六个 action 都固定在核对过的版本标签上",
+  "八个 action 都固定在核对过的版本标签上",
   workflow !== null &&
     Object.values(pins).every((pin) => workflow.includes(`uses: ${pin}`)) &&
     [...workflow.matchAll(/uses:\s*([^\s#]+)/g)].every((m) => allowedUses.has(m[1])),
@@ -168,13 +175,14 @@ const order = [
   `uses: ${pins.node}`,
   `uses: ${pins.rust}`,
   `uses: ${pins.cache}`,
+  "- name: 读取版本号（用于 Release 标签）",
   "run: pnpm install --frozen-lockfile",
   "run: pnpm package",
   "- name: 准备产物与 SHA256",
   `uses: ${pins.artifact}`,
 ].map((needle) => workflow?.indexOf(needle) ?? -1);
 check(
-  "步骤顺序正确：检出→pnpm→Node→Rust→缓存→依赖→出包→产物→上传",
+  "构建 job 步骤顺序正确：检出→pnpm→Node→Rust→缓存→版本号→依赖→出包→产物→上传",
   order.every((i) => i >= 0) && order.every((i, n) => n === 0 || i > order[n - 1]),
   JSON.stringify(order),
 );
@@ -222,6 +230,58 @@ check(
     prePushHook.includes("KN_ALLOW_PUSH_MAIN") &&
     readme.includes("core.hooksPath .githooks") &&
     readme.includes(".githooks/pre-push"),
+);
+const releaseJob = workflow?.slice(workflow.indexOf("  publish-release:")) ?? "";
+check(
+  "发布 job 只在 main 的 push / workflow_dispatch 运行，PR 不触发；依赖 windows-amd64 成功",
+  workflow !== null &&
+    /^  publish-release:\s*\n\s*name:\s*发布 GitHub Release\s*\n\s*needs:\s*windows-amd64\s*\n\s*if:\s*github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'\s*\n\s*runs-on:\s*windows-latest/m.test(workflow),
+);
+check(
+  "发布 job 用 actions/download-artifact 下载本次运行的 kn-windows-amd64-setup",
+  releaseJob.includes("uses: actions/download-artifact@v8.0.2") &&
+    releaseJob.includes("name: kn-windows-amd64-setup") &&
+    releaseJob.includes("path: release/windows-amd64"),
+);
+check(
+  "发布 job 上传前重新校验下载包的 SHA256（对照 SHA256SUMS.txt）并跑 verify-setup 的 NSIS CRC",
+  releaseJob.includes("Get-FileHash $setup.FullName -Algorithm SHA256") &&
+    releaseJob.includes("SHA256SUMS.txt") &&
+    releaseJob.includes("node scripts/verify-setup.mjs $setup.FullName"),
+);
+check(
+  "Release 标签 v<package.json version>，使用 softprops/action-gh-release 固定版本，目标为本次 commit",
+  releaseJob.includes("uses: softprops/action-gh-release@v3.1.1") &&
+    releaseJob.includes("tag_name: v${{ needs.windows-amd64.outputs.version }}") &&
+    releaseJob.includes("name: KN v${{ needs.windows-amd64.outputs.version }}") &&
+    releaseJob.includes("target_commitish: ${{ github.sha }}") &&
+    /"version=\$\(\$package\.version\)" >> \$env:GITHUB_OUTPUT/.test(workflow ?? ""),
+);
+check(
+  "Release 附件为 setup.exe 与 SHA256SUMS.txt，缺失即失败，覆盖同名附件，标为最新版，并生成说明",
+  releaseJob.includes("body_path: release-body.md") &&
+    releaseJob.includes("generate_release_notes: true") &&
+    releaseJob.includes("release/windows-amd64/*-setup.exe") &&
+    releaseJob.includes("release/windows-amd64/SHA256SUMS.txt") &&
+    releaseJob.includes("fail_on_unmatched_files: true") &&
+    releaseJob.includes("overwrite_files: true") &&
+    releaseJob.includes("make_latest: true"),
+);
+check(
+  "发布 job 里没有 continue-on-error、没有 secrets、没有本地路径",
+  !/continue-on-error:\s*true/.test(releaseJob) && !/secrets\./i.test(releaseJob) && !/[A-Z]:\\\\|D:\/kn/.test(releaseJob),
+);
+check(
+  "PR 模板提醒：Release 由合并后 main 运行自动发布，PR 只验证构建与 Artifact",
+  template !== null && template.includes("Releases") && template.includes("合并后"),
+);
+check(
+  "README 与 AGENTS 写明 GitHub Release 自动发布（v<版本>、附件、写权限只在发布 job）",
+  readme.includes("GitHub Release") &&
+    readme.includes("v0.1.0") &&
+    readme.includes("publish-release") &&
+    agents.includes("GitHub Release") &&
+    agents.includes("publish-release"),
 );
 
 const total = passed + failed;
