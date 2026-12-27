@@ -23,6 +23,7 @@ samples/tmp-*-vault2
 *.db
 *.db-shm
 *.db-wal
+!src-tauri/assets/vocab/images.db
 
 # Local deliverables and unrelated helper artifact
 deliverables
