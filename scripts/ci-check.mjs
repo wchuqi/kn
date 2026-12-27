@@ -49,6 +49,7 @@ const tauri = json("src-tauri/tauri.conf.json");
 const cargo = read("src-tauri/Cargo.toml") ?? "";
 const lockfile = read("pnpm-lock.yaml") ?? "";
 const verifyScript = read("scripts/verify-setup.mjs") ?? "";
+const prePushHook = read(".githooks/pre-push") ?? "";
 
 const pins = {
   checkout: "actions/checkout@v7.0.1",
@@ -212,6 +213,15 @@ check(
     agents.includes("kn-windows-amd64-setup") &&
     agents.includes("SHA256SUMS.txt") &&
     agents.includes("windows-amd64"),
+);
+check(
+  "本地 pre-push 钩子拦截直推 main，保留删除分支与显式绕过口子，README 写明启用方式",
+  prePushHook.includes("refs/heads/main") &&
+    prePushHook.includes("exit 1") &&
+    prePushHook.includes("(delete)") &&
+    prePushHook.includes("KN_ALLOW_PUSH_MAIN") &&
+    readme.includes("core.hooksPath .githooks") &&
+    readme.includes(".githooks/pre-push"),
 );
 
 const total = passed + failed;

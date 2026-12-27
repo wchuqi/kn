@@ -25,7 +25,7 @@ git switch main
 git pull --ff-only origin main
 ```
 
-PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + 自动出包验证）。`main` 分支在仓库设置里已开启合并后删除分支；**服务端分支保护 / rulesets 在当前私有仓库计划（GitHub Free）上不可用**（GitHub API 返回 403：「Upgrade to GitHub Pro or make this repository public to enable this feature」），所以「必须走 PR、禁止直接推 main」目前靠本流程与 PR 清单约束，而不是 GitHub 强制拦截。若将来升级到 GitHub Pro 或改为公开仓库，可在 Settings → Branches / Rules 给 `main` 加：需要 PR、状态检查 `windows-amd64`、禁止强推与删除。动作权限已设为只读（`contents: read`），工作流不需要也不应存放任何密钥。
+PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + 自动出包验证）。`main` 分支在仓库设置里已开启合并后删除分支；**服务端分支保护 / rulesets 在当前私有仓库计划（GitHub Free）上不可用**（GitHub API 返回 403：「Upgrade to GitHub Pro or make this repository public to enable this feature」），所以「必须走 PR、禁止直接推 main」目前靠本流程与 PR 清单约束，而不是 GitHub 强制拦截。作为本机补充，仓库把 `core.hooksPath` 指到 `.githooks`，其中的 `.githooks/pre-push` 会拒绝向 `main` 推送提交（推送删除分支、以及当次显式 `KN_ALLOW_PUSH_MAIN=1 git push …` 仍放行）；新克隆后执行一次 `git config core.hooksPath .githooks` 即可生效（脚本钩子只在本地拦误推，不替代 GitHub 服务端保护；`git push --no-verify` 同样可绕开）。若将来升级到 GitHub Pro 或改为公开仓库，可在 Settings → Branches / Rules 给 `main` 加：需要 PR、状态检查 `windows-amd64`、禁止强推与删除。动作权限已设为只读（`contents: read`），工作流不需要也不应存放任何密钥。
 
 `memory/` 是代理（AI 协作方）自己的长期记忆库，用 KN 打开即可：入口是 `memory/index.md`，
 里面分用户、项目、决策、踩坑、日志几类，用双链串起来。它不参与打包，只是工作区里的一份普通笔记库。
