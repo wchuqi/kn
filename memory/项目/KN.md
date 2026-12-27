@@ -11,8 +11,9 @@ updated: 2026-12-19
 
 ## 事实
 
-- 仓库：`D:\kn`（2026-12-23 起在这里 `git init` 了本地仓库，默认分支 `main`；只在本机，
-  没有配置远端。运行时快照、报告、临时 vault 和 `deliverables/` 不进库；动手前仍先读文件）。
+- 仓库：`D:\kn`（2026-12-23 起在这里 `git init` 了本地仓库，默认分支 `main`；2026-12-27 起
+  远端为 `https://github.com/wchuqi/kn.git`，2026-12-28 已设为 public 并启用 `main` 服务端分支保护。
+  运行时快照、报告、临时 vault 和 `deliverables/` 不进库；动手前仍先读文件）。
 - 规矩与文档：`AGENTS.md`（规矩 + 红线）、`PLAN.md`（决策/实测/踩坑，已到 §49）、
   `README.md`（用户可见行为 + 验收脚本清单）、`ArcMD-调研与借鉴.md`（对齐规格）。
 - ArcMD 源码工作副本：`C:\Users\xywan\AppData\Local\Temp\arcmd-inspect\ArcMD-main`
