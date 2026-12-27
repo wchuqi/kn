@@ -45,12 +45,19 @@ if not defined VSW goto :no_msvc
 
 tasklist /fi "imagename eq kn.exe" /nh 2>nul | findstr /i "kn.exe" >nul
 if errorlevel 1 goto :not_running
-echo   检测到 KN 正在运行，编译时覆盖不了 kn.exe。
-set "ANSWER="
-set /p "ANSWER=  现在关掉它再继续吗？[y/N] "
-if /i not "%ANSWER%"=="y" goto :abort
+echo   检测到 KN 正在运行，自动关闭后继续打包（不再询问）...
 taskkill /f /im kn.exe >nul 2>nul
+set "KILL_WAIT=0"
+:wait_kill
+tasklist /fi "imagename eq kn.exe" /nh 2>nul | findstr /i "kn.exe" >nul
+if errorlevel 1 goto :not_running
+set /a KILL_WAIT+=1
+if %KILL_WAIT% GEQ 10 goto :kill_failed
 ping -n 2 127.0.0.1 >nul
+goto :wait_kill
+:kill_failed
+echo   [错误] 无法关闭正在运行的 kn.exe，请手动结束后再试。
+goto :abort
 :not_running
 
 if not exist "node_modules\@tauri-apps\cli" (
@@ -129,7 +136,7 @@ goto :hold
 
 :abort
 echo.
-echo   已取消。关掉 KN 之后再双击本脚本即可。
+echo   打包已中止。处理上面的问题后再双击本脚本即可。
 goto :hold
 
 :fail

@@ -1,0 +1,107 @@
+/* ── 版本管理（Git）对话框 ───────────────────────────────
+   沿用 .kn-dialog 的圆角 10 / 浮层阴影；宽度 460 放得下两列分支与自动提交间隔。 */
+
+.kn-dialog.kn-git {
+  box-sizing: border-box;
+  width: min(460px, calc(100% - 48px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+
+.kn-git-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kn-git-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+
+.kn-git-close {
+  flex: none;
+}
+
+.kn-git-hint {
+  margin: 8px 0 12px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.kn-git-status {
+  margin-bottom: 14px;
+  padding: 9px 11px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.kn-git-status-line {
+  color: var(--kn-text);
+}
+
+.kn-git-status-sub {
+  margin-top: 3px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.kn-git-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kn-git-field {
+  display: block;
+  min-width: 0;
+}
+
+.kn-git-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 10px;
+}
+
+.kn-git-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--kn-text);
+  cursor: pointer;
+}
+
+.kn-git-check input {
+  accent-color: var(--kn-accent);
+}
+
+.kn-git-note {
+  margin: 0;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.kn-git-error {
+  margin-top: 8px;
+}
+
+.kn-git-actions {
+  align-items: center;
+}
+
+.kn-git-commit {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

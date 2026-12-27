@@ -1,0 +1,837 @@
+/* ── 阅读收件箱（RSS / Atom 订阅 + 网页剪藏，PLAN §110） ──
+   三栏浮层：左栏订阅 / 剪藏入口，中栏条目列表，右栏正文预览。
+   圆角沿用 .kn-dialog 的 10、输入框 6、条目 8。 */
+
+.kn-dialog.kn-reader {
+  box-sizing: border-box;
+  width: min(1080px, calc(100% - 48px));
+  height: min(740px, calc(100vh - 56px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kn-reader-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-reader-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kn-reader-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.kn-reader-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-reader-close {
+  flex: none;
+}
+
+.kn-reader-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 232px minmax(220px, 288px) minmax(0, 1fr);
+}
+
+/* ── 左栏：订阅与剪藏入口 ── */
+
+.kn-reader-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 12px 16px;
+  border-right: 1px solid var(--kn-border);
+  overflow-y: auto;
+}
+
+.kn-reader-section-title {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.kn-reader-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-reader-input-row .kn-dialog-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.kn-reader-input-row .kn-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.kn-reader-form-error {
+  margin-top: 6px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.kn-reader-side-hint {
+  margin: 6px 0 0;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.kn-reader-tags-row {
+  margin-top: 6px;
+}
+
+.kn-reader-tags-row .kn-reader-tags {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+/* 剪藏标签建议（Sip `suggestArticleTags` 的 KN 适配版）：点一下把标签追加进输入框。 */
+.kn-reader-tag-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.kn-reader-tag-suggest-label {
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-reader-tag-chip {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.kn-reader-tag-chip:hover {
+  border-color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+.kn-reader-feeds {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+
+.kn-reader-feed-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kn-reader-feed-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kn-reader-feed {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-reader-feed:hover {
+  background: var(--kn-hover);
+}
+
+.kn-reader-feed.is-active {
+  border-color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+.kn-reader-feed-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 订阅图标（Sip `SubscriptionMark` 的 KN 适配版）：加载站点图标，失败或没有时显示首字母色块。 */
+.kn-reader-feed-icon-wrap {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kn-reader-feed-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.kn-reader-feed-mono {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.kn-reader-feed-mono.swatch-0 { background: #6c7e9c; }
+.kn-reader-feed-mono.swatch-1 { background: #5f9e86; }
+.kn-reader-feed-mono.swatch-2 { background: #b08a5a; }
+.kn-reader-feed-mono.swatch-3 { background: #a86f78; }
+.kn-reader-feed-mono.swatch-4 { background: #8186b8; }
+.kn-reader-feed-mono.swatch-5 { background: #7a9bb0; }
+
+.kn-reader-feed-err {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--kn-danger);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.kn-reader-badge {
+  flex: none;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--kn-surface);
+  color: var(--kn-muted);
+  font-size: 11px;
+  line-height: 17px;
+  text-align: center;
+}
+
+.kn-reader-feed.is-active .kn-reader-badge {
+  background: transparent;
+  color: var(--kn-accent);
+}
+
+.kn-reader-feed-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  opacity: 0.35;
+}
+
+.kn-reader-feed-row:hover .kn-reader-feed-remove,
+.kn-reader-feed-remove:focus-visible {
+  opacity: 1;
+}
+
+.kn-reader-feed-remove:hover {
+  color: var(--kn-danger);
+}
+
+.kn-reader-feed-error {
+  margin: 0 0 4px 8px;
+  color: var(--kn-danger);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.kn-reader-opml-row {
+  display: flex;
+  gap: 6px;
+}
+
+.kn-reader-opml-row .kn-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.kn-reader-clip {
+  padding-top: 12px;
+  border-top: 1px solid var(--kn-border);
+}
+
+/* ── 中栏：条目列表 ── */
+
+.kn-reader-items {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--kn-border);
+}
+
+.kn-reader-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-reader-search {
+  flex: 1 1 100%;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.kn-reader-chip {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-reader-chip:hover {
+  background: var(--kn-hover);
+}
+
+.kn-reader-chip.is-on {
+  border-color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+}
+
+.kn-reader-refresh {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.kn-reader-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kn-reader-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--kn-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-reader-item:hover {
+  background: var(--kn-surface);
+}
+
+.kn-reader-item.is-active {
+  border-color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+}
+
+.kn-reader-item-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kn-reader-unread-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--kn-accent);
+}
+
+/* 已读条目没有圆点，补同样的宽度让标题左缘对齐未读条目。 */
+.kn-reader-item.is-read .kn-reader-item-top {
+  padding-left: 12px;
+}
+
+.kn-reader-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.kn-reader-item.is-read .kn-reader-item-title {
+  color: var(--kn-muted);
+  font-weight: 500;
+}
+
+.kn-reader-item-meta {
+  color: var(--kn-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-reader-item-summary {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.kn-reader-empty,
+.kn-reader-preview-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 22px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.kn-reader-empty p,
+.kn-reader-preview-empty p {
+  margin: 0;
+  max-width: 260px;
+}
+
+.kn-reader-list-error {
+  padding: 8px 12px 0;
+}
+
+/* ── 右栏：正文预览 ── */
+
+.kn-reader-preview {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kn-reader-preview-head {
+  flex: none;
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-reader-article-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.kn-reader-article-meta {
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.kn-reader-article-feed {
+  margin-top: 6px;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-reader-image-summary {
+  margin-top: 6px;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.kn-reader-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.kn-reader-preview-actions .kn-btn {
+  height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.kn-reader-bilingual {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+}
+
+.kn-reader-bilingual-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-reader-bilingual-btn.is-active {
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-reader-bilingual-retry {
+  height: 24px !important;
+  padding: 0 8px !important;
+  font-size: 12px;
+}
+
+.kn-reader-bilingual-status {
+  margin-top: 6px;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-reader-bilingual-error {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kn-danger);
+  font-size: 12px;
+}
+
+.kn-reader-bilingual-error .kn-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.kn-reader-preview-body .kn-mem-doc .milkdown .ProseMirror blockquote {
+  margin: 8px 0 14px;
+  padding: 6px 12px;
+  border-left: 3px solid var(--kn-accent);
+  background: var(--kn-accent-soft);
+  border-radius: 0 6px 6px 0;
+  color: var(--kn-muted);
+}
+
+.kn-reader-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 18px 22px;
+}
+
+.kn-reader-preview-body .kn-mem-doc .milkdown .ProseMirror {
+  padding: 12px 2px 24px;
+  font-size: 14.5px;
+  line-height: 1.72;
+}
+
+.kn-reader-preview-body .kn-mem-doc .milkdown .ProseMirror h1 {
+  font-size: 1.4em;
+  margin-top: 0.6em;
+  margin-bottom: 12px;
+}
+
+.kn-reader-preview-body .kn-mem-doc .milkdown .ProseMirror h2 {
+  font-size: 1.2em;
+}
+
+.kn-reader-preview-error {
+  margin: 10px 0;
+}
+
+.kn-reader-preview-plain {
+  margin: 14px 0;
+  font-size: 14px;
+  line-height: 1.72;
+  white-space: pre-wrap;
+}
+
+/* ── 划词翻译与离线词典浮层（PLAN §123） ──
+   挂在 body 上（z-index 115，高于阅读收件箱 100、低于裁剪遮罩 200），位置由 JS 按选区矩形定位；
+   圆角沿用：浮层 10、内部分块 8、按钮与输入 6。 */
+.kn-selection-pop {
+  position: fixed;
+  z-index: 115;
+  width: min(360px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 12px 14px 12px;
+  border-radius: 10px;
+  background: var(--kn-raised);
+  border: 1px solid var(--kn-border);
+  box-shadow: var(--kn-shadow);
+  color: var(--kn-text);
+  font-size: 13px;
+  line-height: 1.55;
+  animation: kn-pop var(--kn-dur-pop) var(--kn-ease-out);
+}
+
+.kn-selection-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.kn-selection-pop-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--kn-text);
+}
+
+.kn-selection-pop-target {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-selection-pop-close {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+.kn-selection-pop-quote {
+  padding: 6px 8px;
+  border-left: 3px solid var(--kn-accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--kn-accent-soft);
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.kn-selection-dict {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+}
+
+.kn-selection-dict-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.kn-selection-dict-term {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.kn-selection-dict-ipa {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-selection-dict-from {
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-selection-dict-senses {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+}
+
+.kn-selection-dict-note {
+  margin-top: 4px;
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-selection-ai {
+  margin-top: 8px;
+}
+
+.kn-selection-status {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-selection-translation {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.kn-selection-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kn-danger);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.kn-selection-error .kn-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.kn-selection-pop-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.kn-selection-pop-actions .kn-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.kn-selection-message {
+  margin-top: 6px;
+  color: var(--kn-accent);
+  font-size: 11.5px;
+}
+
+.kn-selection-message.is-error {
+  color: var(--kn-danger);
+}
+
+.kn-reader-open-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 960px) {
+  .kn-reader-body {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+
+  .kn-reader-preview {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--kn-border);
+    max-height: 46%;
+  }
+}

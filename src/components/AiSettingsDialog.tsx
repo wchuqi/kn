@@ -7,10 +7,12 @@ import {
 } from "../app/controller";
 import {
   AI_PRESETS,
+  FREE_TRANSLATE_ENGINES,
   applyAiPreset,
   type AiEndpoint,
   type AiSecrets,
   type AiSettings,
+  type TranslateEngineId,
 } from "../lib/ai";
 import type { AiModel } from "../lib/bridge";
 import { useStore } from "../lib/store";
@@ -129,6 +131,7 @@ export function AiSettingsDialog() {
     const cleaned: AiSettings = {
       text: { baseUrl: form.text.baseUrl.trim(), model: form.text.model.trim() },
       image: { baseUrl: form.image.baseUrl.trim(), model: form.image.model.trim() },
+      translateEngine: form.translateEngine,
     };
     for (const kind of ["text", "image"] as const) {
       const { baseUrl, model } = cleaned[kind];
@@ -289,6 +292,36 @@ export function AiSettingsDialog() {
 
           {endpointSection("text")}
           {endpointSection("image")}
+
+          <div className="kn-ai-section" data-kind="translate">
+            <p className="kn-ai-label kn-ai-group">翻译引擎</p>
+            <label className="kn-ai-field">
+              <span className="kn-ai-label">双语对照与划词翻译使用</span>
+              <select
+                id="kn-ai-translate-engine"
+                className="kn-dialog-input"
+                aria-label="翻译引擎"
+                value={form.translateEngine}
+                onChange={(event) => {
+                  setForm((prev) => ({
+                    ...prev,
+                    translateEngine: event.target.value as TranslateEngineId,
+                  }));
+                  setTested(null);
+                }}
+              >
+                {FREE_TRANSLATE_ENGINES.map((engine) => (
+                  <option key={engine.id} value={engine.id}>
+                    {engine.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="kn-ai-note">
+              默认沿用「写作模型」。选「免费翻译」后，段落双语对照与划词翻译改走内置免费端点：先试首选引擎，
+              失败时自动换下一个；某个端点连续失败会冷却 300 秒。免费端点会把要翻译的文字发到对应服务商，不需要密钥。
+            </p>
+          </div>
 
           <p className="kn-ai-note">
             两类模型各用各的地址、密钥和模型：写作模型负责生成文字，生图模型只管「配图」。密钥保存在

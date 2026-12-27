@@ -2186,3 +2186,559 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **用户要求**：去掉 BAT 脚本里自带的冒烟测试，没必要。
 - **改动**：`build-setup.bat` 删除 `SMOKE` / `nosmoke` / `KN_SMOKE` 判定、`call pnpm smoke`、对应的 `:smoke_fail` 分支及冒烟文案；打包成功后只做 `pnpm package`（`tauri build` + `verify-setup` NSIS CRC 校验），再查 `AGENTS.md` 作业须知并选中安装包。保留 `hold` / `KN_PAUSE` / `KN_NO_OPEN`。`pnpm smoke` 命令与 `scripts/smoke-release.mjs` 不动，需要时单独跑。README「打安装包」同步改写并注明 `nosmoke` / `KN_SMOKE` 已移除；`tools/agents-check.mjs` 注释里的「冒烟失败」改为「失败」。
 - **实测**：`build-setup.bat`（`KN_NO_OPEN=1`、隔离的 tasklist 检测使正在运行的安装版不被询问/关闭）用默认参数运行：exit 0，`_build-editdefaults-no-bat-smoke.log` 中 release 1m33s、`verify-setup` 通过（32.11 MiB，CRC `0x1051f08a`）、setup 33,667,523 字节、日志中没有任何 `pnpm smoke` / 冒烟输出，`agents-check` 9/9，末行「完成，窗口自动关闭」；用户正开着的 KN PID 24132 未被关闭。`node --check tools/agents-check.mjs` 通过；BAT 仍为 CRLF（164 个 LF 全部是 CRLF，无裸 LF）。
+
+## 104. 工作空间版本管理（Git）：按库配置仓库与分支、自动提交与主动提交（2026-12-23）
+
+- **用户需求**：工作空间可以配置 Git 仓库（例如 GitHub 仓库）及分支；可以设置每隔多少分钟自动提交当前工作空间内容；同时支持点击按钮主动提交。
+- **决策：调用系统 `git` CLI，不引入 libgit2 / git2 crate**。本机已有 Git 2.35，红线和体积都倾向不加新依赖；`src-tauri/src/git.rs` 用 `std::process::Command` 带 `-C <vault>` 执行，Windows 下加 `CREATE_NO_WINDOW` 避免闪控制台，`GIT_TERMINAL_PROMPT=0` 禁止交互登录。提交前若缺 `user.name/email` 才补 `-c user.name=KN -c user.email=kn@localhost`，不覆盖用户全局身份。
+- **Rust 命令**（`src-tauri/src/git.rs`，注册在 `lib.rs`）：
+  - `git_probe(vault)` → `GitStatus`：`available / is_repo / remote / branch / dirty / changed / last_hash / last_subject / last_time / unpushed / error`。仓库判断看库根有没有 `.git`（不会把父级仓库误当成本库）；未提交改动统计用 `git status --porcelain -- . ":(exclude).kn"`；当前分支用 `symbolic-ref --short HEAD`（还没有提交也能读）；未推送数用 `rev-list --count @{u}..HEAD`。
+  - `git_commit(vault, remote, branch, message, push)` → `GitCommitResult`：必要时 `git init -b <branch>`（老 git 退回 `init` + `checkout -b`）；远程地址写进 `origin`（已有且不同则 `remote set-url`，没有则 `remote add`）；本地还没有任何提交、远程已有同名分支时（如自带 README 的 GitHub 仓库）先 `git fetch origin <branch>` 再 `git checkout -B <branch> origin/<branch>`，把本地改动接在远程历史后面；首次 fetch 若是网络 / 凭据失败直接报错，不造无关根提交（只有 `couldn't find remote ref` 这类「远程尚无此分支」才按新分支走）；切到配置分支（本地存在就 `checkout`，不存在 `checkout -b`）；`git add -A -- . ":(exclude).kn"`（仓库 `.gitignore` 已忽略 `.kn/` 时改用 `git add -A -- .`，见 §107）；`git diff --cached --quiet` 为 1 才 `commit`，为 0 记 `committed=false`；`push` 且远程非空时 `git push -u origin <branch>`，失败不丢本地提交，把原因放进 `push_error`。远程/分支/消息先校验：拒绝 `-` 开头、空白与 Git 非法字符，防选项注入。子进程设 `GIT_TERMINAL_PROMPT=0` 与 `GCM_INTERACTIVE=never`，不给凭据管理器弹窗的机会。
+  - Rust 单测 5 个（`cargo test git::tests --lib`）：初始化 + 排除 `.kn/` + 脏状态 + 分支切换 + 无改动不空提交；设置远程并推到本地裸仓库 + 换远程 `set-url`；现有远程分支为基线（fetch + checkout -B，远程 README 带入、本地笔记接在后面）；拒绝危险远程 / 分支；只有 `.kn/` 的库不产生提交。
+- **前端**：
+  - `src/lib/git.ts`：`GitConfig`、`DEFAULT_GIT_CONFIG`（remote 空、branch main、autoMinutes 0、push true）、`validGitBranch` / `validGitRemote` / `gitConfigError`、`cleanGitConfig`、`gitConfigFor`、`withGitConfig`（存回全默认就删掉覆盖）、`parseGitConfigs`、`autoCommitDue`（距上次尝试 ≥ 间隔）、`gitCommitMessage`、`nextAutoCommitInMs`。
+  - `src/lib/bridge.ts`：`gitProbe` / `gitCommit` 两个 invoke 包装与类型。
+  - `settings.json` 增加 `gitConfigs`（库路径 → 配置）；`controller.ts` 解析、持久化、启动时注入 state，「更换文件夹…」用 `moveVaultPath` 跟着搬。
+  - `controller.ts`：`openGitDialog` / `closeGitDialog`（打开即 `refreshGitStatus`）、`setGitConfig`（写盘、重置计时、刷新状态）、`commitWorkspace(auto)`（先 `await flush()` 再 invoke，按结果给出「已提交并推送 / 已提交 / 没有新改动，已推送 / 没有可提交的改动 / 推送失败」等提示，`finally` 清 `gitBusy` 并重置计时）、`checkAutoCommit(now)`、`startGitAutoTimer()`（15 秒一次，启动时在 `setupShortcuts` 后挂上）；换库时 `gitAutoAt = Date.now()` 重新计时并清 `gitStatus`。
+  - `src/components/GitDialog.tsx`（460 宽、`.kn-dialog.kn-git`）：状态区（未检测到 Git / 尚未初始化 / 本地分支 · 未提交改动 · 未推送 · origin · 上次提交）、远程地址、分支、自动提交间隔、提交后推送勾选、实时校验并禁用按钮、底部「立即提交」「取消」「保存」；「立即提交」先静默保存当前表单配置再提交，对话框不关，状态随后刷新。Esc / 点遮罩关闭。`src/styles/git.css` 新增样式（圆角沿用 6/8/10）。
+  - 入口：空间菜单「版本管理…」、标题栏「更多」→「版本管理…」/「立即提交」、命令面板「版本管理…」/「立即提交到 Git」；`icons.tsx` 新增 `git` 图标；`store.ts` 增加 `gitConfigs / gitOpen / gitStatus / gitBusy`；`__kn` 暴露 `openGitDialog / closeGitDialog / setGitConfig / commitWorkspace / gitConfigs / refreshGitStatus / checkAutoCommit`。README 增加「版本管理（Git）」一节并把两个新脚本登记进验收清单。
+- **验收**：
+  - `node scripts/git-check.mjs`：**90/90**（纯函数 + 前后端接线断言）。
+  - `node scripts/git-accept.mjs`：**24/24**（真窗口，本地裸仓库充当 GitHub 远程）：标题栏更多菜单打开对话框、默认 main/0/推送、未初始化说明、非法分支报错并禁用、保存写进 `settings.json.gitConfigs`、点「立即提交」自动 init + 推送到裸仓库、`git ls-files` 只有 `甲.md` 不含 `.kn/`、无改动不空提交（仍推送）、改分支 `dev` 提交并推送、自动提交时间判定（`Date.now()+61_000` 触发、间隔 0 不触发、刚提交不重复）、远程路径不存在时「已提交…但推送失败」、空间菜单入口；报告 `samples/reports/git-accept.json`。
+  - `scripts/git-accept.mjs` 支持 `KN_EXE=1`；默认把测试库 `samples/git-vault` 与裸仓库 `samples/git-remote.git` 清理掉（`KEEP_VAULT=1` 保留）。
+  - **真实工作空间实测（2026-12-23 22:54）**：用调试版打开 `D:\blogs\blog_1\blog_1`，在对话框配置 `https://github.com/wchuqi/blog_1.git`、分支 `main`、自动提交 1 分钟、勾选推送（配置写在隔离的 `KN_CONFIG_DIR`，不动用户设置）。点「立即提交」：9.1 s 完成 `fetch` 远程 main（基线 `52de145 Initial commit`）→ 带入 `.gitignore / LICENSE / README.md` → 提交本地 `技能/精准式表达法/精准表达.md` 并推送到 GitHub，提示「已提交并推送 d7e1f18（main）」；`git ls-files` 不含 `.kn/`。把笔记追加一行后 `__kn.checkAutoCommit(now+120s)` 触发自动提交（`f070734 KN 自动提交`），还原内容再手动提交（`9c2a43b`）。远程与本地分支都以 `9c2a43b` 收尾。
+- **踩坑**：
+  - 首次提交如果选中「不带 -b 的老 git」分支，必须先把分支建好再 add；`git init -b` 失败回退时别把分支留成 master。
+  - 切分支不产生提交：无改动的 `git diff --cached --quiet` 为 0，测试不要期待 `committed=true`；只断言分支切过去了。
+  - 验收脚本里点完「立即提交」要等 `gitBusy === false` 再点下一轮，否则 `commitWorkspace` 的 `if (state.gitBusy) return false` 会吞掉点击；自动提交时间判定同样会被 busy 挡住。
+  - 弹窗有 `kn-pop` 动画，量宽度要读 computed style（460px border-box）而不是动画中的 `getBoundingClientRect`（会量到 446/454）。
+  - 配了远程 + 推送勾选时，无改动的提示是「没有新改动，已推送到远程仓库。」而不是「没有可提交的改动」；只有远程为空才走后者。
+  - **远程已有分支**：只在本地 init 后直接提交会得到一段与远程无关的根提交，`push` 必被 non-fast-forward 拒绝；所以首次提交前要先 `fetch` 并以 `origin/<branch>` 为基线（`git init -b main` 之后即使当前分支名已等于 main 也要 `checkout -B`，否则远程文件不会进工作树）。
+  - 验收里自动提交那一条的 toast 文本和上一轮手动提交相同（都是「已提交 <hash>（dev）」），必须比较「与上一条不同」而不是只匹配「已提交」，否则会立刻命中旧提示；自动提交本身是异步的，等 debug 日志最多给 20 秒。
+
+## 105. 索引清洁、Git 默认推断、首页探索卡、悬浮记一笔与星图重做（2026-12-24/25）
+
+- **起因**：用户用 KN 打开静态博客工作空间 `D:\blogs\blog_1`，反馈图谱与首页混进 `node_modules` 里的 README 和代码文档、标签列表多出测试数据的标签、首页「文件夹近况」照搬 ArcMD 却没用途、Git 对话框远程为空且默认 0 分钟、「记一笔」藏在首页且浮层透明、图谱不炫酷也不好用。
+- **索引与路径过滤（`src-tauri/src/lib.rs`、`index.rs`、`watcher.rs`）**：
+  - `lib.rs` 新增共享规则：`IGNORED_DIRS = node_modules / dist / build / target / coverage / vendor / __pycache__`，`is_ignored_dir_name` 大小写不敏感；`is_ignored_segment` 合并隐藏项与忽略目录；`is_ignored_rel` 检查相对路径任一段，并跳过库根的 `README.md` / `README.markdown`（Git 仓库说明不是知识库笔记，子目录里的 README 仍索引）。
+  - `list_dir` / `walk_markdown` / `walk_unused_attachments` / `collect_markdown_text` / `upsert` / watcher 的 `process_batch` 全部走同一套忽略规则：依赖与构建目录既不进索引、文件树、标签、搜索、图谱，也不进监听回写与标签重命名。版本管理仍按仓库实际文件提交，只排除 `.kn/`（`git add -A -- . ":(exclude).kn"`；仓库 `.gitignore` 已忽略 `.kn/` 时直接 `git add -A -- .`，见 §107）。
+  - `GraphNode` 增补 `tags` / `words` / `mtimeMs`，后又增补 `matched`：后端图谱搜索本来就查标题、路径、标签与正文，前端拿不到正文，故由后端把「当前查询是否命中」写进节点，前端据此点亮命中节点与 `Enter` 居中/打开；否则仅正文命中的笔记会被前端误判为 0 命中。
+  - 实测 `blog_1`：更新后的调试版在隔离配置打开后，索引只剩 `["技能/精准式表达法/精准表达.md"]`，`tags = []`，图谱 1 篇 / 0 条双链，首页最近编辑只有「精准表达」。原先的标签与 README 全部来自 `node_modules`，随索引规则生效自然消失，不需要清用户数据。
+  - Rust 单测 `walk_skips_dependency_and_build_directories` 覆盖忽略目录、根 README、标签/图谱/upsert；`graph_data_includes_only_resolved_links_and_counts_references` 增补 `matched` 只在查询命中时为真（含正文命中）。
+- **Git 默认推断（`src/lib/git.ts`、`controller.ts`、`GitDialog.tsx`）**：
+  - `GIT_AUTO_MINUTES_DEFAULT = 5`，`effectiveGitConfig(configs, vault, status)` 规则：库为空 → `DEFAULT_GIT_CONFIG`；`settings.json` 有该库保存过的配置 → 原样返回（显式 0 分钟、留空远程都尊重）；没保存过配置且探测显示已是仓库（或 git 可用、无 error）→ 把合法的 `status.remote` 带为远程、`status.branch` 带为分支、自动间隔取 5 分钟；探测结果不合法就退回默认值，不覆盖保存过的配置。
+  - `openVault` 开库即 `refreshGitStatus`；首次手动提交在没有任何状态时先 `gitProbe` 再算配置（`!settings.gitConfigs[vault] && !status`）；自动提交计时也用同一 `effectiveGitConfig`。
+  - `GitDialog` 保持 A 类已有仓库的 prefill：用户还没动远程/分支/间隔时，状态到达后填入推断值，并用 `touchedRef` 防止覆盖正在输入的内容；已保存配置永远优先。
+  - 实测 `blog_1` 对话框：远程自动带出 `https://github.com/wchuqi/blog_1.git`，分支 `main`，自动提交 `5` 分钟，状态干净。`git-check.mjs` 增 9 条推断用例与接线断言，共 **102/102**。
+- **首页与记一笔（`Home.tsx`、`QuickCapture.tsx`、`App.tsx`、`App.css`、`space.css`）**：
+  - 删掉首页「文件夹近况」卡的全部渲染、状态、样式（`buildFolders` / `FolderCard` / `folderStatus` / `.kn-folder-card`），不做无意义的近况装饰；保留最近编辑 4 张与页眉统计。
+  - 新增「探索」区两张可操作卡（`.kn-explore-grid` 两列 gap 16、`.kn-explore-card` r16 / 阴影 / 图标块 36×36）：关系图谱卡（显示 N 篇笔记 · N 个标签，点开 `openGraph`）与标签卡（最多 8 个标签按钮，点 `openPalette("search", "tag:…")` 按标签筛选；空标签给引导）。`geometry-accept` 与 `space-check` 的旧文件夹卡断言已全部换成探索卡几何与行为。
+  - 首页不再挂「记一笔」。写作区（非首页、非内存库）右下角挂 `QuickCapture`：悬浮圆按钮 `.kn-quick-fab`（aria-label 记一笔），点开菜单 `.kn-quick-menu` 三项——随手速记（`createDailyNote`）、新建文档（`newNote`）、问问 AI（`openAiPanel`）；内容用 `var(--kn-raised)`（空间主题下 `var(--kn-doc-paper)`）实色底，不再透出首页背景；点外面或 `Esc` 收起；AI 自己的悬浮按钮保持独立。
+- **关系图谱（`GraphView.tsx` 重写、`App.css`、README「关系图谱」）**：
+  - 调研只借交互思路、不拷代码：Obsidian Graph View 的邻居聚焦/筛选/颜色分组、Juggl（`HEmile/juggl`）的节点拖动与缩放平移、Quartz graph（`quartz-community/graph`）的暗色力导与点击跳转、Scrymap（`werew/scrymap`）的节点信息/上下文面板。KN 保留自己的 `d3-force` 与 Rust 索引，不新增图布局依赖。
+  - 观感：深空渐变 + 星点底纹；节点按顶层文件夹着色（8 色哈希，同目录同色并有动态图例），半径随连接数/字数，参与复习者加记忆保持率色环（绿/黄/红）；底部图例与统计，单节点居中大圆 + 引导。
+  - 交互：悬停/选中高亮直接相连节点与连线、其余淡出；点空白取消选中（改在空白 `pointerdown` 清选中，不再用 stage `onClick`，因为 Pointer Capture 会把 click 目标重定向到捕获层，导致点节点刚选中又被清掉）；拖动节点实时重排且有位移阈值，空白拖动平移；滚轮以鼠标为中心缩放，按钮 `+` / `−` / 「适应」，键盘 `+` / `-`；「只看有连接」隐藏孤立笔记（无孤立时禁用）；搜索标题/标签/文件夹/路径/正文，后端 `matched` 位点亮正文命中，`Enter` 聚焦详情；详情面板展示字数、连接数、文件夹、可点击标签与关联笔记（方向 `→` / `←` / `↔` 与次数），支持「居中查看」「打开笔记」、双击打开、方向键 + Enter / Space 键盘操作、`Ctrl+Enter`。
+  - 布局：小图谱（≤8 节点）弹簧距离/斥力放大 1.4 倍，≤20 节点 1.18 倍免得挤在画布中央；大库封顶 600 节点 / 3,000 条向后端已排序的关联边，搜索命中与邻居优先。
+- **验收结果（2026-12-25）**：
+  - `pnpm exec tsc --noEmit` 通过；`node scripts/space-check.mjs` **555/555**；`node scripts/git-check.mjs` **102/102**；`node scripts/geometry-accept.mjs` **109/109**；`node scripts/smoke-release.mjs` **69/69**（新发布包）；`cargo test --lib` 图谱/索引相关用例通过；`git-accept` 当轮改动后已 **24/24**。
+  - 临时 5 节点测试库（跨目录、双向/单向/孤立、标签）真窗口验证：5 节点 / 5 条有向连接、文件夹图例「根目录 / 子目录」；点 Alpha 选中 1、邻居亮、非邻居淡出、4 条直接连线点亮、详情含「#核心 #设计」与 Gamma↔2 / Beta→1 / Epsilon←1；拖动位移 > 100 且保持选中；搜索「设计」命中 1 个、点详情标签切到「核心」、Esc 清空、只看有连接 5→4、缩放 1→1.2、适应、点空白清选中、详情「打开笔记」关闭图谱并打开 Alpha。另用「正文藏词」测试库确认仅正文命中也能高亮 1 个并按 Enter 进详情。
+  - 真窗口 `blog_1` 验证见上：索引 1 篇、标签 0、Git 推断 origin/main/5、首页 0 文件夹卡、图谱单节点提示正常、记一笔菜单背景 `rgb(31, 32, 35)` 实色、Git 状态未触发自动提交。
+- **踩坑**：
+  - **午夜跨日**：`geometry-accept` 热力卡测试在 23:59 建库、00:01 检查，笔记 mtime 落成「昨天」，4 条热量断言全红（今天 0 篇、昨天 2 篇）；跨过零点重跑即 109/109，不是回归。测试若要在午夜附近跑，需把库文件的 mtime 显式设成当前「今天」。
+  - **Pointer Capture 吞 click**：节点拖动用 svg 外层捕获指针后，`click` 的 target 可能变成捕获层，stage 的 `onClick` 会把刚选中的节点清掉；清选中改到空白 `pointerdown`，移除 stage `onClick`。
+  - **调试版 exe 的 URL**：`pnpm tauri build --debug` 出的 exe 打包了前端，加载 `http://tauri.localhost/`；`pnpm dev` + `tauri dev` 才是 `localhost:1420`。`git-accept` 因此同时接受两种 URL。
+  - **Python 写盘换行**：用 Python `write_text` 改 TS/CSS 会把文件变成 CRLF，`space-check` 里按 `\n` 写的正则全挂；改动后统一归回 LF。
+  - **正文搜索的双份判定**：后端排序/返回包含正文命中，但前端 `matchesQuery` 只能看标题/路径/标签，必须靠 `GraphNode.matched` 对齐，否则后端有结果前端显示 0 篇。
+  - **根 README**：只排除库根 `README.md` / `README.markdown`（`blog_1` 初始远程自带根 README）；不要按文件名一刀切，子目录里的 README 可能是真笔记。
+
+## 106. 右栏标签样式：去掉 `#` 前缀，改为柔和标签芯片（2026-12-25）
+
+- **起因**：用户反馈右侧面板「标签」区的标签都带一个 `#` 前缀，`#` 不需要，而且胶囊样式不太好看。
+- **取值的取舍**：`#` 是 Markdown 正文里写标签的语法，不是标签名字的一部分；展示层（右栏 chip、首页「探索」卡的标签、图谱详情的标签、AI 整理卡片的标签）一律只显示标签名。命令面板输入 `#` 过滤标签、`重命名或合并标签 #…` 与 `重命名标签 #…` 对话框仍保留 `#`，因为那里是在提示输入语法。样式不再用 `999px` 胶囊，回到 ArcMD 圆角族 5 / 6：`RightPanel.tsx` 的标签区标题图标从 `hash` 换成 `bookmark`；`.kn-tag-chip` 高 26、padding 0 7、r6、12px/500、边框 `color-mix(in srgb, var(--kn-text) 8%, transparent)`、底 `color-mix(in srgb, var(--kn-text) 5%, transparent)`、字 88%，悬停底 `var(--kn-accent-soft)` / 边 24% 强调色 / 字 `var(--kn-accent)`；`.kn-tag-count` 16 高 r5、10px/500、底 9% 墨色、字 58%，悬停底 14% 强调色、字强调色；标签名超长时省略。颜色全部走现有主题变量，浅/深/空间主题与强调色切换自动跟随。
+- **改动文件**：`src/components/RightPanel.tsx`（标签名去掉 `#`、title / aria 文案改成「标签「…」」、分区图标改 `bookmark`、计数仍是徽标）、`src/App.css`（`.kn-tag-list` / `.kn-tag-chip` / `.kn-tag-name` / `.kn-tag-count` 与悬停态）、`src/components/Home.tsx`、`src/components/GraphView.tsx` 与 `src/components/AiOrganizeCard.tsx`（可见标签 chip 去掉 `#`，title 文案同步；`scripts/ai-accept.mjs` 的标签点击选择器同步改为 `:has-text("学习")`）。
+- **验收**：
+  - `node scripts/space-check.mjs`：**556/556**（+1：右栏 chip 无 `#`、`bookmark` 图标、26 高 r6 5% 底 + 悬停强调色、Home/GraphView/AI 整理卡片不带 `#`）。
+  - `scripts/m2-accept.mjs` 的标签断言改为读 `.kn-tag-name` 文本等于「测试」（不带 `#`），定位用 `{ hasText: "测试" }` / `"归档"`；点击行为、命令面板 `#` 过滤、重命名/合并、右键菜单不变。
+  - `node scripts/geometry-accept.mjs` **109/109**、`node scripts/m2-accept.mjs` **44/44**（其中「右栏标签 chip」一条验证显示文本为「测试 2」、名称「测试」，点击后按 `tag:测试` 列出两篇）、`pnpm exec tsc --noEmit` 通过、`pnpm build` 通过；真窗口 `m2-vault` 实测确认右栏标签不带 `#`，深蓝空间主题下 3 个 chip 的 computed 高度 26、圆角 6、底片 5% 墨色 + 8% 细边，悬停切强调色。
+- **踩坑**：
+  - 调试版 `kn.exe` 打包了前端资源，改完 CSS 必须 `pnpm tauri build --debug` 才在真窗口看到新样式；只开 `pnpm dev` 对它无效。
+  - `m2-accept` 原来用 `hasText: "#测试"` / `"#归档"` 定位 chip，去掉 `#` 后必须改成 `"测试"` / `"归档"`，否则标签点击与右键菜单两条验收直接找不到元素。
+  - 第一版 5% 底 + 无边框在深蓝色空间主题下几乎看不出 chip 形状（截图对比度偏低），加了 8% 细边并把正文提到 88%、计数提到 58% 与 9% 徽标底。
+
+## 107. 修复：仓库 `.gitignore` 已忽略 `.kn/` 时「立即提交」报错（2026-12-26）
+
+- **起因**：用户打开 `D:\blogs\blog_1` 工作空间，点「版本管理 → 立即提交」立刻报错。实测该仓库根 `.gitignore` 第 7 行有 `.kn/`，且库根存在 `.kn/` 目录；`git -C D:\blogs\blog_1 add -n -A -- . ":(exclude).kn"` 以退出码 1 失败，stderr 为 `The following paths are ignored by one of your .gitignore files: .kn`（`git add -A -- .` 单独执行则是退出码 0，被忽略的 `.kn/` 不会入库）。`src-tauri/src/git.rs` 第 4 步因此返回「暂存改动失败：…」，提交根本没开始。
+- **根因**：`:(exclude).kn` 是 pathspec 层的排除，不会豁免 `git add` 对被 `.gitignore` 命中路径的 ignored 检查；路径既被排除又被忽略时，git add 仍报错退出。`git status --porcelain -- . ":(exclude).kn"` 不受影响（探测状态正常），所以对话框仍显示仓库干净/有改动、按钮可点。
+- **改动**：
+  - `src-tauri/src/git.rs` `commit()` 第 4 步先跑 `git check-ignore --quiet --no-index .kn`：退出 0（仓库 `.gitignore` 已忽略 `.kn/`）就执行 `git add -A -- .`，否则保留 `git add -A -- . ":(exclude).kn"`。两种情况下 `.kn/` 都不入库，也不改用户 `.gitignore`。
+  - Rust 单测新增 `commit_succeeds_when_gitignore_already_ignores_kn`：库里有 `.gitignore`（`.kn/`）与 `.kn/index.bin`，首次与第二次提交都成功，`ls-files` 含 `.gitignore` / `note.md` 而不含 `.kn`；`cargo test git::tests` 共 6/6。
+  - `scripts/git-accept.mjs` 测试库加 `.gitignore`（`.kn/`）与 `.kn/index.bin`，把「仓库 .gitignore 已忽略 .kn/ 时提交仍成功（blog_1 回归）」写成真窗口断言，共 **25/25**；README「版本管理（Git）」补一句行为说明，验收清单条数同步。
+- **验收**：`pnpm exec tsc --noEmit` 通过；`node scripts/git-check.mjs` 102/102；`node scripts/space-check.mjs` 556/556；`node scripts/git-accept.mjs` 25/25（`pnpm tauri build --debug` 后）；`node scripts/geometry-accept.mjs` 109/109；`pnpm build` 通过；`build-setup.bat` 生成发布包 `KN_0.1.0_x64-setup.exe` 33,697,252 字节、CRC `0x48353f31`、`verify-setup` 通过、`agents-check` 9/9，`node scripts/smoke-release.mjs` 69/69；静默安装 `/S` 后已启动新版本。
+- **踩坑**：`git add` 的 `:(exclude)<path>` 不能用来「屏蔽」一个本来就被 `.gitignore` 忽略的路径——git 仍会因 ignored-file 检查失败；要先用 `check-ignore --quiet --no-index` 判断，已忽略时直接 `add -A -- .`。本次未替用户提交/推送 `D:\blogs\blog_1` 里已有的暂存改动。
+
+## 108. 正文高亮笔（荧光笔）：五色底色、选区内联 HTML 存储（2026-12-27）
+
+- **用户想法**：像微信读书 / PDF 阅读器 / 纸书荧光笔那样，选中一段文字就能涂上黄、红、蓝、绿、紫等底色标记重点；不是要另做「红字」「红底」按钮，而是选区浮出一条颜色圆点，点一下就高亮、再点取消/换色。底层仍然是 `.md` 文件，格式必须能被博客（`rehype-raw`）与其它 Markdown 工具读。
+- **为什么不用「旁注层」**：PDF / 电子书阅读器把标注存在文档外的注释层，是因为 PDF/EPUB 有固定页码或 CFI 定位、原文不可直接改；KN 的笔记是可直接编辑的纯文本，位置随时改动，旁注锚点一编辑就会漂。Markdown 没有标准颜色语法，所以直接把高亮写成行内 HTML，随文件走、跟着文字移动、Git diff 可见。
+- **存储格式**：`<mark class="kn-hl-yellow">文字</mark>`；颜色 `yellow / red / blue / green / purple`，class 前缀 `kn-hl-`；裸 `<mark>` 或其它 class 的 `<mark>` 读入时都按黄色高亮；加粗等仍是普通 Markdown（`**…**`），可与 `<mark>` 任意嵌套。没涂色就不写任何标签，不改用户 `.md` 的其它字节（小文档仍走 `preserveSource` 字节保真路径）。
+- **改动**：
+  - `src/lib/highlight.ts`：纯函数与取值——`HIGHLIGHT_COLORS` 五色、`HIGHLIGHT_LABELS`（黄色高亮…紫色高亮）、`highlightColor`（未知退回黄）、`highlightClass` / `highlightOpenTag` / `highlightCloseTag`、`parseHighlightOpenTag`（双/单引号、多 class、裸错漏写）、`isHighlightCloseTag`。
+  - `src/editor/plugins/highlight.ts`：`highlightMark`（`$markSchema("knHighlight")`，attrs.color；`parseDOM` 认 `mark[data-kn-hl]` 与普通 `mark`，`toDOM` 输出 `<mark class="kn-hl kn-hl-<color>" data-kn-hl="<color>">`；`parseMarkdown` / `toMarkdown` 走 remark）；`remarkHighlight` 把 mdast 里成对的 `html` 开/闭标签折成 `knHighlight` 节点（支持嵌套，配不上对就当普通 HTML 保留）；`stringifyHighlight` 把 mark 写回同一个 `<mark class="kn-hl-…">…</mark>`；`toggleHighlightColor` 规则——选区整段已是该色则去掉 mark，否则先 `removeMark` 旧高亮再 `addMark` 新色（换色不叠色）；`isHighlightActive` 供工具条 active 态；`buildHighlightToolbar` 往 Crepe 工具条加一组五个 SVG 颜色圆点（黄 `#f2c14e` / 红 `#e55c4c` / 蓝 `#4a86e8` / 绿 `#4fa364` / 紫 `#9a6fd8`）。
+  - `src/editor/createEditor.ts`：`[CrepeFeature.Toolbar].buildToolbar` 挂上五个圆点（原 B / I / 删除线 / 代码 / 链接不动）；注册 `.use(highlightMark)`、`asRemarkPlugin(remarkHighlight)`、`handlers.knHighlight = stringifyHighlight`。`src/components/memory/ReadonlyDoc.tsx` 同步注册，记忆复习只读视图也显示高亮。
+  - `src/App.css`：`:root` 与 `html.dark` 各一套 `--kn-hl-*`（浅色：黄 rgba(255,213,79,.55)、红 rgba(255,113,106,.42)、蓝 rgba(100,181,246,.45)、绿 rgba(102,187,106,.42)、紫 rgba(186,104,200,.35)；深色一律约 0.30–0.34）；`mark.kn-hl` padding `0.06em 0.18em`、r4、`box-decoration-break: clone`（折行每段都有圆角），正文颜色不动；工具条 `highlight-*` 选中态加内描边强调环。
+  - `D:\blogs\blog_1\src\styles.css`：`:root` 与 `[data-theme='dark']` 补 `--mark-*` 五色（浅色黄 rgba(255,205,64,.62) / 红 .45 / 蓝 .45 / 绿 .42 / 紫 .38，深色约 .32–.36），`.markdown-body mark.kn-hl.kn-hl-*` 与 KN 同圆角与克隆断行；博客 `npm run build` 通过。
+- **验收**：
+  - `node scripts/highlight-check.mjs`：**53/53**（五色表、标签解析/序列化、未知颜色退回黄、mark/remark/stringify/工具条/只读视图/CSS 接线）。
+  - `node scripts/highlight-accept.mjs`：**23/23**（真窗口）：已有 `<mark class=kn-hl-green>` 打开即显示绿色（圆角 4px、底色非透明、不露源码）；已有 `<mark>**加粗**</mark>` 与裸 `<mark>` 识别；工具条五个圆点（一行排开，aria-label 与中文标签对应）与原加粗按钮并存；点黄涂第一段、markdown 写成 `<mark class="kn-hl-yellow">…</mark>`；选中已涂黄时黄色圆点 active；第二段先红后蓝（只剩蓝色、底色变、无旧色）；第三段加粗 + 黄叠加（`**<mark …>…</mark>**`），再点黄取消高亮且加粗保留；保存文件与切走再回来的 markdown 一致、无 `&lt;mark` 转义；控制台 0 错误。截图 `samples/reports/highlight-accept.png`（工具栏五色圆点与黄/绿/红/紫高亮实拍）。
+  - 回归：`pnpm exec tsc --noEmit` 通过；`node scripts/space-check.mjs` 556/556；`node scripts/git-check.mjs` 102/102；`node scripts/geometry-accept.mjs` 109/109；`pnpm build` 通过；`blog_1` `npm run build` 通过；`node tools/agents-check.mjs` 9/9。
+  - 发包：`build-setup.bat` 生成 `KN_0.1.0_x64-setup.exe` 33,699,273 字节、CRC `0xa6b02f63`、`verify-setup` 通过、`agents-check` 9/9；`node scripts/smoke-release.mjs` 69/69；静默安装 `/S` 后启动新版本（`C:\Users\xywan\AppData\Local\KN\kn.exe` 15:01 启动，打开 `blog_1` 的 `精准表达.md`）。构建日志 `samples/reports/_build-2026-12-27.log`。
+- **踩坑**：
+  - Milkdown 的 commonmark 预设把行内 HTML 当 `html` 原子节点（`span[data-type=html]`）原样显示源码，**不会**自动变成格式；必须先写 remark 插件把成对 `<mark>`/`</mark>` 折成自定义 mdast 节点，再由 `$markSchema` 的 `parseMarkdown` 转成 mark，否则打开文档看到的是一堆 `<mark class=…>` 文字。
+  - 序列化 mark 要注册 `remarkStringifyOptionsCtx.handlers.knHighlight`，并在 handler 里用 `state.containerPhrasing(node, { ...tracker.current(), before, after })` 包住子节点，这样 `**加粗**` 等嵌套格式才不会被吃掉；颜色只写进白名单 class，不把任意字符串拼进 HTML。
+  - 换色不能靠 ProseMirror 默认 `toggleMark`：对同一 mark 类型但不同 attrs，默认只按类型判断；这里自己写 `removeMark` + `addMark`，保证「红 → 蓝」只剩蓝、「黄 → 黄」取消。
+  - 验收脚本里点完工具条要等文档同步（250 ms 左右）再读 DOM/markdown；退出时 debug exe 还握着临时库 `.kn/memory.db-shm`，清理要在 kill 后等一会儿并重试删除，否则 `rmSync` EBUSY 会把 23/23 变成 exit 1。
+
+## 109. `build-setup.bat` 自动关闭正在运行的 KN，不再询问（2026-12-27）
+
+- **用户反馈**：开着 KN 桌面软件运行打包脚本时，脚本会提示「检测到 KN 正在运行，编译时覆盖不了 kn.exe。现在关掉它再继续吗？[y/N]」，需要人工按 Y；用户要求直接自动杀掉正在运行的 `kn.exe` 并继续。
+- **改动**（`build-setup.bat` 第 46 行起，保持 UTF-8 无 BOM + CRLF）：去掉 `set /p "ANSWER=…[y/N]"` 与 `if /i not "%ANSWER%"=="y" goto :abort` 的询问；改为 echo「检测到 KN 正在运行，自动关闭后继续打包（不再询问）...」→ `taskkill /f /im kn.exe` → 循环 `tasklist` 检查进程消失（每次 `ping -n 2 127.0.0.1` 约 1 秒，最多 10 次），消失后继续打包；10 次仍退不掉则打印「无法关闭正在运行的 kn.exe，请手动结束后再试。」并走 `:abort`。`:abort` 文案从「已取消。关掉 KN 之后再双击本脚本即可。」改为「打包已中止。处理上面的问题后再双击本脚本即可。」。
+- **验收**：实际在安装版 KN 运行中（PID 70684）执行 `cmd /c ".\build-setup.bat"`（**不输入 y**），日志 `samples/reports/_build-auto-kill.log` 出现「检测到 KN 正在运行，自动关闭后继续打包（不再询问）...」，PID 70684 被结束、脚本无停顿走到 `verify-setup 通过`（setup 32.14 MiB、CRC `0xc62e3674`）、`agents-check` 9/9、exit 0、不再有 `[y/N]` 输出；`build-setup.bat` 行尾仍是 CRLF（171 个 CRLF / 171 个 LF）、UTF-8 无 BOM。
+- **注意**：仓库里打包脚本的名字是 `build-setup.bat`（没有单独的 `build.bat`）；`build-setup.bat hold` 的停留行为、`KN_NO_OPEN`、依赖/工具链检查都不变。测试时 build 结束后的安装版由用户/系统重新拉起，未动另一个正在运行的实例。
+
+## 110. 阅读收件箱（Sip 移植 P0）：RSS / Atom 订阅 + 网页剪藏 → Markdown（2026-12-27）
+
+- **用户要求**：看了 Sip 官网 `https://sip.qiaomu.ai/` 与源码包 `sip-main.zip`（v0.5.8），喜欢 Sip，希望把它的功能「都复制移植到 KN」。
+- **调研（隔离只读解压到临时目录）**：zip 1558 个条目、约 35.8 MB；`ext/sip-native` 446 个文件 / 25.5 MB + `ext/subcast-core`；界面 235 个 TSX / Solid Signals 组件约 5.5 MB；Native Shell（NSH 0.11.1）+ Rust + 内嵌 WKWebView 书引擎（foliate-js / pdfjs / marked）+ SQLite / FTS5；自有代码 **AGPL-3.0-only**。能力面：① 今日细品 3+10 简报 / 探索发现 / RSS 预览订阅；② RSS / Atom / OPML + 14+ 社交连接器 + HN + Obsidian 子库 + 三层正文抽取 + 全局剪藏；③ 播客 / 视频 / 本地音视频 ASR 转写与双语字幕、跟读；④ EPUB / PDF / MOBI / AZW3 / PDF 四视图 / 批注导出 / 有声书同步 / Calibre·Kindle·KOReader；⑤ 6 引擎翻译 / 词典 / Word Atlas / FSRS 闪卡 / AnkiConnect；⑥ 可溯源 AI 伴读 / 思维导图 / 知识卡片 / 1080p 讲解视频 / 48 海报；⑦ WebDAV 云同步 / MCP Server / CLI / 浏览器扩展 / 5 套主题。完整盘点、为什么不能照搬、P1–P6 路线在根目录 `Sip-调研与移植.md`。
+- **取舍**：不抄 AGPL 源码 / 文案 / 品牌素材（也会违反 KN 红线）；不换技术栈、不搬 ASR / PDF 重排 / 书引擎这类重内核；净室按 KN 的 Tauri 2 + React 19 + Milkdown 重写。首期只做与 `.md` 知识库最贴合、依赖最少的 **P0：阅读收件箱**（RSS / Atom 订阅 + 网页剪藏 → Markdown），其余分期明确列为「待做」，不冒充已移植。
+- **改动**：
+  - `src-tauri/Cargo.toml`：新增 `roxmltree = "0.20"`、`dom_smoothie = "0.20"`、`htmd = "0.8"`（后两个做正文抽取 / HTML→Markdown；`cargo fetch` 经 rsproxy 缓存通过）。
+  - `src-tauri/src/reader.rs`（新增）：状态 `<库>/.kn/reader.json`（`ReaderFeed` / `ReaderItem` / `ReaderState`，serde camelCase；每个源最多 80 条，刷新按条目 id 合并并保留 `read`）；HTTP 复用 `reqwest`（超时 25 s、UA `KN/0.1`、上限 8 MB），`validate_url` 只放行 `http` / `https`；RSS 2.0 / Atom 1.0 / RDF 解析；`parse_time_ms` 兼容 RFC 2822 / RFC 3339 / 常见朴素格式（星期写错时降级按 `%d %b %Y %H:%M:%S %z`）；摘要去 HTML 标签，正文用 `htmd` 转 Markdown（上限 24,000 字符）；`extract_article` 用 `dom_smoothie::Readability::new(html, Some(url), Some(Config { strict_visibility: true, .. }))` + `htmd`（`LazyLock` 复用转换器）；剪藏写 `<库>/剪藏/<清洗标题>.md`，同名自动 ` 2.md` 编号，frontmatter 用 `serde_json::to_string` 写 `title` / `source`、`date`、`tags: [剪藏]`，正文含 `# 标题` 与 `> 来源：[站点](url) · 剪藏于 …`。8 个命令 `reader_state` / `reader_add_feed` / `reader_refresh_feeds` / `reader_remove_feed` / `reader_set_read` / `reader_fetch_article` / `reader_article_for_item` / `reader_save_clip`；读改写由 `READER_LOCK: Mutex<()>` 串行化，网络请求不持锁；Rust 单测 5 个。
+  - `src-tauri/src/lib.rs`：`mod reader;` + 8 个命令注册。**附带修复**：`is_asset_dir_name(seg, asset_name)` 改为 `*.assets` 永远认、其余只认当前库默认目录名（自定义名非空用它，否则 `assets`）；原实现自定义名「图片」时仍把 `assets/` 当附件目录，导致既有单测 `attachment_tests::unused_attachments_lists_only_unreferenced_assets` 失败（`cargo test --lib` 88 passed / 1 ignored）。
+  - `src/lib/reader.ts`（新增）：纯函数——`cleanReaderUrl`（补 `https://`、只允许 http(s)）、`formatReaderDate`、`filterReaderItems`（源 / 未读 / 关键字，发布时间倒序无日期最后）、`unreadCount` / `readerStats`、`feedDisplayTitle`、`sanitizeClipTitle`（与 Rust 一致：非法字符→空格、压空白、去首尾点、80 字）、`clipNoteRelPath`、`itemPreview`、`feedsStatusLine`。
+  - `src/lib/bridge.ts`：8 个 `invoke` 包装与类型；`src/lib/store.ts`：`readerOpen`（关库重置）；`src/app/controller.ts`：`openReaderDialog` / `closeReaderDialog` 与 `__kn.reader.*` 调试口。
+  - `src/components/ReaderDialog.tsx`（新增）：三栏浮层。左栏添加订阅（回车提交、非法网址中文报错）、订阅源列表（全部 + 未读角标 + 悬停移除 + 失败提示）、网页剪藏 URL；中栏筛选框 / 只看未读 / 刷新、条目列表（未读圆点、源与日期、摘要、打开自动标已读）；右栏 `ReadonlyDoc`（Milkdown 只读，`masked={false}` `revealAll`）渲染预览，操作「存为笔记」（写盘 → `refreshTree` → `openFile` → 关对话框）、「标为已读 / 未读」、「打开原文」；Esc / 点遮罩关闭。
+  - `src/styles/reader.css`（新增）：`.kn-dialog.kn-reader` 1080 × 740、三栏栅格 232 / 288 / 1fr、r10 浮层、输入 r6、条目 r8、未读圆点、只读正文缩排；已读条目补 12px 左内边距与未读标题对齐。`src/App.tsx` 挂载并引入样式；`src/components/TitleBar.tsx` 更多菜单加「阅读收件箱（订阅 / 剪藏）…」；`src/App.css` 无新增全局变量。
+- **验收**：
+  - Rust：`cargo test reader:: --lib` **5/5**；`cargo test --lib` **88 passed / 1 ignored / 0 failed**。
+  - 纯函数 + 接线：`node scripts/reader-check.mjs` **111/111**（URL 校验与补全、日期、过滤/排序/组合、未读统计、订阅标题回落、文件名清洗、摘要预览、状态句、Cargo / Rust 命令 / `lib.rs` 注册 / `bridge` / `store` / `controller` / 对话框文案 / App / CSS）。
+  - 真窗口：`node scripts/reader-accept.mjs` **35/35**（Node 起本机 `127.0.0.1` 随机端口 HTTP 服务扮 RSS / Atom / 三篇文章，不依赖外网）：更多菜单入口与三栏空态；`file:///etc/passwd` 中文错误且不发请求；RSS 标题 / 链接 / 日期 / 摘要去标签 / 倒序（第一篇 12-26 在前、第二篇 12-25 在后）；点开抓原文 → Readability → `ReadonlyDoc` ProseMirror 渲染、自动已读；存为笔记自动打开、`剪藏/` 下 frontmatter / 来源 / 标签 / `# 标题` / 正文无 HTML、ASCII 冒号从文件名清成空格；重开对话框持久化订阅与已读；关键字筛选与只看未读；服务端多一条后刷新出第三篇且保留第一篇已读、未读数 2；Atom 添加 / 解析（链接 / 摘要 / 时间）与移除（条目一起消失）；每个字段数量与状态句一致；网页剪藏预览（不选中条目）并落盘；同名再剪藏编号 ` 2.md` 且原笔记保留（目录 3 个文件）；Esc 关闭；控制台 0 错误。截图 `samples/reports/reader-accept.png`，报告 `samples/reports/reader-accept.json`。
+  - 回归：`pnpm exec tsc --noEmit` 通过；`node scripts/space-check.mjs` 556/556；`node scripts/git-check.mjs` 102/102；`node scripts/highlight-check.mjs` 53/53；`node scripts/highlight-accept.mjs` 23/23；`node scripts/geometry-accept.mjs` 109/109；`node tools/agents-check.mjs` 9/9；`pnpm build` 通过；`node scripts/smoke-release.mjs` 69/69。
+  - 发包：`build-setup.bat`（日志 `samples/reports/_build-reader.log`）setup `KN_0.1.0_x64-setup.exe` 34,255,419 字节（32.67 MiB）、CRC `0xb1544b1e`、`verify-setup` 通过、`agents-check` 9/9；静默安装 `/S` 后 `C:\Users\xywan\AppData\Local\KN\kn.exe` 41,435,648 字节，已启动新安装版（16:05，PID 79476）。README 新增「阅读收件箱（RSS / Atom 订阅 + 网页剪藏）」并登记两个验收脚本；`Sip-调研与移植.md` 记调研与路线。
+- **踩坑**：
+  - `dom_smoothie` 的 `Article.content` 是 `StrTendril`，交 `htmd` 前要 `to_string()`；`HtmlToMarkdown` 用 `LazyLock` 复用，不要每条都建。
+  - RSS `pubDate` 的星期写错时 `chrono` 的 RFC 2822 解析会失败；降到 `%d %b %Y %H:%M:%S %z`（逗号后半段）才稳。
+  - 自写 `html_to_text` 跳 `<script>` / `<style>` 时，起始 `<` 不能先推进输出，否则摘要会漏出脚本正文和 `<`；单测锁定「你好 世界」。
+  - Windows 文件名允许全角 `：`，清洗只处理 ASCII `: * ? " < > | \ /`；验收 fixture 用 ASCII 冒号才能真正断言清洗，第一版用全角冒号导致 3 条文件名断言假失败。
+  - 预览 `ReadonlyDoc` 的 `key` 要带文章 URL / 标题 / 正文长度，切换条目或剪藏时强制重建只读编辑视图，否则上一条内容会残留。
+  - 调试版验收仍按 README 用 `cd src-tauri && cargo build`（加载 `localhost:1420`，**不能**用 `pnpm tauri build --debug`）且需要 `pnpm dev`；`reader-accept` 用本机 HTTP 服务做远端，必须等 `pnpm exec tsc --noEmit` / `pnpm build` 之后保持 dev server 存活再跑。
+  - 跑全量 `cargo test --lib` 暴露了与本功能无关的附件目录旧单测失败（自定义默认名「图片」仍扫 `assets/`），已按 `*.assets` / 当前默认名规则修掉 `is_asset_dir_name`。
+- **未移植（P1–P6，待做）**：OPML 导入导出 / 自动发现 feed / 剪藏图片本地化 / 浏览器扩展与全局快捷键；双语划词翻译 / 离线词典 / 生词本 + FSRS / Anki 导出；EPUB·PDF·TXT 阅读与批注（复用 `kn-hl-*`）；播客 / 视频播放与转写稿；今日简报 / 探索目录 / 社交连接器 / HN / Obsidian 子库；AI 伴读 / 知识卡片 / 思维导图 / WebDAV 同步 / MCP / CLI。全部记在 `Sip-调研与移植.md` 路线表。（其中 OPML 导入导出与网页自动发现 feed 已在 §112 完成。）
+
+## 111. 许可与 Sip 源码复用授权：个人自用，直接抄 / 改，不再净室自我设限（2026-12-27）
+
+- **用户反馈**：看了 §110 的「AGPL-3.0-only 不能直接抄、只能净室重写」后，用户明确说：「我就是自己用的，不会用于商业应用」，「许可协议改成那种『反正就是我自己用，不会用于商业，不要搞这种约束』」，「该抄代码就抄代码，不要完全自我实现，差不多就这个意思」。个人自用、不对外分发时，不应被 AGPL 的对外分发义务挡住复用。
+- **落地**：
+  - 根目录新增 `LICENSE.md`（KN 许可与使用说明）：KN 只作者个人本地自用、不商用、不对外分发；个人自用范围可直接阅读 / 复制 / 改写 / 移植第三方开源代码（例如 Sip）；从第三方复制的代码与许可放 `third_party/<项目>/`；并注明这是自用说明、不是律师意见，若将来对外分发需重新评估 AGPL-3.0 的源码 / 许可义务或替换相关部分。
+  - `AGENTS.md` 红线新增一条：Sip 源码可直接复用（用户 2026-12-27 授权）；复制处标出处、记进 `third_party/sip/README.md`；仍不把 KN 改名 Sip / 不沿用 Sip 品牌素材；将来对外分发再评估 AGPL。其余红线（不换栈、不 fork ArcMD、不搬 Fenwick / IME、不做虚拟化、保留 KN 功能）不变。
+  - `Sip-调研与移植.md` §二从「为什么不能整包照搬」改写为「源码复用授权：个人自用，直接抄 / 改 Sip 代码」，路线表 P1 标为部分完成（§112）。
+  - `third_party/sip/`：复制 Sip 的 `LICENSE`（AGPL-3.0）与 `NOTICE.md`，新增 `README.md` 记上游版本（v0.5.8）、复制 / 改编的 KN 文件与 Sip 出处行号对照。
+  - `README.md` 阅读收件箱一节同步说明已直接复用 / 改编 Sip 的代码与许可位置。
+- **验收**：`node tools/agents-check.mjs` **9/9**（新增红线条目后规矩检查仍通过）；文档交叉引用一致（`LICENSE.md` ↔ `AGENTS.md` ↔ `Sip-调研与移植.md` ↔ `third_party/sip/README.md` ↔ `PLAN.md` §110/§111/§112）；`LICENSE.md` 与 `third_party/sip/*` 存在且 `third_party/sip/LICENSE` 与 Sip 原包字节一致（34523 字节）。
+
+## 112. 阅读收件箱 P1：OPML 导入 / 导出 + 网页自动发现 feed + JSON Feed（直接改编 Sip，2026-12-27）
+
+- **背景**：用户 2026-12-27 授权直接复用 Sip 源码（§111）后的第一块落地。直接改编自 Sip `ext/sip-native/src/rss_api.rs` 与 `rss_xml.rs`，逐项出处见 `third_party/sip/README.md`；KN 适配到 `.kn/reader.json` 与「`父 / 子`」分组字符串，导出标题用「KN · 阅读收件箱 RSS 订阅」（不沿用 Sip 品牌）。
+- **改动**：
+  - `src-tauri/Cargo.toml`：新增 `regex = "1"`（`Cargo.lock` 已有 regex 1.13.2；用于 feed `<link>` 发现）。
+  - `src-tauri/src/reader.rs`：
+    - `ReaderFeed` 新增 `#[serde(default)] group_name: String`（camelCase `groupName`），旧 `.kn/reader.json` 缺字段回落空串。
+    - JSON Feed 1.0 / 1.1：`parse_json_feed`（校验 `version`、`title` 回落首行 80 字、`url` / `external_url`、`authors[0].name` / `author.name`、`date_published` / `date_modified`、`content_html` → `htmd` Markdown / `content_text`、`summary`、数字或字符串 `id`）；`parse_feed_content` 按开头 `{` 分流 JSON Feed 或 XML。
+    - 自动发现：`discover_feed_url_from_html`（Sip 两步正则 + `Url::join` 相对地址，type 限 `application/(rss+xml|atom+xml|feed+json)`）；`fetch_feed` 发现响应开头 `<!doctype html` / `<html>` 时先发现 feed 地址再抓；`fetch_feed` 返回 `(feed_url, ParsedFeed)`，`reader_add_feed` / `reader_refresh_feeds` 把真正的 feed 地址写回订阅（首页 URL 不留在 `feed.url`）；网页没有订阅链接时报「该网页没有提供 RSS、Atom 或 JSON Feed 地址，请粘贴订阅链接」。
+    - OPML：`clean_xml_noise`（BOM / 控制字符 / 未转义 `&` 清洗，Sip `rss_xml.rs:clean_feed_noise` 精简版）、`parse_plain_feed_list`（纯文本 / `[标题](url)` 列表）、`parse_opml`（嵌套 outline 分组 → `parent_group` + `group_name`；`xmlUrl` / `xmlurl` / `xml_url` / `url`、`htmlUrl`；只收 http(s)）；`opml_full_group` 合并成 `"父 / 子 / 孙"` 路径；`import_opml_into_state` 按 URL 小写去重、过滤伪协议、不抓取、不动已有条目与已读；`export_opml` 只导 http(s)、按 `" / "` 还原嵌套 `<outline>`、保留 `htmlUrl` 与 XML 转义；`OpmlImportResult { state, added, skipped, total }`。
+    - 命令：`reader_import_opml(vault, xml)`、`reader_export_opml(vault)`（`lib.rs` 注册，共 10 个 reader 命令）；状态读改写仍由 `READER_LOCK` 串行化。
+    - Rust 单测由 5 增至 **8**：新增 `parses_json_feed_and_discovers_links`、`parses_opml_groups_plain_list_and_dirty_xml`、`opml_import_roundtrip_dedupes_and_filters_pseudo_schemes`。
+  - `src/lib/reader.ts` / `bridge.ts`：`ReaderFeed.groupName?`、`OpmlImportResult`、`opmlImportMessage`（新增 + 跳过 / 只新增提示刷新 / 全部已存在 / 空文件）、`exportableFeedCount`（只算 http(s)）；`readerImportOpml` / `readerExportOpml`；`controller.ts` 调试口 `__kn.reader.importOpml / exportOpml`（类型同步）。
+  - `src/components/ReaderDialog.tsx` / `reader.css`：订阅输入框 placeholder 改为「RSS / Atom / JSON / 网站首页」，订阅源 title 带分组；新增 `.kn-reader-opml-row` 两个按钮「导入 OPML…」（`openDialog` 选 `.opml` / `.xml` / `.txt` → `readTextFile` → `readerImportOpml`）与「导出 OPML」（`saveDialog` 默认 `KN-订阅.opml` → `readerExportOpml` → `writeTextFile` 落盘，显示导出数量提示）；订阅源按新增前后的 id 差找新订阅（兼容自动发现后 URL 变了）。新增 busy 状态 `import` / `export`。
+- **验收**：
+  - Rust：`cargo test reader:: --lib` **8/8**；`cargo test --lib` **91 passed / 1 ignored / 0 failed**。
+  - `node scripts/reader-check.mjs` **136/136**（+25：OPML 四种提示、导出计数过滤 http(s)/伪协议/空白大小写、Rust 10 个命令 / JSON Feed / 发现 / OPML / 分组 / 8 个单测 / regex 依赖、bridge 导出、controller 调试口、对话框按钮与文件对话框接线）。
+  - `node scripts/reader-accept.mjs` **48/48**（+13，新增 P1 场景）：左栏有导入 / 导出 OPML 按钮；`/no-feed` 网页没有 feed 链接时中文报错且不新增订阅；`/blog` 首页 `<link rel=alternate type=application/feed+json href=/feed.json>` 自动发现并订阅「本地 JSON 订阅」；订阅源 URL 存的是 `/feed.json` 不是 `/blog`；JSON Feed 条目 link / summary / author / publishedMs / content_html 全部正确；点开直接用缓存的富文本正文预览且自动已读（不回落抓原文）；OPML 导入（含嵌套组「技术 / 播客」、重复的 feed.xml、`javascript:` 伪源）返回 added 1 / skipped 1 / total 2；点刷新后 atom 订阅出现「原子条目」，状态 `3 个订阅 · 5 条 · 3 条未读`，第一篇与 JSON 已读保留；`groupName` 为「技术 / 播客」并落盘 `.kn/reader.json`；导出 XML 含 KN 标题、3 个 `xmlUrl`、嵌套 `技术` / `播客`、不含伪协议。截图更新 `samples/reports/reader-accept.png`。
+  - 回归：`pnpm exec tsc --noEmit` 通过；`node scripts/space-check.mjs` 556/556（同步 `is_asset_dir_name(seg, asset_name)` 签名与 `seg.eq_ignore_ascii_case(expected)` 断言）；`node scripts/git-check.mjs` 102/102；`node scripts/highlight-check.mjs` 53/53；`node scripts/geometry-accept.mjs` 109/109；`node tools/agents-check.mjs` 9/9；`pnpm build` 通过；`node scripts/smoke-release.mjs` 69/69。
+  - 发包：`build-setup.bat`（`samples/reports/_build-reader-p1.log`）setup `KN_0.1.0_x64-setup.exe` 34,566,118 字节（32.96 MiB）、CRC `0xb3a0bab7`、`verify-setup` 通过、`agents-check` 9/9；静默安装 `/S` 后 `C:\Users\xywan\AppData\Local\KN\kn.exe` 42,759,680 字节（17:09），已启动新安装版（PID 80016）。
+- **踩坑**：
+  - `roxmltree::Document::parse(&cleaned)` 的 `cleaned` 若定义在 `Err(_)` 分支内会 E0597（借用活不出分支）；照 Sip 的写法在分支外 `let retry;` 再用 `retry = clean_xml_noise(trimmed)`。
+  - `entry.site_url` 被 `.map` 移动后再把 `&entry` 传 `opml_full_group` 会 E0382；用 `.clone()` 或先算 group。
+  - 改了 `is_asset_dir_name` 签名后 `space-check.mjs` 里按旧字符串断言的三处（函数签名、`seg.eq_ignore_ascii_case(asset_name)`、`cleanable_attachment_ancestors` 的旧表达式）必须同步，否则 space 553/556。
+  - JSON Feed 的第二条只有 `content_text` 时，`summary` 必须回落到 `content_text`（否则摘要为空）；`parse_json_feed` 的摘要源顺序 `summary` → `content_html` → `content_text`。
+  - OPML 导入刻意不并发发网络请求（Sip 也只写库）；Accept 里导入后点「刷新订阅」才出现原子条目；导入后的 `feeds` 状态需要刷新 / 重开对话框才进 React state（调试口 `importOpml` 直接改后端），所以验收 UI 上先刷新再看列表。
+  - `js` 模板里写 OPML XML 含 `${base}` 时要确保脚本那头是模板字符串；本地 fixture `/feed.json` 用 `JSON.stringify` 动态生成，避免手写转义出错。
+
+## 113. 摸鱼背单词：纯本地离线小窗 + FSRS-6 记忆曲线（2026-12-27）
+
+- **用户诉求**（2026-12-27）：工作摸鱼时背单词——进入后是很小的窗口或图标，有人来点一下就能快速隐藏；纯本地、完全离线，不做在线同步（工作场所不允许上传，回家是另一套进度）；词表可自己写、从网上导入，或预置一套开源优质词本；要有记忆曲线；先只做「背单词」，Sip 的其它能力以后再说。
+- **调研（GitHub / 网上）**：
+  - `Uahh/ToastFish`：利用 Windows 通知栏推送单词的摸鱼背单词软件（C# / WPF，支持自定义词库、学习记录、测试模式）——「藏在通知里」的思路。
+  - `Crush0321/fish-vocab`：摸鱼 / 隐蔽背单词，`Alt+←/→` 切词、`Ctrl+Alt+E` 老板键一键隐藏——「一键缩成不起眼的小东西」的思路。
+  - `AZiMiao1122/mo_fish_review`：命令行摸鱼复习工具。
+  - `RealKai42/qwerty-learner`（GPLv3）：开源词库 `public/dicts/*.json`，字段 `name` / `trans` / `ukphone` / `usphone`（`trans` 多为字符串数组，少数如 `IELTS_XDF_7000` 为单个字符串；部分编程 / 职场词本没有音标）；qwerty-learner 是纯 Vue 网页，词本由浏览器加载，故 KN 只取其 GPLv3 词本文件内嵌进程序，不请求远程资源（避免「套壳子」）。
+  - Sip（细品）`ext/subcast-core/src/vocab.rs:195` 的 `schedule_next`：Again 1 分钟、Hard 6 分钟、Good 10 分钟、Easy 直接进复习；Review 失败进 Relearning 5 分钟；`review_queue` 的 `daily_new` 每日新词上限。
+  - 记忆曲线：`open-spaced-repetition/fsrs-rs` 的 FSRS-6 默认权重（与 KN `memory.rs` 同一套 21 个权重）。
+- **改动**：
+  - 分支：`feat/moyu-vocab`（原有未提交改动保持不动）。
+  - `src-tauri/assets/vocab/*.json`：**41 套** qwerty-learner 开源词本（去重后共 85734 词，16.1 MB），按 14 组编进程序（见下「词本清单」）；`include_str!` 编进程序；来源与许可写在 `BookMeta.source`（「qwerty-learner 开源词库（GPLv3，本地离线内嵌）」），出处与许可记在 `third_party/qwerty-learner/NOTICE.md`。不再保留旧的 `CET4_T.json` / `CET6_T.json`。
+    - **词本清单**（`(id, 显示名, 分组, 去重后词数)`；默认 `DEFAULT_BOOK = "Oxford3000"`）：核心词汇 — `Oxford3000` 牛津 3000 核心词 3540、`common5000` COCA 高频 5000 词、`Longman_Communication_3000` 朗文交际 3000 词；考研 — `2025KaoYanHongBaoShu` 考研 2025 红宝书、`kaoyanshanguo2025` 考研 2025 闪光词汇、`DanCiDeMimi_1` 单词的秘密 · 考研；四六级 — `DanCiDeJianFa_4` 单词的减法 · 四级 1679、`DanCiDeJianFa_6` 单词的减法 · 六级 1748；雅思 — `IELTSKingLu807` 王陆 807 雅思听力词汇（第 2 版）、`IELTSLiuHongbo538` 刘洪波 538 考点词、`IELTS_LeonWang` 雅思词汇圣经 · 22 章、`IELTS_XDF_7000` 雅思 7000 词（100 句版）5475；托福 — `TOEFL_ZhangHongYan` 张红岩 托福词汇（主题分类）3560；GRE — `ZaiYaoNiMing_GRE3000` GRE 3000（再要你命）3034、`gre-ciyileiji` GRE 分类词集；考博 / 科研 — `doctoral-words` 考博词汇、`Geophysics1988` 地球物理专业词汇（1988）；词根词缀 — `Word_Roots_Families` 词根词缀词族（25 个词根）、`Merriam_Webster_sVocabularyBuilder` 韦氏词根词缀；新概念英语 — `nce-new-1` ~ `nce-new-4` 新概念英语 1–4（新版）；学术论文 — `Academic_Paper_Writing` 学术论文写作（474 词）；医学英语 — `medical-english` 医学英语常用词；编程 / 技术 — `itVocabulary` 计算机专业英语 1665、`linux-command` Linux 命令 574、`AI_LLM_Agent` AI / 大模型与 Agent、`ai_for_science` AI for Science、`ai_machine_learning` 机器学习英语、`Modern_Fullstack_Cloud` 现代全栈与云原生；职场英语 — `Tech_Standup_Meetings` 技术站会与工程会议、`Tech_Interview_System_Design` 技术面试与系统设计、`Code_Review_GitHub` 代码评审与 GitHub、`Workplace_Slack_Email` 外企 Slack / 邮件 418、`Product_Design_Growth` 产品 / 设计 / 增长、`Finance_Accounting_Core` 财务与会计、`Legal_Contracts_Compliance` 法务与合规；表达积累 — `Golden_Collocations` 英语搭配（动词 / 形容词）、`Phrasal_Verbs_Core` 常用动词短语、`Confusable_Words_Pairs` 易混词对。各词本精确词数以 `vocab_state` 返回的 `count` 为准，并由 `vocab-check` / Rust 单测核对（合计 85734）。
+  - `src-tauri/src/vocab.rs`（新文件，PLAN §113）：
+    - 状态 `VocabState { cards, custom, day, new_today, active_book, settings }` 写在本机配置目录（`KN_CONFIG_DIR` 优先，否则 `APPDATA` / `LOCALAPPDATA` 下的 `dev.kn.app`）的 `vocab/state.json`，`VOCAB_LOCK` 串行化；不写进笔记库、不进 Git、不上传。
+    - FSRS-6：与 `memory.rs` 完全相同的 21 个默认权重 `W`、`S_MIN 0.1` / `S_MAX 36500` / `D_MIN 1` / `D_MAX 10`、`forgetting_curve` / `next_interval` / `init_stability` / `init_difficulty` / `stability_after_success` / `stability_after_failure` / `stability_short_term` / `next_difficulty` / `next_state`；`schedule_card(card, now_ms, grade, target)` 按 1=Again / 2=Hard / 3=Good / 4=Easy 推进（新卡 Learning 步骤、复习卡到期日、失败进 Relearning 并计 lapses）；`retention_now` 算当前记忆保留率；`MASTERED_DAYS = 21` 算「学过」。
+    - 设置：`daily_new` 默认 20、`target_retention` 默认 0.9；`refresh_day` 跨天清零 `new_today`。
+    - 导入：`parse_import(text, kind)` 自动识别纯文本或 qwerty JSON；纯文本每行 `word` / `word 释义` / `word <Tab|,|，|;|；> 释义`，`#` / `//` 注释，按小写去重；`split_import_line` 取最先出现的分隔符（修过「moyu 摸鱼，偷闲」被逗号先切开的 bug）；`MAX_IMPORT_WORDS = 20_000`；`safe_book_id` 生成 `custom_<name>`。 `parse_qwerty_book` 兼容 `trans` 为字符串（`IELTS_XDF_7000`）或数组，按小写去重（41 套原始 85898 条去重后 85734 条），`BookMeta` 新增 `category` 分组字段（自定义词本为「我的词本」）；`active_book_id` 对 41 套词本的下划线 / 连字符 id 做校验并回落 `DEFAULT_BOOK`。
+    - 命令：`vocab_state(offset_ms?)`、`vocab_select_book(active_book)`、`vocab_rate(active_book, word, grade, offset_ms?)`、`vocab_import(name, content, kind, as_new)`、`vocab_set_settings(daily_new?, target_retention?)`、`vocab_examples(word)`（§118）、`vocab_open_window(app)`（`async`，`lib.rs` 注册 7 个）。
+    - 小窗：`WebviewWindowBuilder::new(&app, "vocab", WebviewUrl::App("index.html?vocab=1"))`，标题「KN · 生词」，380×400（§118 前为 380×286）、最小 44×44、无边框、透明、置顶、不进任务栏、不可缩放；已存在则 show + set_focus；首次定位主屏右下。
+    - Rust 单测 8 个（§118 增加 2 个例句库测试，其余 6 个不变）：41 套预置词本解析（每本 >300 词、计数一致、无重复、无空释义、总数 85734、`IELTS_XDF_7000` 字符串 trans、无音标词本）、新卡 Learning 步骤、Learning Good 毕业到 Review、Review Again 进 Relearning 并计 lapse、文本 / JSON 导入、掌握阈值、例句来源覆盖、例句查询纯本机且大小写不敏感。
+  - `src-tauri/src/lib.rs`：`mod vocab;` + 注册 7 个命令。
+  - `src-tauri/capabilities/default.json`：`windows` 加 `vocab`，放行 `core:window:allow-set-size` / `show` / `hide` / `set-focus` 等窗口权限。
+  - `src/lib/vocab.ts`（新文件）：类型（`VocabBook` 带 `category` 分组、`VocabExample`）与 `vocabState` / `vocabSelectBook` / `vocabRate` / `vocabImport` / `vocabSetSettings` / `vocabExamples` / `exampleSourceLabel` / `splitHit`（例句查询与高亮切分，见 §118），只走本机 `invoke`，无任何网络请求。
+  - `src/components/VocabWindow.tsx`（新文件）+ `src/styles/vocab.css`（新文件）：
+    - 单词卡：大字单词 + 音标，点释义区或空格显示中文释义；底部四色按钮「重来 1 / 困难 2 / 良好 3 / 简单 4」，数字键 1–4 评分；顶部显示词本名与「新 / 待复习 / 学过」进度。
+    - 隐藏：右上角「—」或 `Esc` 把窗口缩成 44×44 小图标（`.kn-vocab-dot`，一个不起眼的小圆点），点它恢复 380×400（§118 前为 380×286）；只调本机 `getCurrentWindow().setSize(new LogicalSize(...))`。真人例句区见 §118。
+    - 词本管理面板：按 `category` 分 14 组列出 41 套预置词本与「我的词本」，组标题带「N 套」计数、组间细线分隔（`.kn-vocab-book-group` / `.kn-vocab-book-group-title`）；顶部搜索框按名称 / 分组 / id 过滤（`aria-label="搜索词本"`）；点选切换；粘贴导入（textarea + 「导入为新词本」）或「选文件…」（`openDialog` 读本地文本）；每日新词与目标保留率设置（`#kn-vocab-daily` 等）。
+    - `document.title = "KN · 生词"`（否则页面标题 KN 覆盖窗口标题）；引入 `../App.css` 与 `../styles/vocab.css`。
+  - `src/main.tsx`：按 `?vocab=1` 路由到 `VocabWindow`，主窗口不受影响。
+  - `src/components/TitleBar.tsx`：标题栏「更多」菜单加「摸鱼背单词（本地离线）」入口，调 `openVocabWindow`。
+  - `src/app/controller.ts`：`window.__kn.openVocabWindow` 与 `window.__kn.vocab.{state, selectBook, rate, importBook, setSettings}` 调试口（验收脚本用）。
+  - `scripts/vocab-check.mjs`（新文件）：纯计算自检（74 项，§118 新增例句库断言 20 项）——41 套预置词本（解析 / 去重 / 无空释义 / 14 组 / 总词数 85734 / 默认词本）、FSRS-6 权重与 `memory.rs` 一致、纯本地无网络接线、隐藏机制与前后端命令接线、分组 UI 与 `category` 字段、真人例句库的数据结构与来源分布、例句高亮切分与来源名、README / PLAN 清单。
+  - `scripts/vocab-accept.mjs`（新文件）：真窗口验收（见下）。
+  - `README.md`：新增「摸鱼背单词（纯本地离线）」一节与验收脚本清单；`PLAN.md` 本节。
+- **验收**：
+  - `node scripts/vocab-check.mjs` 通过（见收尾实测）。
+  - `node scripts/vocab-accept.mjs`（§113 首版 **35/35**，§118 增加例句断言后见 §118）：主窗口「更多」→「摸鱼背单词」打开独立小窗（label vocab，`?vocab=1`）；初始 380×400（§113 首版为 380×286，§118 加例句区后统一）、标题「KN · 生词」；预置 41 套词本（14 组、总词数 85734），默认 `Oxford3000` 3540 词；默认每日新词 20、目标保留率 0.9；显示当前单词 `aged`、点释义区显示中文释义；按「良好」写进本地状态（state=1、stability=2.307、difficulty=2.118、newToday 0→1）；状态文件写在本机配置目录 `vocab/state.json`；`Esc` 缩成 44×44 小图标、点小图标恢复 380×400；空格显示释义、数字键 3 评分下一张；再次打开不重复创建小窗；管理面板列出 41 套预置词本、14 个分组标题（核心词汇 / 考研 / 四六级 / 雅思 / 托福 / GRE / 考博 / 科研 / 词根词缀 / 新概念英语 / 学术论文 / 医学英语 / 编程 / 技术 / 职场英语 / 表达积累）；搜索「雅思」过滤出 4 套雅思词本、清空恢复 41 行；粘贴导入为新词本（4 词）并自动切换；释义按空白拆开 `moyu → 摸鱼，偷闲`；切回预置 `Oxford3000` 之前学的 2 张卡仍在（new=3538）；切到 `IELTS_XDF_7000`（trans 为字符串）读出 5475 张卡、`considerable` 释义含「相当大」；每日新词改成 7 并保存；`state.json` 里保存卡片复习进度与词本设置；全程没有任何外部网络请求（放行 `ipc.localhost` / `tauri://` / `localhost:1420` 等本机地址）；无控制台错误。截图 `samples/reports/vocab-accept.png`、`vocab-accept-collapsed.png`、`vocab-accept-manager.png`、`vocab-accept-empty.png`，报告 `samples/reports/vocab-accept.json`。§118 增补的真人例句断言见下一节。
+  - 回归：`pnpm exec tsc --noEmit`、`node scripts/space-check.mjs`、`node scripts/geometry-accept.mjs`、`node tools/agents-check.mjs`、`pnpm build`、`cargo test --lib`（见收尾实测）。
+- **踩坑**：
+  - `vocab_open_window` 最初是同步 `pub fn`，在主线程里建 WebviewWindow 会死锁（验收里点入口后永远等不到 vocab 页面）；改成 `pub async fn` 后正常。
+  - 独立小窗不经过 `App.tsx`，不引入 `../App.css` 就没有主题变量；页面 `<title>KN</title>` 会覆盖窗口标题，需在 `VocabWindow` 里设 `document.title`。
+  - `split_import_line` 不能按固定分隔符顺序找：先找逗号会把「moyu 摸鱼，偷闲」切成单词「moyu 摸鱼」；改为取最先出现的分隔符（含空白）并跳过连续分隔符。
+  - 调试版 `kn.exe` 被运行中的进程占用时 `cargo build` 报 `拒绝访问 (os error 5)`，先停掉 `kn` 进程再编译；前端改动由 Vite dev（1420）热更新，Rust 改动才需重建 exe。
+  - 验收脚本的「无外部网络请求」要把 Tauri IPC 的 `http://ipc.localhost/...` 与 `http://localhost:1420` 视为本机，否则会误报。
+  - 验收脚本里点预置词本行要用显示名里的唯一片段（如 `hasText: "牛津 3000 核心词"` / `"雅思 7000 词"`），不要用 id（id 带下划线 / 连字符，界面不显示）。
+  - 41 套词本里 `IELTS_XDF_7000.json` 的 `trans` 是单个字符串而非数组，`parse_qwerty_book` 只认数组时释义会全空；改为数组 join「；」、字符串 trim 两种都收。原始词本有少量重复词（如 Oxford3000 原始 3545 / 去重 3540），解析时按小写去重，41 套合计 85734 词。
+  - 旧状态里的 `active_book` 是已删除的 `CET4_T` / `CET6_T` 时，`active_book_id` 校验不通过会回落到 `DEFAULT_BOOK`（Oxford3000）；旧卡仍留在 `state.json` 里但不再显示。
+  - 验收脚本默认配置目录固定为 `%TEMP%/kn-accept/vocab`，上一轮留下的 `state.json` 会让「newToday 0→1」「cards=4」漂移；脚本在非 `KN_EXE=1` 模式下启动前先清空该目录下的 `vocab/`。
+
+## 115. 阅读收件箱 P1：剪藏图片本地化 + 抓取进度事件（直接改编 Sip，2026-12-27）
+
+> 编号说明：§114 由并行分支 `dsh-cc24ea66-3f14` 的「Agent 面板」占用；本分支（`feat/moyu-vocab`）的 PLAN 只到 §113，为避免合并后重号，本节编为 §115。
+
+- **背景**：Sip 的剪藏会把正文图片下载到库内并改写 Markdown，抓取时也有进度反馈；KN 的 P0/P1 剪藏此前只保留远程图片地址、抓取期间只有静态「正在抽取正文…」。本轮把这两块补齐：直接改编 Sip `ext/sip-native/src/web_clipper_images.rs` 的图片本地化规则（出处见 `third_party/sip/README.md`），并给剪藏 / 条目抓原文加带 token 的进度事件。
+- **改动**：
+  - `src-tauri/Cargo.toml`：新增 `markdown = "1.0"`（用 mdast 定位图片节点，延续 Sip `web_clipper_images.rs` 的做法；`Cargo.lock` 同步）。
+  - `src-tauri/src/reader.rs`：
+    - 常量：`CLIP_PROGRESS_EVENT = "reader-clip-progress"`、`ARTICLE_PROGRESS_EVENT = "reader-article-progress"`、`ASSET_DIR = "assets"`、`MAX_CLIP_IMAGES = 30`、`MAX_IMAGE_BYTES = 10 MB`、`IMAGE_TIMEOUT_SECS = 12`、`DESKTOP_SAFARI_UA`；`clip_asset_slug(url) = "clip-" + fnv1a_hex(url)[..8]`（Sip 用 sha256 前 8 位，KN 改用已有的 FNV-1a）。
+    - 图片本地化：`image_remote`（只收 http(s)、无凭据）、`original_image`（`[![缩略图](小图)](原图)` 优先原图，原图不是图片时退回缩略图）、`normalize_clip_image_download_url`（GitHub `blob` → `raw`、去 fragment）、`detect_image_mime`（按魔数识别 PNG / JPEG / GIF / WebP / BMP / SVG，拒绝 HTML / JSON 等非图片响应）、`guess_image_ext`、`image_target` / `collect_image_targets`（mdast 遍历，跳过代码块 / 行内代码 / 已有相对路径）、`download_clip_image`（Safari UA + Referer、12 秒超时、10 MB 上限、流式读 body 超限即停）、`localize_markdown_images`（每篇最多 30 个不同地址、同地址只请求一次、原图失败回退缩图、失败保留原远程地址并计数）、`apply_image_replacements`（按节点字节区间把图片改写为 `assets/<slug>/img-NN.<ext>`，链接图片保留外层链接）。落盘位置 `<vault>/剪藏/assets/clip-<8位>/img-NN.<ext>`，编号按成功下载顺序从 01 开始。
+    - 进度事件：`ReaderProgress { token, stage, percent, done, total, saved, failed }`（serde camelCase）；`fetch_article(url, vault, emit)` 依次发 `fetch` 5% → `extract` 35% → `images`（每处理一张图发一次，`done/total`、`saved/failed`）→ `done` 100%（带最终成功 / 失败数）；`progress_sink(app, event, token)` 把前端传来的唯一 token 填进每条事件再 `app.emit`。`reader_fetch_article(app, url, vault: Option<String>, token: Option<String>)` 发 `reader-clip-progress`；`reader_article_for_item(app, vault, item_id, token: Option<String>)` 发 `reader-article-progress`（正文太短抓原文时同样本地化，缓存里存的是改写后的 Markdown；RSS 自带正文不下载图片）。`vault` 为空或目录不存在时跳过图片本地化，仍返回正文。
+    - `ReaderArticle` 新增 `images_saved` / `images_failed`（serde `imagesSaved` / `imagesFailed`，`#[serde(default)]` 兼容旧数据）。
+    - Rust 单测由 8 增至 **10**：新增 `recognizes_clip_image_rules`（URL 归一化 / 原图判定 / 魔数识别 / 扩展名）、`collects_and_rewrites_clip_image_nodes`（mdast 收集与改写：链接图片、普通图片、行内代码跳过、非图片原图退回缩略图、已有相对路径不动）。
+  - `src/lib/reader.ts` / `bridge.ts` / `controller.ts`：新增 `ReaderProgress`、`clipAssetDocPath(vault, title)`（`<vault>\剪藏\<标题>.md`，给只读预览当 `docPath` 解析本地图片）、`readerProgressLabel(progress, fallback)`（图片阶段「正在下载图片 N/M」，其余「抓取中… N%」）、`clipImageSummary(saved, failed)`（「已本地化 N 张图片，M 张未下载」等）；`readerFetchArticle(url, vault, token)` / `readerArticleForItem(vault, itemId, token)` 透传 token；`onReaderProgress(event, callback)` 用 `listen` 订阅两种事件；`__kn.reader.fetchArticle(url, token?)` / `articleForItem(itemId, token?)` 调试口同步。
+  - `src/components/ReaderDialog.tsx` / `src/styles/reader.css`：每次剪藏 / 抓原文生成唯一 token（`progressToken` ref），`onReaderProgress` 只接受 `next.token === progressToken.current` 的事件；预览加载态显示 `readerProgressLabel`（抓取 / 抽正文百分比、图片 N/M）；预览顶部新增 `.kn-reader-image-summary` 显示图片本地化摘要；剪藏 / 抓原文完成时 `toast(clipImageSummary(...))` 报成功与失败数；`ReadonlyDoc` 的 `docPath` 改为 `clipAssetDocPath(vault, article.title)`，预览里本地图片直接经 asset 协议显示。
+  - `src/components/memory/ReadonlyDoc.tsx`：`attachAssetResolver` 之后补一次 `assets.rescan()`——观察器只盯后续 DOM 变更，`crepe.create()` 时已渲染的图片节点不会被解析（顺带修好记忆复习只读视图里的相对图片）。
+- **验收**：
+  - Rust：`cargo test reader:: --lib` **10/10**；`cargo test --lib` 见收尾实测。
+  - `node scripts/reader-check.mjs` **151/151**（+15：进度文案三种阶段、图片摘要四种组合、`clipAssetDocPath`、bridge 事件订阅 / token 透传、controller 调试口、对话框 token 过滤与摘要接线、Rust 常量 / 函数 / 10 个单测 / `markdown` 依赖）。
+  - `node scripts/reader-accept.mjs` **55/55**（+7，新增「剪藏图片本地化」场景）：本机假站点新增 `/clip-images.html`（延迟 500ms，正文含 `/img-a.png`、`/img-b.png`、404 的 `/missing.png` 三张图，前两张各延迟 600ms / 1200ms 以便采到进度）与两张 1×1 PNG；实测采到进度文案 `抓取中… 5% | 抓取中… 35% | 正在下载图片 1/3`；预览摘要「已本地化 2 张图片，1 张未下载」；`剪藏/assets/clip-<8位>/` 下恰好 `img-01.png`、`img-02.png` 且与源 PNG 字节一致；预览里两张本地图片 `src` 为 `http://asset.localhost/...`、`data-kn-src` 为 `assets/<slug>/img-0N.png`、`naturalWidth > 0`，坏图保留 `http://127.0.0.1:<port>/missing.png` 且 `naturalWidth = 0`；存为笔记后文件里两张图是相对路径、坏图仍是远程地址；在编辑器打开后两张本地图片真实解码显示。截图 `samples/reports/reader-clip-images.png`，报告 `samples/reports/reader-accept.json`。
+  - 回归：`pnpm exec tsc --noEmit` 通过；`node scripts/space-check.mjs`、`node scripts/geometry-accept.mjs`、`node tools/agents-check.mjs`、`pnpm build` 见收尾实测。
+- **踩坑**：
+  - `ReadonlyDoc` 的 `attachAssetResolver` 只观察后续变更，`crepe.create()` 时已经渲染进 DOM 的 `<img>` 不会被改写，预览里本地图片显示为裂图；在 attach 后补 `assets.rescan()` 才正常（编辑器里没暴露是因为编辑器挂载时机不同）。
+  - 预览的 `docPath` 必须是 `<vault>\剪藏\<标题>.md` 而不是 `article.url`：`resolveRelative` 对 `http://...` 的 docPath 会把 `assets/...` 拼成 `http:\...` 这种无效路径，asset 协议加载失败。
+  - 验收里故意放的 404 坏图会让 Chromium 打一条 `Failed to load resource: 404` 控制台错误；`page.on("console")` 按 `msg.location().url` 以 `/missing.png` 结尾过滤掉，其余错误仍计入「没有控制台错误」。
+  - 本地化在 `fetch_article` 里同步完成（先下载完图片再返回文章），所以预览拿到的是已改写好的相对路径；`dom_smoothie` 的 `fix_relative_uris` 会把 `<img src>` 解析成绝对地址，正文里的相对图片地址才能被 `image_remote` 识别。
+  - 进度事件是全局广播，必须带每次操作生成的唯一 token 并在前端按 token 过滤，否则上一次操作的迟到事件会覆盖当前进度。
+
+## 116. 阅读收件箱 P1 余项：站点图标与元数据 + 剪藏可选标签 + 已读视图（2026-12-27）
+
+- **背景**：`Sip-调研与移植.md` 的 P1 路线（§112 / §115 之后）还剩「站点图标与元数据、剪藏时可选标签、已读归档视图」三项，本轮在不引入外部 favicon 服务、不把网络请求放到 WebView 的前提下补齐；图标规则与标签规则直接改编 Sip，出处记在 `third_party/sip/README.md`。
+- **改动**：
+  - `src-tauri/src/reader.rs`：
+    - 常量：`ICON_DIR = "reader-icons"`、`MAX_ICON_BYTES = 512 KiB`、`ICON_TIMEOUT_SECS = 8`、`FAVICON_SKIP_HOSTS`（`localhost` / `127.0.0.1` / `::1` / `mp.weixin.qq.com` / `feedburner.com` / `feeds.feedburner.com`，同 Sip `FeedGroups.tsx:41-47`）、`CLIP_REQUIRED_TAG = "剪藏"`、`MAX_CLIP_TAGS = 20`。
+    - `ReaderFeed` 新增 `description: String`、`icon_url: Option<String>`、`icon_path: Option<String>`（均 `#[serde(default)]`，旧 `.kn/reader.json` 兼容）。RSS `channel/description`、Atom `<subtitle>`、JSON Feed `description` 经 `feed_description`（去 HTML、压空白、截 300 字）写入 `description`；图标地址从 RSS `<image><url>`、Atom `<icon>` / `<logo>`、JSON Feed `icon` / `favicon` 经 `resolve_icon_url` 解析为绝对 http(s)（相对地址按 `site_url` 用 `Url::join`）。
+    - `feed_icon_candidates(icon_url, site_url, feed_url)`：先放声明的图标，再按站点 origin（`site_url` 或 `feed_url`）推 `/favicon.ico`，主机不在跳过表里才推（KN 不用 Sip 的 Google s2 favicons 外部服务）。
+    - `download_feed_icon(vault, feed_id, candidates)`：逐个候选试，8 秒超时、`Content-Length` 与流式 body 都卡 512 KiB、拒绝 `text/html` / `application/json`、`detect_image_mime` 按魔数只收图片；写 `<vault>/.kn/reader-icons/<feedId>.<ext>`（扩展名由 `guess_image_ext` 定；该函数原先只用于剪藏图片，本轮起图标也用），写前清掉同 id 的旧扩展名文件，返回 `.kn/reader-icons/<feedId>.<ext>`；`remove_feed_icon` 在 `reader_remove_feed` 时删对应文件。`reader_add_feed` 与 `reader_refresh_feeds` 在拿到 `ParsedFeed` 后下载图标并写回 `feed.icon_path`。
+    - `normalize_clip_tags(raw)`（Sip `web_clipper.rs:872-890 collect_clip_tags` 的 KN 适配版）：按英文逗号 / 中文逗号 / 空白切分，去首尾空白与前导 `#`，只留 `\p{L}\p{N}` 与 `_ - /`，至少含一个非数字字符，忽略大小写去重，最多 20 个，强制带「剪藏」；`clip_markdown` 写 frontmatter `tags: [剪藏, …]`；命令 `reader_save_clip(vault, article, tags: Option<Vec<String>>)` 新增可选 `tags`（旧调用不传仍只写 `[剪藏]`）。
+    - Rust 单测由 10 增至 **12**：新增「订阅描述 / 图标解析 / 图标候选跳过表」与「剪藏标签归一与 frontmatter `tags: [剪藏, 技术, 读书]`」。
+  - `src/lib/reader.ts`：`feedIconPath(vault, feed)`（拼 `<vault>\.kn\reader-icons\...` 绝对路径，无图标返回空串）；`feedMonogram(feed)`（标题首个字母或数字大写，否则「订」）；`FEED_SWATCH_COUNT = 6` 与 `feedSwatchIndex(id)`（按 id 的 31 进制哈希稳定分配 `swatch-0..5`，配色值 KN 自定，见 `reader.css`）；`feedTooltip(feed)`（地址 + 「分组：…」+ 站点描述）；`parseClipTags(input)` 与 Rust 同一归一规则；`ReaderFilter.readState?: "all" | "unread" | "read"`（旧 `unreadOnly` 仍兼容，`readState` 优先）。
+  - `src/lib/bridge.ts` / `src/controller.ts`：`readerSaveClip(vault, article, tags?: string[])` 把标签透传给 Rust 命令；`__kn.reader.saveClip` 同步。
+  - `src/components/ReaderDialog.tsx`：订阅行有 `iconPath` 时经 `convertFileSrc`（Tauri asset 协议）渲染 `img.kn-reader-feed-icon`，`onError` 记入 `brokenIcons` 后回退 `.kn-reader-feed-mono.swatch-N` 首字母色块；订阅行 `title` 用 `feedTooltip`（有 `feed.error` 时仍显示错误）；剪藏输入框下新增 `input[aria-label="剪藏标签"]`（`clipTags` 状态，点「存为笔记」时 `parseClipTags` 后传给 `readerSaveClip`，对话框在 `open=false` 时卸载所以重开自动清空）；筛选三态 `readFilter: "all" | "unread" | "read"`，按钮「全部 / 未读 / 已读」（aria-label「全部条目 / 只看未读 / 只看已读」）。
+  - `src/styles/reader.css`：`.kn-reader-feed-icon-wrap` / `.kn-reader-feed-icon`（16×16，r4，object-fit cover）、`.kn-reader-feed-mono`（16×16、r4、白字 9px/700）与 6 组 swatch 背景 `#6c7e9c / #5f9e86 / #b08a5a / #a86f78 / #8186b8 / #7a9bb0`；`.kn-reader-tags-row` / `.kn-reader-tags`（高 30px、字号 12.5）。
+- **验收**：
+  - Rust：`cargo test reader:: --lib` **12/12**（随 `pnpm tauri build --debug` 一并编译通过）。
+  - `node scripts/reader-check.mjs` **183/183**（自 151 起新增：图标路径 / 首字母 / 6 组配色稳定且不同订阅分散 / tooltip / 标签解析（去 `#`、去重、只留合法字符、至少一个非数字、最多 20 个、空串得 `[剪藏]`）/ `readState` 三种筛选与 `unreadOnly` 兼容 / `controller` 的 `saveClip` 调试口透传可选标签 / 前后端桥接与对话框、样式接线；Rust 单测计数断言改为 12）。
+  - `node scripts/reader-accept.mjs` **62/62**（自 55 起新增）：假站点 `/feed.xml` 带 `<description>一个本地测试订阅</description>` 与 `/icon.png`，`/atom.xml` 带 `<subtitle>原子订阅的站点描述</subtitle>` 与 `<icon>`，`/icon.png` 返回 1×1 PNG；RSS 订阅 `description` / `iconUrl` / `iconPath`（`.kn/reader-icons/feed-<hash>.png`）与落盘文件字节等于源 PNG；订阅行 tooltip `http://…/feed.xml\n一个本地测试订阅`；左栏 `img.kn-reader-feed-icon` 真实解码（`naturalWidth = 1`）且 `src` 走 `asset.localhost` 而非远程地址；Atom 同样解析描述与图标；无图标的 JSON Feed 显示 `.kn-reader-feed-mono` 首字母「本」与 `swatch-0` 且没有 `img`；筛选新增「只看已读只剩已读条目（第一篇）」与「全部条目恢复显示所有条目」；网页剪藏前填 `#技术，读书, 读书, 2026, AI!`，落盘笔记 `tags: [剪藏, 技术, 读书, AI]`（去重、去 `#`、丢弃纯数字 `2026`、丢弃带标点的 `AI!` 里的非法字符后保留 `AI`）。报告 `samples/reports/reader-accept.json`、截图 `samples/reports/reader-accept.png` 已更新。
+  - 回归：`node tools/agents-check.mjs` 9/9；`pnpm exec tsc --noEmit`、`pnpm build`、`node scripts/space-check.mjs`、`node scripts/geometry-accept.mjs` 见收尾实测。
+- **踩坑**：
+  - 图标文件名是 `feed-<hash>.<ext>`（`feed_id` 本身带 `feed-` 前缀）：验收脚本最初把正则写成 `^\.kn/reader-icons/[0-9a-f]+\.png$`，明明图标已下载并真实解码，两条「解析出站点描述并下载图标」却判失败；改成 `feed-[0-9a-f]+\.png` 后 62/62。写断言前先把真实返回值打印出来对一遍。
+  - `Tauri` 里本地文件要经 `convertFileSrc`（`@tauri-apps/api/core`）才能被 `<img>` 加载，`tauri.conf.json` 的 `assetProtocol` 已开启（scope `["**"]`）；直接把磁盘路径塞进 `src` 在 WebView 里加载不出来。
+  - 订阅描述可能带 HTML（RSS 常见），`feed_description` 先 `html_to_text` 再压空白、截 300 字，避免 tooltip 或未来展示里出现标签。
+  - 图标候选不能只试声明的图标：很多源不声明 `<image>`，要回退站点 `/favicon.ico`；但本机 / 内网 / feedburner / 微信公众号这些主机要么是测试假站点要么是第三方中转，猜 favicon 只会多一次慢请求，沿用 Sip 的跳过表。验收集里 `/favicon.ico` 没做（假站点用声明图标即可验证）。
+  - 标签归一前后端两份实现（Rust `normalize_clip_tags` 与 TS `parseClipTags`）要保持同一规则：英文逗号与中文逗号都当分隔符、去前导 `#` 用重复 `trim_start_matches`、只留字母数字 `_ - /`（`AI!` 的 `!` 被剔除后保留 `AI`）、纯数字（`2026`）丢弃、忽略大小写去重、最多 20 个、必带「剪藏」。改一边必须同步另一边并各加断言。
+  - `reader-check` 里对对话框/样式的接线断言用源码字符串包含（如 `aria-label="剪藏标签"`、`swatch-0`），改文案时它们会一起报错，属于有意的耦合。
+
+## 117. 阅读收件箱 P1：剪藏自动标签建议（直接改编 Sip，2026-12-27）
+
+- **背景**：`Sip-调研与移植.md` 的 P1 路线里「剪藏标签的自动提取（当前为手填）」仍是待做。本轮把 Sip 的 `tagSuggestions.ts` 规则直接改编到 KN 剪藏对话框：预览出正文后，在「剪藏标签」输入框下方给出最多 3 个推荐标签 chip，点一下追加进输入框（不会偷偷改动用户没点的 tag），已填的标签（含强制带的「剪藏」）不再推荐。不改 Rust 后端，也不引入新依赖。
+- **改动**：
+  - `src/lib/reader.ts`（`suggestClipTags` 等，343-443 行）：
+    - `CLIP_TOPIC_TAGS`：与 Sip `CURATED_TOPICS` 同一套 **15 组双语主题词典**（AI / 大模型 / 芯片 / 产品 / 设计 / 编程 / 开源 / 创业 / 商业 / 效率 / 写作 / 播客 / 阅读 / 科学 / 投资），关键词原样沿用。
+    - `stripMarkupFast(text)`：去代码块、`<script>` / `<style>`、图片、链接地址、HTML 标签、标题与列表符号、强调符号，压空白后取前 1500 字（对应 Sip `stripHtmlFast`）。
+    - `matchesClipKeyword(haystackLower, keyword)`：1–3 位英文 / 数字词按词边界匹配（避免 `daily` 命中 `ai`），其余按子串（对应 Sip `matchesKeyword`）。
+    - `suggestClipTags(article, existingLabels, attached = [], max = 3)`：先匹配库里已有标签（标题 + 站点 + 作者 + 摘要 + 正文前 1500 字，命中就用原名，长度 <2 跳过、已填跳过，也就是库里被索引小写化过的 `ai` 沿用为 `ai`），不够再查主题词典（**只查标题**，避免正文顺带提到的词乱贴标签），同时优先沿用库里已有标签的大小写；`attached` 含「剪藏」与用户已填的标签，忽略大小写去重；`ClipTagSuggestArticle` 字段 `title? / siteName? / byline? / excerpt? / markdown?`。
+  - `src/components/ReaderDialog.tsx`：`existingTagNames = existingTags.map((entry) => entry.tag)`（`useStore((s) => s.tags)`），`tagSuggestions = article ? suggestClipTags(article, existingTagNames, parseClipTags(clipTags)) : []`；`addClipTag(tag)` 忽略大小写判重后按 `, ` 追加；推荐区 `div.kn-reader-tag-suggest[role="group"][aria-label="推荐标签"]`，每颗 chip 是 `button.kn-reader-tag-chip`、`aria-label="添加标签 ${tag}"`，**可见文本只有 `{tag}`、不带 `#`**（遵守用户 2026-12-25 的偏好：展示层标签 chip 不带 `#`，`#` 只保留在正文写法与命令面板输入里）。
+  - `src/styles/reader.css`：`.kn-reader-tag-suggest`（flex-wrap、gap 5px、margin-top 6px）、`.kn-reader-tag-suggest-label`（muted、11px）、`.kn-reader-tag-chip`（高 22px、左右 padding 7px、边框 `--kn-border-strong`、r6、透明底、muted、11.5px；悬停 `--kn-accent` 边框 + `--kn-accent-soft` 底 + 强调色字）。
+  - 出处登记：`third_party/sip/README.md` 新增 `src/lib/reader.ts` 一行（`suggestClipTags` / `stripMarkupFast` / `matchesClipKeyword` / `CLIP_TOPIC_TAGS` ← Sip `src/utils/tagSuggestions.ts:17-122`）；`Sip-调研与移植.md` P1 路线行、§4.7、踩坑同步。
+- **验收**：
+  - `node scripts/reader-check.mjs` **198/198**（自 183 起新增：15 组词典与 Sip 同源；推荐只给最多 3 个且库里已有标签优先、大小写沿用 `ai`、主题词典只查标题；已填标签与「剪藏」不再推荐；1–3 位词边界；纯数字 / 单字符已有标签跳过；推荐 chip 可见文本不带 `#` 且按钮是 `aria-label="添加标签 ${tag}"`、点击 `addClipTag` 追加）。
+  - `node scripts/reader-accept.mjs` **68/68**（自 62 起新增真窗口断言：剪藏 AI 文章预览后给出 3 个推荐标签 `["ai","人工智能","大模型"]`，chip 可见文本就是 `ai / 人工智能 / 大模型` 不带 `#`；点 `ai` 后输入框为 `ai`、剩余建议不含 `ai`；再点「大模型」「人工智能」后输入框为 `ai, 大模型, 人工智能`、推荐区消失；存为笔记后落盘 `tags: [剪藏, ai, 大模型, 人工智能]`）。
+  - 回归：`node tools/agents-check.mjs` 9/9；`pnpm exec tsc --noEmit` 通过；`node scripts/geometry-accept.mjs` 109/109；`pnpm build` 通过；`pnpm tauri build --debug` 通过（日志 `samples/reports/tauri-debug-build.log`）；`node scripts/space-check.mjs` 553/556（3 项失败均为既有未引用附件清理断言，与本节无关）；Rust 未改，单测仍 12/12。
+- **踩坑**：
+  - **调试版 exe 内嵌前端**：`pnpm build` 只更新 `dist/`，`src-tauri/target/debug/kn.exe` 里仍是旧主包（实测加载旧 `index-BCiF4F6f.js`，页面里找不到 `kn-reader-tag-chip`，验收 60/62）。要让真窗口验收看到新前端，必须 `pnpm tauri build --debug` 重建 exe（约 48 s）。`reader-accept.mjs` 的页面选择同时接受 `http://localhost:1420` 与 `http://tauri.localhost/`（`scripts/reader-accept.mjs:75`），所以没起 dev server 也能跑；`m1-accept` / `m2-accept` 仍按 README 需要 1420 页面。与 README 「验收脚本」段落的旧说法（`tauri build --debug` 的 exe 会让 M1 中断）并不矛盾，是不同脚本的页面选择差异。
+  - **KN 标签索引会把标签小写化**（`src-tauri/src/index.rs:1632 push_tag`，`:1641 tags.push(t.to_lowercase())`）：库里已有 `ai` 时，推荐会沿用 `ai` 而不是词典里的 `AI`。验收脚本最初写死 `"添加标签 AI"` 与输入值 `"AI"` 才误报；断言前先打印真实返回值，选择器按实际大小写拼。
+  - **推荐 chip 不带 `#`**：初版按钮文本写成 `#{tag}`，与 [[决策-标签展示不带井号]] 相反；已改成 `{tag}` 并加两条回归断言（`reader-check` 源码断言、`reader-accept` 可见文本断言）。
+  - `reader-accept.mjs` 每跑一次用新的临时库重来；自动标签断言依赖前面步骤已写入库内标签 `ai`、`人工智能`、`读书` 等，改前面步骤的标签数据时同步检查这一段期望值。
+
+## 118. 摸鱼背单词：真人例句库（离线内嵌，2026-12-27）
+
+- **背景**：用户要单词卡里直接看到真人例句、译文、使用场景与出处（含电影台词），而不是只背释义；例句库必须随程序离线可用，不能联网查例句。`vocab.rs` 的 `include_bytes!` 内嵌方案与 41 套词本一致：把例句库 gzip 压进程序，运行时只在本机内存解压一次，查例句不产生任何网络请求。
+- **数据来源与规模**（`third_party/tatoeba/NOTICE.md` 记录来源与许可）：
+  - `src-tauri/assets/vocab/examples.json.gz`：2,487,354 字节（gzip 后约 2.5 MB，解压后 7.2 MB），键为小写词条，值为 `[英文原句, 中文译文, source, scene, by, hit]`。
+  - 21,356 个词条 / 58,402 条例句（每词 1–4 条）；来源 Tatoeba `eng-cmn` 56,915（CC BY 2.0 FR）、WordNet 3.0 1,216（Princeton WordNet 3.0 License）、movie-quotes 271（MIT，Lucas Vilaboim）；21,118 条带中文译文；构建期用 OpenCC（Apache 2.0，仅构建工具）把繁体转成简体，并过滤了原始数据里的 vulgar / offensive 等标签。
+  - 场景映射为 50 类中文标签（日常 / 名言 / 影视台词 / 词典例句 / 对话 / 家庭 / 科普 / 科技 …）；电影台词带片名（如 `Casablanca`）作为出处 `by`，名言带作者（如 `Niels Bohr`）。
+  - 覆盖：词本里出现的高频词基本都有（Oxford3000 覆盖 3544/3545）；中文词、生造词与较新的编程词（`moyu` / `kubernetes` / `embedding`）没有例句，卡面显示「暂无真人例句」空态。
+- **改动**：
+  - `src-tauri/Cargo.toml`：新增 `flate2 = "1"`（解压内嵌 gzip，纯本地）。
+  - `src-tauri/src/vocab.rs`（模块头注释与 EXAMPLE 段落标 `PLAN §118`）：
+    - `const EXAMPLES_GZ: &[u8] = include_bytes!("../assets/vocab/examples.json.gz")`、`const MAX_EXAMPLES: usize = 4`；`static EXAMPLES: OnceLock<HashMap<String, Vec<Example>>>`；`fn examples_db()` 用 `GzDecoder::new(EXAMPLES_GZ)` + `serde_json` 解析 `HashMap<String, Vec<Vec<String>>>`，`it.next()` 取 `en` 非空、`zh/source/scene/by/hit` 缺省为空串，`.take(MAX_EXAMPLES)` 后缓存。
+    - `pub struct Example { en, zh, source, scene, by, hit }`（`#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]`、`#[serde(rename_all = "camelCase")]`，字段 `#[serde(default)]`）。
+    - 命令 `#[tauri::command] pub fn vocab_examples(word: String) -> Vec<Example>`：`word.trim().to_lowercase()`，空串返回空，`examples_db().get(&key).cloned().unwrap_or_default()`。
+    - 小窗初始尺寸从 380×286 改为 **380×400**（例句区占下部 92–112px），`.inner_size(380.0, 400.0)`，首次定位 `(height - 400.0 - 90.0)`；缩成 44×44 小图标的机制不变。
+    - Rust 单测从 6 个增至 **8** 个：`examples_cover_real_sources`（词条/例句总数、`aged` 的 Tatoeba 例句「He has two children, aged 4 and 1.」与场景「日常」、来源含 tatoeba/movie/wordnet、`beginning` 的《Casablanca》电影台词、`kubernetes`/`embedding` 无例句）、`examples_query_is_local_and_case_insensitive`（`"  AGED "` 非空且来源 tatoeba、最多 4 条、`kubernetes` 为空、空白词为空）。
+  - `src-tauri/src/lib.rs`：注册命令增至 **7** 个（`vocab::vocab_examples` 在 `vocab::vocab_set_settings` 之后）。
+  - `src/lib/vocab.ts`：`VocabExample { en, zh, source, scene, by, hit }`；`vocabExamples(word)`（本机 `invoke<VocabExample[]>("vocab_examples", { word })`）；`exampleSourceLabel(source)`（`movie` → 电影台词、`wordnet` → 词典例句、`tatoeba` → Tatoeba 语料）；`splitHit(sentence, hit)` 返回 `ExamplePart[] { text, mark }`（多候选：原词 / 连字符换空格 / 空格换连字符；先整词、再子串，两轮大小写不敏感匹配，命中切成前段 + `mark` 段 + 后段；都不中整句一段不高亮）。
+  - `src/components/VocabWindow.tsx`：
+    - `const WIDE = { width: 380, height: 400 }`；切卡后按 `currentWordText` 调 `vocabExamples`，`{ key, list }` 带 `cancelled` 守卫与 `.catch` 兜底空列表，`exampleIndex` 重置为 0。
+    - 单词卡在释义下方、`kn-vocab-body` 内放 `div.kn-vocab-examples[aria-label="真人例句"]`：加载中「正在读取例句…」、空「暂无真人例句」、有则显示一条（英文原句用 `splitHit` 高亮 `mark.kn-vocab-ex-hit`、有译文才显示中文、场景 chip、by 有值才显示「— 作者/片名」、来源标签与 `i/N` 计数）；多句时显示「换一句」按钮（`kn-vocab-ex-next`），键盘 `→` 也可轮换；例句区在释义揭示之前就可见，不依赖 `revealed`。
+    - 小图标收起状态不变（44×44 `.kn-vocab-dot`）。
+  - `src/styles/vocab.css`：例句区样式 `.kn-vocab-examples`（min-height 92 / max-height 112、overflow-y auto、圆角 8、内边距 7×10）、`.kn-vocab-ex-en`（12.5px / 1.5）、`.kn-vocab-ex-hit`（强调色底 + 强调色字、600）、`.kn-vocab-ex-zh`（muted 11.5px）、`.kn-vocab-ex-meta` / `.kn-vocab-ex-scene` / `.kn-vocab-ex-by`（省略号，max-width 60%）/ `.kn-vocab-ex-source` / `.kn-vocab-ex-index`（tabular-nums）/ `.kn-vocab-ex-next`（强调色下划线按钮）。
+  - `scripts/vocab-check.mjs`：新增例句库断言（gzip 魔数与字节数、词条数 21,356 / 例句数 58,402、每条 6 个字符串字段且英文非空、来源分布、场景覆盖、`aged` / `beginning` 抽样、`kubernetes` / `moyu` / `embedding` 无例句、每词 1–4 条、Rust include_bytes / GzDecoder / OnceLock / 结构体 / 命令 / 单测名、`flate2` 依赖、TS 类型 / 桥接 / 高亮函数、VocabWindow 与 CSS 接线、NOTICE 与 README / PLAN）。
+  - `scripts/vocab-accept.mjs`：初始与恢复尺寸改为 380×400；新增真窗口例句断言（见验收）。
+  - `third_party/tatoeba/NOTICE.md`（新文件）：来源、许可、过滤规则与抽检方式。
+  - `README.md`：摸鱼背单词一节标题行改 380×400，新增「真人例句」用户可见说明，验收脚本清单同步项数与描述。
+- **验收**：
+  - `cargo test --manifest-path src-tauri/Cargo.toml --lib vocab::tests::examples` **2/2**（编译 55.52s）。
+  - `node scripts/vocab-check.mjs` **通过 74/74**（原 54 项 + 新 20 项例句库断言；README 验收清单同步）。
+  - `node scripts/vocab-accept.mjs` **45/45**（原 35 项 + 10 项新增例句断言：首词 aged 的 Tatoeba 例句 / 译文 / 场景 / 来源 / 1/3、高亮词形 aged、未揭示释义时例句可见且不在释义区内、换一句切到 2/3 条目、例句抽检词本 beginning 显示《Casablanca》影视台词与出处 / 来源 / 无译文行 / 1/4、attend 显示 Tatoeba 对话例句且无作者不显示出处、moyu 显示「暂无真人例句」空态；初始与恢复尺寸均断言 380×400）。截图新增 `samples/reports/vocab-accept-empty.png`。
+  - 回归：`pnpm exec tsc --noEmit` 通过；`node tools/agents-check.mjs`、`node scripts/space-check.mjs`、`node scripts/geometry-accept.mjs`、`pnpm build` 见收尾实测。
+- **踩坑**：
+  - **PLAN 编号冲突**：并行分支的阅读收件箱已占用 §117（剪藏自动标签建议），本轮例句库改编 **§118**；新文件里的注释 / 断言也一并写 `PLAN §118`。
+  - **高亮不能只做子串匹配**：`hit` 可能带连字符 / 空格（`local-first`、`quantum mechanics`）、与词条例词的词形不同（`aged` / `aging`）或是 WordNet 同义词，实测 959 条 `hit` 不是原句子串；`splitHit` 先整词、再子串、两轮候选替换，都不中就不高亮，整句照常显示。
+  - **例句要在揭示释义前可见**：例句 effect 只跟当前卡走，不依赖 `revealed`；`VocabWindow` 渲染时例句区放在 `kn-vocab-body` 内（验收会断言 `.kn-vocab-meaning .kn-vocab-examples` 计数为 0）。
+  - **例句切换效应依赖**：effect 的依赖若写成 `[currentKey, current]` 会在任何状态刷新时重复拉例句；改成依赖 `currentWordText`（`current?.word ?? ""`），切卡才重新查询。
+  - **小窗高度**：例句区常显后 380×286 放不下，初始与恢复尺寸统一改 380×400（`WIDE`、Rust `.inner_size`、定位、`vocab-check`、`vocab-accept` 四处一致）。
+
+## 119. 全局快捷键（直接改编 Sip，2026-12-27）
+
+- **背景**：Sip 的 P1 余项里还有「全局快捷键」与「浏览器扩展」。本次先移植全局快捷键：KN 窗口不在前台时也能用系统级热键静默剪藏剪贴板、直读剪贴板链接、唤起 / 隐藏主窗、打开命令面板、唤起摸鱼背单词小窗。Sip 源码工作副本在 `C:\Users\xywan\AppData\Local\Temp\sip-inspect\sip-main`，直接复用 / 改编其 `src/utils/globalShortcuts.ts`（`GLOBAL_SHORTCUT_DEFS` 在 :26、`KeyCaptureResult` 在 :92）、`src/utils/globalClipper.ts`（`DEFAULT_GLOBAL_CLIP_SHORTCUT` 在 :14、`initGlobalClipNotifications` 在 :59）、`src/components/SettingsShortcutsPanel.tsx`（:96、:316）与 `src/components/ShortcutRecorderControl.tsx`（:98），出处记进 `third_party/sip/README.md`。浏览器扩展仍未移植。
+- **改动**：
+  - `src-tauri/Cargo.toml`：新增 `tauri-plugin-global-shortcut = "2"`（2.4.1）与 `arboard = { version = "3.7", default-features = false }`（只读文本，不启用 image-data）。
+  - `src-tauri/src/global_shortcuts.rs`（新文件，模块头注释标 `PLAN §119`）：
+    - 状态 `GlobalShortcutsState { registered: Mutex<Vec<RegisteredShortcut>> }`；结构 `GlobalShortcutBinding { action, shortcut }`、`GlobalShortcutFailure { action, reason }`、`GlobalShortcutSyncResult { registered, failed }`、`GlobalShortcutEventPayload { action }`、`GlobalWindowState { main_visible, main_focused, vocab_visible, vocab_focused }`（camelCase）。
+    - 命令 `global_shortcuts_sync(shortcuts, state, app)`：先 `unregister_all()`，再逐个 `on_shortcut(shortcut, handler)`；handler 只在 `ShortcutState::Pressed` 时 `app.emit("global-shortcut", GlobalShortcutEventPayload { action })`；注册失败的项收进 `failed` 并返回原因，成功的记进 `registered`。`global_shortcuts_registered` 返回当前已注册清单。
+    - 命令 `read_clipboard_text() -> Result<Option<String>, String>`：`arboard::Clipboard::new()` + `get_text()`，`ContentNotAvailable` 返回 `Ok(None)`，其它错误返回原因。
+    - 命令 `global_show_main_window`（show + unminimize + set_focus）、`global_toggle_main_window -> bool`（主窗可见且聚焦则 hide，否则显示并聚焦，返回切换后是否可见）、`global_toggle_vocab_window -> bool`（小窗可见即隐藏，否则调用 `vocab::vocab_open_window` 显示；返回切换后是否可见）、`global_window_state`（给验收断言可见 / 聚焦状态）。
+  - `src-tauri/src/lib.rs`：`mod global_shortcuts;`、`.plugin(tauri_plugin_global_shortcut::Builder::new().build())`、`.manage(GlobalShortcutsState::default())`，注册 7 个命令（`global_shortcuts_sync` / `global_shortcuts_registered` / `read_clipboard_text` / `global_show_main_window` / `global_toggle_main_window` / `global_toggle_vocab_window` / `global_window_state`）。
+  - `src-tauri/src/reader.rs`：新增命令 `reader_save_snippet(vault, text, tags)` 与单测 `saves_clipboard_snippet_into_clip_folder`：把纯文本存成 `剪藏/<标题>.md`（标题取首行压空白截 40 字，空则「闪念」；同名自动编号），frontmatter 写 `title`、`source: 剪贴板`、`date`、`tags`（强制带 `剪藏`，调用方传 `["闪念"]`），正文是原文；复用 `sanitize_file_name` / `unique_note_path` / `normalize_clip_tags`。
+  - `src/lib/globalShortcuts.ts`（新文件，纯逻辑，Sip 适配版）：`GLOBAL_SHORTCUT_DEFS` 5 个动作（`clipClipboard` 静默剪藏剪贴板默认 `Ctrl+Alt+O` 且默认启用；`openClipboard` 剪贴板链接直读、`toggleWindow` 唤起 / 隐藏 KN、`openCommand` 全局速搜与命令面板、`toggleVocab` 唤起摸鱼背单词，后四个默认留空）；`isValidGlobalShortcut` 要求至少 `Ctrl` / `Alt` 之一或单独 `F1`–`F24`，并拒绝 `keymap.ts` 的 `RESERVED_KEYS`；`keyEventToShortcut` 返回 cancel / clear / ignore / invalid / shortcut；`resolveGlobalShortcuts` / `parseGlobalShortcutOverrides` / `buildGlobalShortcutsPatch` / `areGlobalShortcutsAtDefault` / `activeGlobalShortcutBindings` / `findGlobalShortcutConflict` / `globalShortcutConflicts` / `globalShortcutStatus`（paused / disabled / unset / error / active / pending）；`classifyClipboardText` 把剪贴板文本分成 empty / url（`^https?://\S+$`）/ text（≥4 字符）/ none。
+  - `src/lib/bridge.ts`：新增 `GlobalShortcutBinding`、`GlobalShortcutFailure`、`GlobalShortcutSyncResult`、`GlobalShortcutEventPayload`、`GlobalWindowState` 类型与 `globalShortcutsSync`、`globalShortcutsRegistered`、`onGlobalShortcut`（`listen("global-shortcut")`）、`readClipboardText`、`globalShowMainWindow`、`globalToggleMainWindow`、`globalToggleVocabWindow`、`globalWindowState`、`readerSaveSnippet`。
+  - `src/app/store.ts`：`AppState` 新增 `globalShortcuts: ResolvedGlobalShortcuts`、`globalShortcutFailures: Partial<Record<GlobalShortcutActionId, string>>`、`readerClipSeed: { url: string; seq: number } | null`；初始值由 `resolveGlobalShortcuts({})` 生成。
+  - `src/app/controller.ts`：`Settings` 新增 `globalShortcutsEnabled`（默认 `true`）与 `globalShortcuts`（`parseGlobalShortcutOverrides` 清洗）；`applyGlobalShortcuts` / `syncGlobalShortcuts`（把 `activeGlobalShortcutBindings` 交给 Rust，把 `failed` 写进 store，`registered` 写进 runtime）；`setGlobalShortcutBinding`（冲突时与对方互换并 toast 提示，非法键位返回原因）、`setGlobalShortcutEnabled`、`setGlobalShortcutsMaster`、`resetGlobalShortcuts`；动作 `clipClipboardNow`（读剪贴板 → 分类 → 链接走 `readerFetchArticle` + `readerSaveClip`，文字走 `readerSaveSnippet(vault, text, ["闪念"])`；2.5 秒内同内容去重；主窗不在前台时用系统通知，前台用带「查看」的 toast；成功后刷新文件树）、`openClipboardLinkNow`（唤起主窗并写 `readerClipSeed` 让阅读收件箱直接抓取）、`toggleMainWindowNow`、`openCommandFromGlobal`、`toggleVocabFromGlobal`、`runGlobalShortcutAction`（按 action 分发）；`setupGlobalShortcuts` 在 boot 里注册 `onGlobalShortcut` 监听并首次同步；`window.__kn` 调试钩子新增 `globalShortcuts` / `globalShortcutFailures` / `bindGlobalShortcut` / `setGlobalShortcutEnabled` / `setGlobalShortcutsMaster` / `resetGlobalShortcuts` / `syncGlobalShortcuts` / `runGlobalShortcutAction` / `globalShortcutsRegistered` / `globalWindowState` / `focusMainWindow` / `clipboard`。
+  - `src/components/ReaderDialog.tsx`：消费 `readerClipSeed`，把链接填进输入框并直接开始抓取（`openClipboard` 动作的落点）。
+  - `src/components/KeymapDialog.tsx`：设置页顶部新增「全局快捷键」卡片：总开关（`aria-label="全局快捷键总开关"`）、「恢复默认」、5 行（`data-action`），每行有启用勾选（`aria-label="启用 <标题>"`）、键位按钮（`aria-label="<标题> 的全局键位"`，点一下进入录制，`Esc` 取消、`⌫` / `Delete` 清空、非法组合在行内显示原因）、清除按钮与状态徽章（`data-state`）；录制用 `keyEventToShortcut`，与页内普通键位录制互斥。
+  - `src/styles/keymap.css`：新增 `.kn-global-shortcuts` 卡片、`.kn-global-shortcuts-head`、`.kn-global-shortcut-master`、`.kn-global-shortcuts-reset`、`.kn-global-shortcuts-hint`、`.kn-global-shortcut-row`、`.kn-global-shortcut-info` / `-title` / `-desc` / `-error`、`.kn-global-shortcut-status`（`is-active` / `is-error` / `is-paused` / `is-disabled` / `is-unset` / `is-pending`）、`.kn-global-shortcut-enabled`、`.kn-global-shortcut-key`、`.kn-global-shortcut-clear`。
+  - `scripts/global-shortcuts-check.mjs`（新）：16 项纯函数与接线自检（默认值、归一与合法性、录制结果、冲突 / 互换 / 恢复默认、设置覆盖解析、剪贴板分类、Rust 命令与前端 invoke 接线、README / PLAN 说明）。
+  - `scripts/global-shortcuts-accept.mjs`（新）：27 项真窗口验收（设置页全局卡片与 5 行、总开关、录制 / 互换 / 清空 / 恢复默认、写盘与重载、真实系统热键 `Ctrl+Alt+O` 在窗口隐藏时剪藏链接与纯文本闪念落盘、剪贴板链接直读、唤起 / 隐藏主窗、全局命令面板、摸鱼背单词小窗显示 / 隐藏、无控制台错误）；报告 `samples/reports/global-shortcuts-accept.json`、截图 `samples/reports/global-shortcuts-accept.png`。
+  - `README.md`：阅读收件箱「目前已完成」补全局快捷键；快捷键节新增全局快捷键用户可见说明；验收脚本清单加两个新脚本并更新 `reader-check` 198 项、`reader-accept` 68 项。
+- **验收**：
+  - `node scripts/global-shortcuts-check.mjs` **16/16**；`node scripts/keymap-check.mjs` **23/23**；`node scripts/reader-check.mjs` **198/198**（Rust 单测计数 12 → 13）；`node scripts/reader-accept.mjs` **68/68**；`node scripts/geometry-accept.mjs` **109/109**。
+  - `node scripts/global-shortcuts-accept.mjs` **27/27**（真实系统热键 `Ctrl+Alt+O` 在窗口隐藏时触发剪藏并落盘）。
+  - `pnpm exec tsc --noEmit` 通过；`pnpm tauri build --debug` 成功；`cargo test --manifest-path src-tauri/Cargo.toml --lib` 通过（含新增 `saves_clipboard_snippet_into_clip_folder`）。
+  - `node scripts/space-check.mjs` 553/556：失败 3 项均为并行会话的「清理未引用附件 / 自定义默认附件目录名 / 清理后收掉空附件祖先目录」，与本次改动无关。
+- **踩坑**：
+  - **本机 PowerShell 写剪贴板失败**：`Set-Clipboard` 与 WinForms `Clipboard.SetText` 都报 `Requested Clipboard operation did not succeed`；验收脚本改用 `cmd /c "chcp 65001>nul & clip"` 并把 UTF-8 文本从 stdin 喂进去（`execFileSync` 的 `input`），加 8 次重试。
+  - **`Ctrl+Alt+P` 在本机注册失败**：原因未查明（可能被其它程序占用或系统保留），验收里录制 / 互换测试改用 `Ctrl+Alt+Shift+P`；默认的 `Ctrl+Alt+O` 实测可注册并触发。
+  - **小窗切换按可见性**：摸鱼背单词小窗始终置顶，`global_toggle_vocab_window` 用「可见即隐藏」而不是「聚焦才隐藏」，否则从别的应用按热键永远关不掉。
+  - **`pnpm tauri build --debug` 的 exe 被占用**：并行会话的 `kn.exe` 正在运行时重建会报 `failed to remove file ... kn.exe ... (os error 5)`，等它退出后重建即可；验收脚本兼容 `http://localhost:1420` 与 `http://tauri.localhost` 两种页面地址。
+  - **Rust 单测计数断言**：`reader-check.mjs` 里写死了 `#[test]` 数量，新增 `saves_clipboard_snippet_into_clip_folder` 后从 12 改 13。
+  - **PLAN 编号**：并行分支已预留 §119 给全局快捷键，配图节用 §120；本节按预留号落 §119。
+
+## 120. 摸鱼背单词：单词配图（生图接口，2026-12-27）
+
+- **背景**：用户要求按单词的中文意思为每个单词生成一张生动形象的记忆图片，接入摸鱼背单词小窗，并给出可用的生图接口（`https://ai01.teleapi.top/draw-api/v1/images/generations`，模型 `xiadeng-image-1`，尺寸 `1*1`）。学习、进度、词本与例句仍必须纯本地离线；只有「生成配图」这一步会访问用户配置的生图接口，图片与 Key 只落在本机配置目录。PLAN §119 已被并行分支的全局快捷键预留，本节用 **§120**。
+- **实测**：直接请求该接口，英文提示词（`A vivid, memorable educational illustration for the English word "…". Meaning: … Show a single clear, concrete scene … no text, no letters, no watermark.`）约 15–26 秒返回 1024×1024 JPEG（`b64_json`），画面贴合词义（`attend` → 课堂、`aged` → 古树、`considerable` → 大草垛），右下角带「AI生成」水印；中文提示词会生成乱码文字，因此提示词固定用英文、释义原样嵌入并压空白截 240 字。
+- **改动**：
+  - `src-tauri/src/vocab_image.rs`（新文件，模块头注释标 `PLAN §120`）：
+    - 常量 `DEFAULT_IMAGE_BASE_URL = "https://ai01.teleapi.top/draw-api/v1"`、`DEFAULT_IMAGE_MODEL = "xiadeng-image-1"`、`DEFAULT_IMAGE_SIZE = "1*1"`、`THUMB_SIZE = 256`、`THUMB_QUALITY = 78`、`IMAGE_MAX_BYTES = 20 MB`、`INDEX_FILE = "index.json"`、`KEY_FILE = "image.json"`、`static IMAGE_LOCK: Mutex<()>`（2026-12-28 修订：去掉旧版 `PROMPT_VERSION`，改为一个单词一张图 + 256×256 缩图；同日再修订：重新引入 `PROMPT_VERSION = "v2-scene"` 让旧图失效，见本节末尾「修订（2026-12-28 晚）」）。
+    - 结构 `VocabImage { path, cached, word, meaning }`、`ImageConfig { base_url, model, size, auto, has_key }`（camelCase）。
+    - Key：`vocab/image.json`（`{ "apiKey": "…" }`），`resolve_key()` 优先读环境变量 `KN_VOCAB_IMAGE_KEY`（验收 / 自动化用），空 Key 删除文件；命令 `vocab_image_key_get` / `vocab_image_key_set` / `vocab_image_config`。
+    - 提示词 `build_prompt(word, meaning)`：英文模板 + 释义压空白截 240 字，空释义用 `the word "{word}" itself`；明确 `no text, no letters, no watermark`。
+    - 缓存（2026-12-28 修订）：`word_key(word)` 归一化（小写、去首尾空白、内部空白压成一个空格），与词本、释义无关；`index.json` 是 `HashMap<String, ImageEntry>`（`ImageEntry { file, meaning, createdAt }`），键是单词、值是图片文件名 / 生成时释义 / 时间；旧版「哈希 → 文件名」字符串索引被忽略。图片存 `vocab/images/<fnv1a64(word_key) 16 位十六进制>-<now_ms>.jpg`，重新生成时删旧文件；命中缓存直接返回 `cached: true`，不发请求。
+    - 命令 `pub async fn vocab_image(word, meaning, force: Option<bool>)`：`force = true` 忽略缓存（「换一张」）；未配 Key / 地址 / 模型分别返回「还没配置生图密钥：在词本管理里填上生图接口的 Key」「还没填生图接口地址」「还没填生图模型名」。
+    - 生成：复用 `ai::image(ImageRequest { config: AiConfig { base_url, api_key }, model, prompt, size }, &AiCancel::default())`（OpenAI 兼容 `/images/generations`，`response_format: "b64_json"`）；返回 `b64_json` 时用 `base64` 解码（兼容 `data:` 前缀），只返回 URL 时走 `ai::ai_download`；校验 ≤ 20 MB 且魔数为 JPEG / PNG / WebP / GIF，否则「生图接口返回的不是图片（JPEG / PNG / WebP / GIF）」。
+    - 单测 8 个：`prompt_mentions_word_meaning_and_no_text`、`word_key_is_case_and_space_insensitive_and_ignores_book`、`image_ext_detects_common_formats`、`index_roundtrip_and_cached_path`、`shrink_image_makes_small_square_jpeg`、`key_file_roundtrip_and_empty_removes`、`settings_defaults_point_to_image25_flash_and_old_state_gets_defaults`、`decode_b64_payload_accepts_plain_and_data_url`。
+  - `src-tauri/Cargo.toml`：新增 `base64 = "0.21"`（解码 `b64_json`；`Cargo.lock` 已有 0.21.7）；2026-12-28 修订新增 `image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }`（把 1024×1024 原图缩成 256×256 JPEG）。
+  - `src-tauri/src/lib.rs`：`mod vocab_image;`，注册 `vocab_image::vocab_image`、`vocab_image::vocab_image_config`、`vocab_image::vocab_image_key_get`、`vocab_image::vocab_image_key_set`（命令总数 7 → **11**）。
+  - `src-tauri/src/vocab.rs`：`VocabSettings` 新增 `image_base_url / image_model / image_size / image_auto`（默认取 `vocab_image::default_image_*()`，`image_auto: true`，旧 `state.json` 缺字段时用 serde 默认补齐）；`vocab_set_settings` 增加对应 4 个 `Option` 参数；`state_dir()` / `read_state_raw()` / `now_ms()` 改为 `pub(crate)` 供配图模块复用；小窗初始尺寸 **380×400 → 380×560**（`.inner_size(380.0, 560.0)`、定位 `(height - 560.0 - 90.0)`），缩成 44×44 小图标的机制不变。
+  - `src/lib/vocab.ts`：`VocabSettings` 加 `imageBaseUrl / imageModel / imageSize / imageAuto`；`vocabSetSettings` 追加 4 个可选参数（`?? null`）；新增 `VocabImage { path, cached, word, meaning }`、`ImageConfig { baseUrl, model, size, auto, hasKey }`、`vocabImage(word, meaning, force = false)`、`vocabImageConfig()`、`vocabImageKeyGet()`、`vocabImageKeySet(key)`（全部本机 `invoke`）。
+  - `src/components/VocabWindow.tsx`：
+    - `WIDE = { width: 380, height: 560 }`；状态 `imageConfig`、`image`（`idle / loading / ready / error / unconfigured`，带 `key` 防串卡）、`zoom`、`prefetchedRef`、`imageTokenRef`。
+    - `refreshImageConfig()` 调 `vocabImageConfig()`；`loadImage(key, word, meaning, force)` 用 token 守卫，未配 Key 置 `unconfigured`；effect 依赖 `[currentKey, imageConfig]`：切卡或配置变化时重置放大预览并按 `auto` / `hasKey` 取图；当前图就绪后对 `queue.slice(1, 3)` 预取后 2 个词（`prefetchedRef` 去重）。
+    - 单词与释义之间渲染 `div.kn-vocab-image[aria-label="单词配图"]`：加载中「正在生成配图…」+ 旋转指示；就绪显示 150×150 缩略图（`convertFileSrc(path)`，`alt="${word} 的记忆配图"`），点击打开放大预览，右上角「换一张配图」按钮 `force = true`；失败显示原因 +「重试」；未配置显示「还没配置生图密钥」+「去设置」（打开管理面板）；关闭自动开关时显示「生成配图」按钮。
+    - 放大预览 `.kn-vocab-lightbox[role="dialog"][aria-label="配图预览"]`：点击任意处或按 `Esc` 关闭（`zoom` 时键盘只处理 `Esc`，不会收起小窗）。
+    - 管理面板新增「单词配图（生图接口）」一节：`#kn-vocab-image-key`（password，aria-label「生图接口 Key」）、「保存密钥」按钮、`#kn-vocab-image-url`（「生图接口地址」）、`#kn-vocab-image-model`（「生图模型」）、`#kn-vocab-image-size`（「生图尺寸」）、`#kn-vocab-image-auto`（「自动为每个单词生成配图」）、「保存配图设置」按钮与说明「Key 只写本机 vocab/image.json，不进笔记库、不进 Git」。
+  - `src/styles/vocab.css`：新增 `.kn-vocab-image`（150px 高）、`.kn-vocab-image-frame`（150×150、圆角 10）、`.kn-vocab-image-open`、`.kn-vocab-image-img`（cover）、`.kn-vocab-image-refresh`（右上 24×24）、`.kn-vocab-image-state`（虚线框、居中列、`.is-error` 用危险色）、`.kn-vocab-image-msg`、`.kn-vocab-image-action`、`.kn-vocab-image-spinner` + `@keyframes kn-vocab-spin`、`.kn-vocab-lightbox`（`position: absolute; inset: 0; z-index: 10; rgba(0,0,0,0.82)`）、`.kn-vocab-lightbox-img`、`.kn-vocab-lightbox-hint`、`.kn-vocab-check-row`。
+  - `scripts/vocab-check.mjs`：尺寸断言改 380×560；配图断言 15 项（`vocab_image.rs` 存在且走 `ai::image` / `ai::ai_download`、默认接口 / 模型 / 尺寸、提示词 / `word_key` / `ImageEntry` / `shrink_image` / 256×256 JPEG 常量、一个单词一张图索引、4 个命令与 ≥8 条单测、`lib.rs` 注册、`base64` 与 `image` 依赖、`vocab.rs` 设置字段与 `pub(crate)` 可见性、`vocab.ts` 类型与 4 个 invoke、`VocabWindow` 配图区 / 换一张 / 放大预览 / 未配置引导 / 一个单词一张图文案、管理面板 5 个控件、CSS 样式、README / PLAN 说明、`vocab-accept.mjs` 断言）。
+  - `scripts/vocab-accept.mjs`：初始与恢复尺寸改 380×560；脚本内起一个只监听 `127.0.0.1` 随机端口的假生图接口（返回 1×1 PNG 的 `b64_json`，记录请求体）；子进程环境置空 `KN_VOCAB_IMAGE_KEY` 避免外部真实 Key 干扰；配图断言 14 项（未配置提示、管理面板保存 Key 写 `vocab/image.json`、保存接口地址、卡面出图且 `naturalWidth === 256`、请求带 `Bearer test-key` / 模型 `xiadeng-image-1` / 尺寸 `1*1` / `response_format: b64_json` / 提示词含 `attend` 与释义、`vocab/images/index.json` 与 `asset.localhost` 图片地址、`index.json` 以单词 `attend` 为键记录文件与释义、落盘为 256×256 JPEG 小图且 < 40 KB、点击放大预览、`Esc` 关闭预览且不收起小窗、「换一张」重新请求并替换该单词的图且旧文件被删、同一单词跨词本复用同一张图不重复请求）。
+  - `README.md`：小窗尺寸改 380×560，新增「单词配图」用户可见说明，纯本地条目补充「配图是唯一可选外部调用」，验收脚本清单同步描述与项数。
+- **验收**：
+  - `cargo test --manifest-path src-tauri/Cargo.toml --lib vocab_image` **8/8**（2026-12-28 修订后）。
+  - `node scripts/vocab-check.mjs` **通过 89/89**（原 74 项 + 15 项配图断言；尺寸断言更新）。
+  - `node scripts/vocab-accept.mjs` **59/59**（原 45 项 + 14 项配图断言；初始与恢复尺寸均断言 380×560）。
+  - 真实接口冒烟（临时脚本，用完即删）：临时 `KN_CONFIG_DIR` + 环境变量 `KN_VOCAB_IMAGE_KEY` 启动调试版，打开生词小窗后首词 `aged` 经 Rust `vocab_image` 走真实接口，**38.45 s** 返回 1024×1024 JPEG，经 `asset.localhost` 显示在 150×150 缩略图（`naturalWidth=1024`），截图 `samples/reports/vocab-image-real.png`；真实 Key 不写进仓库与验收脚本。
+  - 回归：`pnpm exec tsc --noEmit`、`node tools/agents-check.mjs`、`node scripts/space-check.mjs`、`node scripts/geometry-accept.mjs`、`pnpm build` 见收尾实测。
+- **踩坑**：
+  - **PLAN 编号冲突**：并行分支已预留 §119（全局快捷键），配图节改用 **§120**；`vocab.rs` / `vocab_image.rs` 头注释与断言同步。
+  - **中文提示词出乱码**：实测中文提示词生成的图片里文字是乱码，提示词模板固定英文，释义作为英文句子的 `Meaning:` 片段嵌入。
+  - **管理面板主按钮歧义**：导入按钮与「保存配图设置」若都用 `.kn-vocab-btn.is-primary`，验收里 `.kn-vocab-btn.is-primary` 会命中两个；保存配图设置改用普通 `.kn-vocab-btn`。
+  - **验收不能依赖外网 / 真实 Key**：假生图接口只监听 `127.0.0.1` 随机端口，子进程 `KN_VOCAB_IMAGE_KEY` 置空，Key 通过管理面板写入临时配置目录的 `vocab/image.json`；页面请求只走 `asset.localhost`，不产生外部请求。
+  - **小窗高度**：配图区 150px 常显后 380×400 放不下，初始与恢复尺寸统一改 380×560（`WIDE`、Rust `.inner_size`、定位、`vocab-check`、`vocab-accept`、README、PLAN 一致）。
+  - **修订（2026-12-28）：一个单词一张图 + 最小分辨率**：用户指出「不是每个单词本的每个单词都去生成一张图……一个单词对应一张图片，不区分它属于哪个单词本」「图片和单词之间肯定得有一个对应关系……单独存起来」「按照最小分辨率去生成，图片大小尽量小」。实测该生图接口 `256x256` / `512x512` 等尺寸全部 HTTP 400 `unsupported size`，可用值里最小就是 `1*1`（返回 1024×1024 JPEG，约 15–26 秒）；因此接口仍传 `1*1`，落盘前用 `image` crate 的 `resize_to_fill(256, 256, Lanczos3)` + `JpegEncoder::new_with_quality(78)` 缩成 256×256 JPEG 小图（一张十几 KB，一万张约一两百 MB）。`vocab_image.rs` 的缓存键从「提示词版本 / 单词 / 释义 / 接口 / 模型 / 尺寸」哈希改为 `word_key(word)`（小写、空白压成一个空格），`index.json` 改为 `单词 → { file, meaning, createdAt }`，不区分词本、不因释义不同重复生成；「换一张」才替换该单词的图并删旧文件；旧版哈希索引直接忽略。`VocabWindow` 管理面板文案同步为「一个单词只对应一张图，不区分词本……缩成 256×256 小图……index.json 存单词与图片的对应关系」，尺寸标签改「尺寸（最小 1*1）」。验收：`cargo test --lib vocab_image` 8/8；`vocab-check` 89/89；`vocab-accept` 59/59（假接口返回 1×1 PNG，断言落盘为 256×256 JPEG、`naturalWidth === 256`、`index.json` 以 `attend` 为键、换一张后仍只有一个键且旧文件被删、导入另一本词本里的 `attend` 直接复用同一张图且请求数不增）。
+  - **修订（2026-12-28 晚）：配图结合例句与使用场景**：用户指出「生成这个辅助记忆的图片，不光是按照单词的基本语义，还要结合某个例句的场景，也就是它具体的使用场景……不能只根据单词干巴巴的中文意思来画」。改动：
+    - `vocab_image.rs`：配图提示词带主例句与使用场景。`build_prompt(word, meaning, example: Option<&str>, scene: Option<&str>)` 在有例句时把英文原句（压空白截 220 字）与场景写进提示词：`Real-life example sentence: {example}. Usage scene: {scene}. Draw the concrete situation described by this example sentence — the people, actions, objects and setting that make the word's usage in this scene obvious and memorable, like a flashcard picture. … no text, no letters, no watermark.`；没有例句时退回原来的「只按释义」模板。`scene_hint(scene)` 把例句库的中文场景名映射成英文（`对话 → a dialogue / conversation`、`影视台词 → a movie or TV dialogue`、`日常 → everyday life` 等 50 个，不认识的场景原样带上，空场景省略该句）。`PROMPT_VERSION = "v2-scene"` 写入 `ImageEntry.promptVersion`，`cached_path` 只命中版本一致的图，旧版只按释义生成的图自动重生成并删旧文件；`ImageEntry` 另记 `example` / `scene` 便于核对。命令 `vocab_image(word, meaning, example: Option<String>, scene: Option<String>, force: Option<bool>)`。单测 8 → 10：新增 `prompt_uses_example_and_scene_to_describe_the_situation`、`scene_hint_maps_common_scenes_and_keeps_unknown`，`index_roundtrip_and_cached_path` 断言旧版本不命中。
+    - `src/lib/vocab.ts`：`vocabImage(word, meaning, example: string | null = null, scene: string | null = null, force = false)`，invoke 参数带 `example` / `scene`。
+    - `VocabWindow.tsx`：`loadImage(key, word, meaning, example, scene, force)`；自动取图的 effect 依赖 `[currentKey, imageConfig, examplesReady]`，例句没读完时先显示加载态，读完才把首条例句与场景交给生图（没有例句的词传 `null` 退回只按释义）；「换一张 / 重试 / 生成配图」传当前显示的 `example?.en` / `example?.scene`（先点「换一句」再「换一张」就用新例句）；预取后 2 个词时先 `vocabExamples(card.word)` 取首条例句再 `vocabImage`；管理面板说明改为「按单词、中文释义与当前例句/场景生成」。
+    - `scripts/vocab-check.mjs`：配图断言 15 → 17 项（提示词含例句/场景/情境指令与场景映射、`PROMPT_VERSION` 与旧图失效、`vocab.ts` 带例句/场景参数、`VocabWindow` 等例句就绪并传首条例句/当前例句、预取带例句、README/PLAN 与 `vocab-accept` 断言）。
+    - `scripts/vocab-accept.mjs`：新增断言——`attend` 自动配图请求的提示词含首条例句 `"Why are you going to Japan?" "To attend a conference in Tokyo."` 与 `Usage scene: a dialogue / conversation.`；`index.json` 的 `attend` 记录 `example` / `scene` / `promptVersion: "v2-scene"`；切回牛津前预置一条 `promptVersion: "v1"` 的旧图 `old-attend-v1.jpg`，断言被重生成替换并删除；点「换一句」到第 2 条（家庭场景）再「换一张」，断言新请求提示词含 `My mother will attend to the baby while I go to the dance.` 与 `Usage scene: family life.`、不含旧例句，`index.json` 的 `example` / `scene` 同步更新。新增 `settleImageRequests()` 等预取请求稳定后再数「换一张」的请求数。
+    - `README.md`：单词配图条目改为「按单词、中文释义与当前例句/场景拼英文提示词」，说明旧图失效重生成、换一张用当前例句、预取先取例句。
+    - 验收：`cargo test --lib vocab_image` **10/10**；`node scripts/vocab-check.mjs` **92/92**；`node scripts/vocab-accept.mjs` **63/63**（原 59 项 + 4 项新断言：提示词带主例句与使用场景、提示词版本记录与旧版 v1 图被替换删除、「换一张」用当前第 2 条例句与家庭场景重写提示词、`index.json` 的 `example` / `scene` 同步更新；预取请求用 `settleImageRequests()` 等稳定）；`pnpm exec tsc --noEmit` 通过；`pnpm tauri build --debug` 成功；`node tools/agents-check.mjs` 9/9；`node scripts/space-check.mjs` 553/556（3 项既有未引用附件断言，与本次无关）；`pnpm build` 通过。
+    - 真实接口冒烟（临时脚本，用完即删）：临时 `KN_CONFIG_DIR` + 环境变量 `KN_VOCAB_IMAGE_KEY` 启动调试版，在管理面板导入只含 `attend` 的词本，首词显示对话例句 `"Why are you going to Japan?" "To attend a conference in Tokyo."`（场景「对话」）；经 Rust `vocab_image` 走真实接口 **55.9 s** 返回 1024×1024 JPEG，缩成 256×256 JPEG（18,159 字节）显示在卡面，`index.json` 的 `attend` 记录 `example` / `scene: "对话"` / `promptVersion: "v2-scene"`；截图 `samples/reports/vocab-image-real-scene.png`（画面是商务会议现场，与例句场景一致）与 `vocab-image-real-scene-zoom.png`；真实 Key 不写进仓库与验收脚本。
+
+## 121. 阅读收件箱：双语对照（直接改编 Sip，2026-12-28）
+
+- **背景**：Sip 的 P2 里「段落双语对照」是阅读外文文章收益最大的一项。本次先落地「原文 / 双语 / 仅译文」三态对照：外文文章在阅读收件箱预览里按段落调用写作模型翻译，双语模式保留原文并在每段下方追加引用块译文，仅译文模式用译文替换可翻译段落；译文缓存在本机，重开同一篇不再请求模型。Sip 源码工作副本在 `C:\Users\xywan\AppData\Local\Temp\sip-inspect\sip-main`，直接复用 / 改编其 `src/utils/bilingual.ts`（段落切分 / 外文判定 / 批量调度 / 合成，`composeBilingualHtml` 在 :492-521、`ARTICLE_BATCH_SIZE` 在 :237）与 `ext/sip-native/src/walk_translation.rs`（:270-283 去 JSON 围栏、:285-317 `parse_llm_translation_array`、:335-363 提示词），出处记进 `third_party/sip/README.md`。划词翻译、离线词典、生词本与 Anki 导出仍未移植。
+- **改动**：
+  - `src/lib/bilingual.ts`（新文件，模块头注释标 `PLAN §121`）：`BilingualMode = "orig" | "bilingual" | "zh"`、`isNonChineseText`、`stripMarkdownToPlain`、`isPredominantlyForeignArticle`、`ARTICLE_BATCH_SIZE = 48`、`extractTranslatableBlocks`（按 Markdown 块切分，跳过代码块与中文 / 不可翻译块）、`translateArticleBatches`、`composeBilingualMarkdown`（双语模式在原段后追加 `> 译文` 引用块，仅译文模式用译文替换原段）、`parseTranslationResponse`（要求 `{"translations": [...]}` 或裸数组且长度 1:1，否则返回 null）、`buildBilingualMessages`（带标题与作者上下文）、`BILINGUAL_CACHE_PREFIX = "kn.bilingual.v1:"`、`bilingualCacheKey`（URL + 正文长度与 FNV-1a 哈希）、`loadBilingualCache` / `saveBilingualCache`、`bilingualProgressLabel`。
+  - `src/app/controller.ts`：`aiTranslateParagraphs(texts, meta)` 复用「AI 设置」里的写作模型（`bridge.aiChat`，temperature 0.2、maxTokens 4096），错误文案「先到「AI 设置」里填写作模型的接口地址」「先到「AI 设置」里填写作模型」「模型没有按条返回译文，请重试或换一个写作模型」；`window.__kn.ai.translate` 调试钩子。
+  - `src/components/ReaderDialog.tsx`：外文文章预览顶部出现「原文 / 双语 / 仅译文」三态按钮（`aria-label` 原文 / 双语 / 仅译文、`aria-pressed`）；`runBilingual(mode, force)` 按批请求、写缓存、更新进度 `.kn-reader-bilingual-status` 与错误 `.kn-reader-bilingual-error` + 「重试」；`selectBilingualMode` 切回原文或关闭浮层时取消在途请求，迟到的译文不再写入；`force` 时清空缓存与 `translations` 再请求；`ReadonlyDoc markdown={displayMarkdown}` 渲染合成后的 Markdown。
+  - `src/styles/reader.css`：`.kn-reader-bilingual*` 三态按钮、进度 / 错误行与译文引用块样式。
+  - `scripts/bilingual-check.mjs`（新）：53 项纯函数与接线自检（外文判定、段落切分与代码块跳过、批量调度、提示词与译文解析、双语 / 仅译文 Markdown 合成、缓存键与读写、进度文案、前后端接线与文档）。
+  - `scripts/bilingual-accept.mjs`（新）：26 项真窗口验收（本机 mock 文章 + OpenAI 兼容 `/v1/chat/completions`，模式 ok / bad / partial / slow；三态按钮、默认原文不请求、双语引用块、代码块不译、一次带齐段落、本地缓存、仅译文替换、重新翻译、非 JSON / 缺段错误与重试、进度文案、取消与迟到译文、重开复用缓存、中文文章不显示、未配置模型提示）；报告 `samples/reports/bilingual-accept.json`、截图 `samples/reports/bilingual-accept.png`。
+  - `README.md`：阅读收件箱新增「右栏 · 双语对照」用户说明，目前已完成列表补双语对照，验收清单加两个新脚本；`third_party/sip/README.md` 记双语对照出处与 KN 适配；`Sip-调研与移植.md` 路线图 P2 更新为双语对照已做、新增 §4.9。
+- **验收**：
+  - `node scripts/bilingual-check.mjs` **53/53**；`node scripts/bilingual-accept.mjs` **26/26**。
+  - `pnpm exec tsc --noEmit` 通过；`pnpm build` 通过；`pnpm tauri build --debug` 生成 `src-tauri/target/debug/kn.exe`（NSIS 打包阶段报 exe 被占用，不影响调试版验收）。
+  - 回归：`node scripts/reader-check.mjs` 198/198、`node scripts/reader-accept.mjs` 68/68、`node scripts/geometry-accept.mjs` 109/109、`node scripts/global-shortcuts-check.mjs` 16/16、`node scripts/keymap-check.mjs` 23/23、`node tools/agents-check.mjs` 9/9。
+- **踩坑**：
+  - **mock 解析提示词里的 `[...]` 占位符**：`buildBilingualMessages` 的 user 内容开头有 `严格输出 {"translations": [...]}：`，验收 mock 用 `indexOf("[")` 会截到占位符导致 `items = []`、译文为空；改为 `lastIndexOf("\n[")` 取最后一行输入数组。
+  - **mock 译文回显原文导致「仅译文」断言误判**：mock 返回 `【译#N】+ 原文`，用 `!text.includes(原文)` 会误判；改为断言原文段落不再以独立一行出现、且带 `【译#1】` 前缀的译文行存在。
+  - **重新翻译失败后重试不请求**：`runBilingual(mode, force)` 在 `force` 时先清空缓存与 `translations`，否则失败后重试会因缓存命中而跳过请求。
+  - **取消与迟到译文**：切回原文或关闭浮层时递增请求 token 并 `AbortController.abort()`，回调里先比对 token 再写状态。
+  - **PLAN 编号**：并行分支已占用 §119（全局快捷键）与 §120（单词配图），双语对照用 **§121**。
+
+## 122. 摸鱼背单词：生词同步到 Anki（直接改编 Sip，2026-12-28）
+
+- **背景**：Sip 的 P2「词汇」收尾项之一是生词本接 Anki（AnkiConnect）。KN 的「摸鱼背单词」已落地生词本 + FSRS + 真人例句，本次补上手动同步：把词库里已学过的生词卡片批量推成 Anki 笔记。按用户「Sip 源码可直接复用」的指示，直接改编 Sip `ext/sip-native/src/book_ai.rs:1308-1441` 的 AnkiConnect 客户端（`anki_invoke` / `ensure_anki_model` / `anki_sync`，字段与错误文案）与 `src/components/SettingsAnkiCard.tsx` 的地址 / 牌组 / 测试连接 / 同步全部生词交互，出处记进 `third_party/sip/README.md`。
+- **边界（为什么是手动同步）**：摸鱼背单词此前承诺「纯本地、完全离线」。同步只在用户点「测试连接」或「同步生词到 Anki」时访问用户填写的本机 AnkiConnect 地址，打开管理面板、背词、看卡面都不发请求；不回写 FSRS 进度，也不做自动推送或 Anki → KN 反向导入。地址与牌组只存在本机 `vocab/state.json` 的 `settings.ankiUrl` / `settings.ankiDeck`，不进笔记库、不进 Git。
+- **改动**：
+  - `src-tauri/src/vocab_anki.rs`（新文件，模块头标 `PLAN §122`）：常量 `ANKI_DEFAULT_URL = "http://127.0.0.1:8765"`、`ANKI_DEFAULT_DECK = "KN · 生词本"`、`ANKI_MODEL = "KN Vocabulary"`、`ANKI_TAG = "kn-vocab"`、`ANKI_TIMEOUT_SECS = 12`；结构 `AnkiFields { Word, Meaning, Context }`、`AnkiOptions { allow_duplicate: false, duplicate_scope: "deck" }`、`AnkiNote`、`AnkiSyncResult { ok, version, added, skipped, total, deck, url }`。
+  - `build_anki_notes(cards, deck)`（:74）：按小写单词去重、跳过空词；`Meaning` 是中文释义（有音标时换行附 `/<ipa>/`）；`Context` 取 `vocab::vocab_examples(word)` 首条的英文原句；标签 `[kn-vocab]`。`anki_model_definition()`（:119）给三个字段、CSS 与一张「看词想义」模板。`anki_request(action, params)`（:134）固定 `{ action, version: 6, params }`。`parse_anki_response`（:139）把非空 `error` 转成「AnkiConnect 错误：{err}」，不能解析时「AnkiConnect 返回了无法解析的内容：{e}」。`filter_addable`（:149）按 `canAddNotes` 布尔数组过滤。`resolve_anki_config`（:165）优先级：请求参数 > 已存设置（非空）> 默认值。
+  - `anki_invoke`（:198）用 `reqwest` POST JSON，连接失败报「无法连接本机 AnkiConnect（{url}），请确认 Anki 桌面端已打开且已安装插件 2055492159」，非 2xx 报「AnkiConnect HTTP {status}」。`ensure_anki_model`（:224）`createDeck` → `modelNames` → 缺模型才 `createModel`。
+  - `#[tauri::command] vocab_anki_sync(url, deck, test_only)`（:242）：`test_only` 只发 `version` 并返回版本号；否则 `ensure_anki_model` → `build_anki_notes`（0 张直接返回）→ `canAddNotes` → `filter_addable` → 非空才 `addNotes`；成功后 `vocab::save_anki_config` 写回地址与牌组。失败路径不覆盖已保存配置。
+  - `src-tauri/src/vocab.rs`：`VocabSettings` 加 `anki_url` / `anki_deck` 及默认值；`pub(crate) fn save_anki_config(url, deck)`；`vocab_set_settings` 加 `anki_url` / `anki_deck` 两个可选参数（trim 后写回）。`src-tauri/src/lib.rs`：`mod vocab_anki;` 与命令注册。**没有新增 Cargo 依赖**（复用既有 `reqwest` / `serde_json`）。
+  - `src/lib/vocab.ts`：`VocabSettings` 加 `ankiUrl` / `ankiDeck`；`AnkiSyncResult` 接口；`vocabAnkiSync(url?, deck?, testOnly = false)` invoke `"vocab_anki_sync"`。
+  - `src/components/VocabWindow.tsx`：管理面板新 section「同步生词到 Anki」（:1020 起），输入 `#kn-vocab-anki-url`（placeholder 写「留空用默认本机地址」，**不写 `http://`**，避免触发 `vocab-check` 的「前端无网络请求」正则）与 `#kn-vocab-anki-deck`，按钮「测试连接」「同步生词到 Anki」，状态行 `.kn-vocab-message`。`testAnki`（:797）回显「已连接 AnkiConnect（版本 N），地址与牌组已保存」；`syncAnki`（:815）状态行「词库里还没有生词卡片，先学几个词再同步」或「已同步到 Anki 牌组「{deck}」：新增 N 张，已存在跳过 M 张（共 T 张）」。底部 `.kn-vocab-footer` 文案改成「纯本地离线 · 生词可手动同步到 Anki」。
+  - `scripts/vocab-anki-check.mjs`（新）：22 项纯计算与接线自检（常量 / 动作 / version 6 / 字段 / 选项 / 例句 / 错误文案 / 超时 / 命令签名 / `test_only` 与同步链路 / 配置优先级 / 6 条 Rust 单测 / `vocab.rs` 设置与「无网络」不变 / `lib.rs` 注册 / Cargo 无新依赖 / `vocab.ts` 与 `VocabWindow.tsx` 接线 / 前后端无自动网络请求 / footer 文案）。
+  - `scripts/vocab-anki-accept.mjs`（新）：36 项真窗口验收（自起本机假 AnkiConnect，支持 `KN_EXE=1`）；报告 `samples/reports/vocab-anki-accept.json`、截图 `samples/reports/vocab-anki-accept.png`。
+  - `README.md`：目前已完成列表补 Anki 同步；「摸鱼背单词」小节新增「同步生词到 Anki」用户说明并更新「纯本地、完全离线」边界；验收清单加两个新脚本。`third_party/sip/README.md` 记 `vocab_anki.rs` 出处与 KN 适配；`Sip-调研与移植.md` 路线图 P2 更新、新增 §4.10。
+- **验收**：
+  - `cargo test vocab_anki` **6 passed**；`node scripts/vocab-anki-check.mjs` **22/22**；`node scripts/vocab-anki-accept.mjs` **36/36**。真窗口实测：默认地址 / 牌组由 Rust 设置提供；打开面板 0 请求；测试连接只发 `version`（6）并写盘；首次同步 `createDeck → modelNames → createModel → canAddNotes → addNotes`；模型三字段 + CSS + 模板；`aged` 笔记 `Meaning` 带 `/eɪdʒd/`、`Context` 为 Tatoeba 例句、`tags ["kn-vocab"]`、`allowDuplicate false`、`duplicateScope "deck"`；二次同步跳过已存在；连接拒绝与 `AnkiConnect 错误：mock failure` 文案且不覆盖已存配置；改牌组后新建牌组并同步；全程无外部网络请求、无 console 错误。
+  - `pnpm exec tsc --noEmit` 通过；`pnpm build` 通过；`pnpm tauri build --debug --no-bundle` 生成调试版 `kn.exe`。
+  - `/goal_round` 本次检查时 `node scripts/vocab-check.mjs` 为 **83/92**：9 项失败全部来自并行会话对生词例句库 / 配图提示词 / 例句上限的改动（`examples.json.gz` 现 3,889,180 字节 / 21,384 词条 / 81,527 例句、`vocab_image.rs` `PROMPT_VERSION` 为 `v3-sense`、`vocab.rs` `MAX_EXAMPLES = 8`），与本次改动无关，未越界修改。`node scripts/reader-check.mjs` 198/198。
+- **踩坑**：
+  - **`vocab-check` 用正则禁止前端出现 `http://` 字面量**（用来证明前端不联网）：AnkiConnect 默认地址只能留在 Rust 侧、前端 placeholder 不写协议；检查脚本本身是 node（允许出现）。
+  - **`.kn-vocab-footer` 只在队列背完（`current` 为空）时渲染**：验收断言 footer 文案前要先把每日新词改成小值、把队列学完再退出管理面板。
+  - **`newToday` 不是「今天学过的数量」**：统计学习卡片数要用 `reps > 0`，否则学完两张卡后计数仍为 0。
+  - **测试连接后卡片数会变**：断言测试连接「不改卡片」要在点击前记 `beforeTestCards`，不能写死 1。
+  - **PLAN 编号**：并行会话已用 §119 / §120 / §121，本项用 **§122**。
+
+## 123. 阅读收件箱：划词翻译与离线词典（直接改编 Sip，2026-12-28）
+
+- **背景**：Sip 的 P2「双语与词汇」在双语对照之后是划词翻译与离线词典。KN 的阅读收件箱已有只读预览、写作模型调用（`ai.rs`）与本地生词本（`vocab.rs`），本次在预览里加选区浮层：英文单词 / 短语先查本地离线词典（预置词本 / 我的生词本 / 真人例句库），再调写作模型给语境义；整句或中文选区直接走句子提示词；译文可复制，英文词条可一键加入生词本。规则改编自 Sip `src/components/SelectionTools.tsx:507-746`、`src/components/WordCard.tsx:33-47`、`ext/sip-native/src/book_ai.rs:694-810`、`ext/subcast-core/src/vocab.rs:521`，出处记进 `third_party/sip/README.md`。
+- **边界**：离线词典只读本机词本与例句库，不联网；只有翻译请求访问用户配置的写作模型接口（复用 `ai.rs` 的 OpenAI 兼容 `/chat/completions`）。中文文章不显示双语栏，但划词翻译照常可用。选区上限 600 字、上下文 400 字、英文词条上限 80 字 / 6 词、词典预览最多 3 个义项。
+- **改动**：
+  - `src/lib/selectionTranslate.ts`（新文件，模块头标 `PLAN §123`）：`TranslateTarget = "zh-CN" | "en"`、`DictSource = "book" | "example" | "vocab" | "none"`；常量 `SELECTION_MAX_CHARS = 600`、`SELECTION_CONTEXT_CHARS = 400`、`ENGLISH_TERM_MAX_CHARS = 80`、`DICT_PREVIEW_MAX_SENSES = 3`；纯函数 `selectionTarget`（含汉字 → en，否则 zh-CN）、`normalizeSelection`（压空白、去零宽）、`clampSelection`、`englishTerm`、`isSentenceSelection`、`wordCount`、`canQuickSaveToVocab`、`selectionTitle`、`hasDictPreview`、`splitDictSenses`、`dictHasMultipleSenses`、`buildSelectionPrompt`（四套提示词：英文词条 / 英文句子 / 中文句子 / 词典编辑）、`parseSelectionTranslation`、`hasCjk`、`hasLatin`、`DictPreview` 接口、`dictPreviewFromLookup`、`selectionStatusLabel`、`selectionErrorText`、`vocabSaveMessage`。
+  - `src/app/controller.ts`：`aiTranslateSelection`（:3956）调用写作模型并解析译文，`__kn.translateSelection` 调试钩子（:6079 / :6276）。
+  - `src/components/ReaderDialog.tsx`：只读预览监听选区（`onMouseDown` / `onMouseUp` :775-797），`openSelectionPop`（:575）归一选区、查本地词典（`vocabLookup` / `vocabExamples`）、调 `aiTranslateSelection`；浮层 `.kn-selection-pop`（:1291）显示目标语言、原文、词典预览（音标 / 释义 / 来源词本）、译文、复制译文、重试、加入生词本（`vocabAddWord` 写本机 `vocab/state.json`）；`Esc` 先关浮层再关收件箱，点浮层外或滚动预览收起；请求带序号，迟到译文丢弃。
+  - `src/styles/reader.css`：`.kn-selection-pop*`（:670 起）浮层、词典、译文、按钮与状态行样式。
+  - `scripts/selection-check.mjs`（新）：107 项纯函数与接线自检（选区归一与截断、英文词条判定、目标语言、词典预览与多义、四套提示词、译文解析、错误文案、前后端接线与文档）。
+  - `scripts/selection-accept.mjs`（新）：43 项真窗口验收（本机 mock 文章与写作模型；选词浮层、离线词典、词条译文、复制译文、加入生词本落盘、Esc 只关浮层、整句提示词、空内容错误与重试、点外收起、中文选区译英文、未配置模型提示、无外部请求）；报告 `samples/reports/selection-accept.json`、截图 `samples/reports/selection-accept.png`。
+  - `README.md`：阅读收件箱新增「右栏 · 划词翻译与离线词典」用户说明，目前已完成列表补划词翻译与离线词典，验收清单加两个新脚本；`third_party/sip/README.md` 记出处与 KN 适配；`Sip-调研与移植.md` 路线图 P2 更新、新增 §4.11。
+- **验收**：
+  - `node scripts/selection-check.mjs` **107/107**；`node scripts/selection-accept.mjs` **43/43**（dev-profile `kn.exe` + `pnpm dev`）。
+  - `pnpm exec tsc --noEmit` 通过；`pnpm build` 通过；`cd src-tauri && cargo build` 生成调试版 `kn.exe`（加载 `localhost:1420`）。
+  - 回归：`node scripts/reader-check.mjs` 198/198、`node scripts/reader-accept.mjs` 68/68、`node scripts/geometry-accept.mjs` 109/109、`node scripts/global-shortcuts-check.mjs` 16/16、`node scripts/keymap-check.mjs` 23/23、`node scripts/bilingual-check.mjs` 53/53、`node scripts/vocab-anki-check.mjs` 22/22、`node tools/agents-check.mjs` 9/9。
+- **踩坑**：
+  - **调试版 `kn.exe` 有两种**：`pnpm tauri build --debug --no-bundle` 内嵌 `dist/`（页面 `tauri.localhost`），改了前端不重打就看不到新功能；`cd src-tauri && cargo build` 是 dev profile，加载 `localhost:1420`，配合 `pnpm dev` 热更新。验收前先确认 exe 时间戳与页面来源。
+  - **Playwright 真实鼠标拖选会收拢选区**：验收里用 TreeWalker 建 range 后，在选区所在段落上派发冒泡 `mousedown` / `mouseup`（`MouseEvent`，button 0），不要用 `mouse.down/up`。
+  - **系统剪贴板在验收环境可能被占用**：复制译文断言改为在页面里包一层 `navigator.clipboard.writeText` 记录应用交出的文本（`window.__copiedTexts`），再尝试 `__kn.clipboard.read()` 核对。
+  - **mock 解析提示词里的 `[...]` 占位符**：同 §121，用 `lastIndexOf("\n[")` 取输入数组。
+  - **PLAN 编号**：并行会话已用 §119–§122，本项用 **§123**。
+
+## 125. 摸鱼背单词：导出 Anki 牌组包（直接改编 Sip，2026-12-28）
+
+- **背景**：Sip 的 P2「词汇」除 AnkiConnect 手动同步（§122）外，还能把生词导出成 Anki 沿用多年的 schema 11 牌组包（`.apkg`）。KN 本次在「摸鱼背单词」管理面板补「导出 .apkg 牌组包」：不装 AnkiConnect、不打开 Anki 桌面端也能离线导出，双击 `.apkg` 即可在 Anki 桌面端 / AnkiMobile / AnkiDroid 导入。规则直接改编 Sip `ext/subcast-core/src/anki.rs`（schema 11 SQLite 列结构、`collection.anki2` + `media` 的 ZIP 写法、固定模型 / 牌组 id、`notes` / `cards` 的填充方式），出处记进 `third_party/sip/README.md`。
+- **边界**：只在点「导出 .apkg 牌组包」时把文件写到你选的本机路径，不访问任何网络（`vocab_apkg.rs` 无 `reqwest` / socket / URL），也不需要 Anki 运行。只导出、不做 Anki → KN 反向导入与 TSV。词库里没有生词时直接报错不落盘；保存路径没写 `.apkg` 自动补上；空路径提示「请选择 .apkg 的保存位置」。
+- **改动**：
+  - `src-tauri/src/vocab_apkg.rs`（新文件，模块头标 `PLAN §125`，注明直接改编 Sip `ext/subcast-core/src/anki.rs`）：固定 id `APKG_MODEL_ID = 1_731_900_000_101` / `APKG_DECK_ID = 1_731_900_000_202`、标签 `kn-vocab`；`FRONT` / `BACK`（正面只显示 `{{Word}}`，背面单词 + `{{Meaning}}` + `{{Context}}`）与 `CSS`；手写 `strip_html` / `sha1` / `checksum`（SHA-1 前 4 字节大端）/ `crc32` / `deflate` / `build_zip`；`model_json`（三字段 Word / Meaning / Context，单模板 Recognize）、`deck_json`（Default 1 + 1731900000202）；`build_apkg_bytes(notes, deck, now_ms_value)` 在临时目录 `kn-anki-{pid}-{ms}-{seq}` 用 `rusqlite` 建 schema 11 的 `collection.anki2`（`col.ver = 11`），`INSERT INTO notes VALUES (?1,?2,?3,?4,-1,?5,?6,?7,?8,0,'')`，`guid = kn-vocab:<lower>`、`tags = " kn-vocab "`、`flds` 用 `\u{1f}` 拼 Word / Meaning / Context、`sfld = strip_html(word)`、`csum = checksum(word)`；`cards` 每张 `did = deck id`、`due` 递增；`normalize_apkg_path` 空 →「请选择 .apkg 的保存位置」、缺后缀补 `.apkg`；`export_anki_apkg` 空词库 →「词库里还没有生词卡片，先学几个词再导出」、写盘失败「写入 .apkg 文件失败（{}）：{e}」；`#[tauri::command] pub fn vocab_anki_export(path: String, deck: Option<String>) -> Result<AnkiExportResult, String>` 读本机词库状态并导出。笔记的 Meaning 带 `/<ipa>/`、Context 取 `vocab::vocab_examples(word)` 首条例句（复用 `vocab_anki::build_anki_notes` 的字段来源）。3 条 Rust 单测（sha1/crc32/strip_html 向量、schema 11 包结构、落盘与错误）。ZIP 的 CRC32 / SHA-1 在本文件内实现、SQLite 与 DEFLATE 复用既有 `rusqlite` / `flate2`，无新增 Cargo 依赖。
+  - `src-tauri/src/lib.rs`：`mod vocab_apkg;` 与 `vocab_apkg::vocab_anki_export,` 注册。
+  - `src/lib/vocab.ts`：`AnkiExportResult` 与 `vocabAnkiExport(path, deck?)`（invoke `"vocab_anki_export"`，`{ path, deck: deck ?? null }`）。
+  - `src/app/controller.ts`：`__kn.vocab.ankiExport(path, deck)` 调试钩子（:6017 / :6209）。
+  - `src/components/VocabWindow.tsx`：管理面板「同步生词到 Anki」区下方新增「导出 .apkg 牌组包」按钮（`exportAnkiApkg` 走 `pickSavePath({ title: "导出 Anki 牌组包", defaultPath: "KN-生词本.apkg", filters: [{ name: "Anki 牌组包", extensions: ["apkg"] }] })`）、状态行 `#kn-vocab-anki-export-message` 回显牌组名 / 笔记条数 / 字节数 / 路径，提示说明不装 AnkiConnect 也能导出、不访问网络；验收钩子 `window.__knVocab = { setSaveFile, exportApkg }`（管理面板打开后挂载，关面板卸载）。
+  - `scripts/vocab-apkg-check.mjs`（新）：25 项纯计算与接线自检（`vocab_apkg.rs` 存在与出处、固定 id、模型 / 模板 / CSS、schema 11 包结构、CRC32 / SHA-1 校验、GUID / 字段 / 标签、空词库与空路径错误、`.apkg` 补全、3 条单测、lib.rs 注册、无网络调用、Cargo 无新依赖、`vocab.ts` 接线、`VocabWindow` Anki 区 + 导出按钮 + 提示）。
+  - `scripts/vocab-apkg-accept.mjs`（新）：38 项真窗口验收（dev-profile `kn.exe`，支持 `KN_EXE=1`；自写独立 ZIP 解包 + `node:sqlite` 只读打开 `collection.anki2`，校验 CRC / 长度 / method 8 / UTF-8 flag、`PRAGMA integrity_check`、`col.ver = 11`、模型与牌组 JSON、notes / cards 的 guid / tags / flds / sfld / csum / did / due；空词库报错不落盘、空路径报错、自动补 `.apkg`、状态行回显、改牌组后包内牌组名变化、命令层直接指定牌组覆盖、导出全程 0 外部请求、无 console 错误）；报告 `samples/reports/vocab-apkg-accept.json`、截图 `samples/reports/vocab-apkg-accept.png`。
+  - `README.md`：目前已完成列表补 `.apkg` 导出，「纯本地、完全离线」补导出说明，新增「导出 `.apkg` 牌组包」用户说明，验收清单加两个新脚本；`third_party/sip/README.md` 记 `vocab_apkg.rs` 出处与 KN 适配；`Sip-调研与移植.md` 路线图 P2 更新并新增 §4.12；`memory/决策/决策-生词同步Anki.md` 把「不做 .apkg 导出」改为已做 `.apkg` 导出（仅缺反向导入 / TSV）；新建 `memory/决策/决策-生词导出apkg牌组包.md`、`memory/踩坑/踩坑-apkg导出与独立解包验收.md` 并在 `memory/index.md` 挂链接；`memory/日志/日志-2026-12-28.md` 追加 §125 日志。
+- **验收**：
+  - `node scripts/vocab-apkg-check.mjs` **25/25**；`node scripts/vocab-apkg-accept.mjs` **38/38**（dev-profile `kn.exe`）。
+  - `pnpm exec tsc --noEmit` 通过；`pnpm build` 通过；`cd src-tauri && cargo build` 生成调试版 `kn.exe`；`cargo test vocab_apkg` 3 passed。
+  - 回归：`node scripts/reader-check.mjs` 198/198；`node scripts/vocab-anki-check.mjs` 22/22；`node scripts/vocab-apkg-check.mjs` 25/25。
+- **踩坑**：
+  - **`notes` 表 `flds` 与 `cards` 列数要对齐实际 INSERT 模板**：`cards` 的 INSERT 是 18 列（`VALUES (?1,?2,?3,0,?4,-1,0,0,?5,0,0,0,0,0,0,0,0,'')`），初版检查脚本按别的列数写会报 24/25，修正后 25/25。
+  - **`node:sqlite` + `node:zlib` 解包可用**：Node 22.23.2 里 `DatabaseSync`（有 ExperimentalWarning）与 `inflateRawSync` 能直接校验导出的包，不用第三方库；验收用 `node:sqlite` 只读打开解出的 `collection.anki2`。
+  - **验收读库与前端快照字段不一致**：前端快照 `window.__kn.vocab.state().cards` 包含整本 Oxford3000 所有词（未学 `reps = 0`），而 `state.json` 只存学过的卡；比较「学过卡片」要 `cards.filter(c => c.reps > 0)`，字段是 camelCase（`newToday`），不是 snake_case。
+  - **dev-profile `kn.exe` 启动后 CDP 先报 `about:blank`**，约 2 秒后才导航到 `http://localhost:1420/`（加载 vite dev 前端），验收等页面加载即可看到热更新后的导出 UI。
+  - **PLAN 编号**：并行会话已用 §119–§123，且 §124 已被「离线预置配图」代码引用，本项用 **§125**。
+
+## 126. 阅读收件箱：免费翻译引擎（直接改编 Sip，2026-12-28）
+
+- **背景**：Sip 的翻译能力除了「用写作模型」外，还内置了六个免密钥免费翻译端点（哔哩哔哩 Index 翻译模型、微软 Edge、Google2、谷歌直连 `translate_a/single`、Yandex、DeepL）。KN 的双语对照（§121）与划词翻译（§123）此前只走「AI 设置」的写作模型，没配模型就不能翻译。本次把免费端点搬进 Rust，作为可选的翻译引擎，让双语对照和划词翻译不需要写作模型也能用。
+- **规则来源**：直接改编 Sip `ext/subcast-core/src/translate.rs`、`translate_bilibili.rs`、`translation_parts.rs`（常量、请求体、响应解析、回退顺序、300 秒冷却、Google2 内置密钥、各端点错误文案）。删掉 Sip 的私有中转 `elon.qiaomu.ai` relay；Google 直连失败即换下一个引擎。
+- **改动**：
+  - `src-tauri/src/translate.rs`（新文件，1316 行，模块头标 `PLAN §126`）：常量 `GOOGLE_DIRECT` / `GOOGLE2_URL` / `GOOGLE2_KEY_MASK = b"sip-wt-lib-v1"` / `GOOGLE2_KEY_ENC: [u8; 39]` / `MICROSOFT_URL` / `YANDEX_FREE_URL` / `DEEPL_FREE_URL` / `BILIBILI_TRANSLATE_URL` / `BILIBILI_TRANSLATE_MODEL = "Index-Translate-35B-A3B"`、`INDEX_TRANSLATE_OUTPUT_LIMIT = 4096`、`DIRECT_CHUNK = 3500`、`BATCH_ARRAY_MAX_ITEMS = 25`、`BATCH_ARRAY_MAX_CHARS = 3500`、`FAST_TIMEOUT = 5s`、`COOLDOWN_TTL = 300s`、`BILIBILI_BATCH_ITEMS = 10`、`BILIBILI_BATCH_CHARS = 700`、`BILIBILI_CONCURRENCY = 4`；`FreeTranslateResult { translations: Vec<String>, engine: String }`；`free_translate(texts, target, engine) -> Result<FreeTranslateResult, String>`（`engine` 空 / `auto` 走完整回退链，显式引擎优先）；内置冷却表与 `engine_order`、`is_endpoint_cooled_down` / `mark_endpoint_failed` / `clear_endpoint_cooldown`；每端点 `KN_FREE_TRANSLATE_<X>_URL` 环境变量覆盖；缺目标语言报「缺少翻译目标语言」。请求 / 解析细节、9 个 Rust 单测。
+  - `src-tauri/src/ai.rs` / `lib.rs`：新命令 `free_translate(texts, target, engine) -> Result<FreeTranslateResult, String>`。
+  - `src/lib/ai.ts`：`TranslateEngineId`（`ai | auto | bilibili | microsoft | google2 | google | yandex | deepl`）、`DEFAULT_TRANSLATE_ENGINE = "ai"`、`parseTranslateEngine`、`TRANSLATE_ENGINE_OPTIONS`（8 项）；`AiSettingsDialog.tsx`：`.kn-ai-section[data-kind="translate"]` 下的 `#kn-ai-translate-engine` 下拉与说明文案（自动回退、冷却 300 秒、文字发到对应服务商、不需要密钥）。
+  - `src/lib/bridge.ts`：`freeTranslate` 桥接；`src/app/controller.ts`：`setTranslateEngine` 写设置并 `saveSettings()`；`aiTranslateParagraphs` 非 `ai` 走 `freeTranslateParagraphs`；`aiTranslateSelection` 非 `ai` 走 `bridge.freeTranslate([text], target, engine)`；`__kn.ai` 调试钩子暴露 `setTranslateEngine` / `translateEngine` / `freeTranslate`；设置持久化到 `settings.json` 的 `translateEngine`。
+  - `scripts/free-translate-check.mjs`（新，25 项）：纯计算与接线自检——文件头出处、无私有中转、六引擎 id / 别名与 Auto 回退顺序、六个环境变量覆盖、300s 冷却与显式首选仍尝试、命令签名、缺目标语言错误、六引擎协议 / 常量 / 错误文案、9 个 Rust 单测、lib.rs 注册、Cargo 无新依赖、`bridge.ts` / `ai.ts` / `AiSettingsDialog` / `controller` 接线、不读密钥 / 不调 `ai.rs`。
+  - `scripts/free-translate-accept.mjs`（新，55 项，支持 `KN_EXE=1`）：本机 HTTP mock 覆盖 `/article.html`、`/article2.html`、`/zh.html`、六个端点路径与写作模型 `/v1/chat/completions`（响应用例标签），`modes` 可切 `ok / fail / empty / badjson / length`；启动前把六个环境变量指向 mock。覆盖：默认引擎 `ai`、设置面板 8 个选项与说明、选 `google2` 保存后 `settings.json.translateEngine === "google2"`、B 站段落协议（`model` / `max_tokens=4096` / `temperature=0.1` / `user` JSON 数组）与划词单条（`user` 纯文本）、首选失败自动回退到微软（`to=zh-Hans` / `from` 空 / `isEnterpriseClient=false` / body 字符串数组）、冷却后 `auto` 跳过冷却端点、谷歌直连（`client=gtx/sl=auto/dt=t/tl=zh-CN`，多行 `[i]` 锚点）、Google2（`application/json+protobuf`、`x-goog-api-key` 39 字节、body `[[lines,"auto","zh-CN"],"wt_lib"]`）、Yandex（`id=<32hex>-0-0`、`srv=android`、`source_lang=auto`、`target_lang=zh`）、DeepL（`LMT_handle_texts`、`target_lang=ZH`、`source_lang_user_selected=auto`、`texts[0].requestAlternatives=1`、`x-app-os-name=iOS`）与对应错误文案（「微软翻译返回数量不匹配」「谷歌翻译返回 500」）、重试清错误行、切回原文、中文文章无双语栏、中文选区译英文 `tl=en`、划词回退微软、未配置写作模型仍可用且写作模型调用 0 次、切回写作模型报「先到「AI 设置」里填写作模型的接口地址」、命令直接调用空目标语言 / 空文本 / 未知引擎回落 `auto`、全程 0 外部请求（本机 mock 端口登记为 local）与无控制台错误；报告 `samples/reports/free-translate-accept.json`。
+  - `README.md`：目前已完成列表、双语对照与 AI 设置节说明免费翻译引擎（八选一下拉、自动回退、300 秒冷却、无密钥、环境变量覆盖），验收清单加 `free-translate-check.mjs`（25 项）与 `free-translate-accept.mjs`（55 项）；`third_party/sip/README.md` 记 `translate.rs` 出处与 KN 适配（删私有中转、环境变量覆盖、定位为双语对照 / 划词翻译后端、不碰 `ai.rs`）；`Sip-调研与移植.md` 路线图 P2 待做改为仅剩 Anki 反向导入 / TSV，§4.11 仍未移植去掉免费翻译、新增 §4.13；新建 `memory/决策/决策-免费翻译引擎.md`、`memory/踩坑/踩坑-免费翻译端点与回退验收.md` 并挂进 `memory/index.md`，`memory/日志/日志-2026-12-28.md` 追加 §126 日志。
+- **验收**：
+  - `node scripts/free-translate-check.mjs` **25/25**；`node scripts/free-translate-accept.mjs` **55/55**（内嵌前端调试版 `kn.exe`）；`cargo test --lib translate` **9 passed**（如另跑）。
+  - 回归：`node scripts/bilingual-check.mjs` 53/53、`node scripts/selection-check.mjs` 107/107、`node tools/agents-check.mjs` 9/9、`pnpm exec tsc --noEmit` 通过、`pnpm build` 通过。
+- **踩坑**：
+  - **验收把 mock 自己的端口当外部请求**：`isLocalUrl` 起初只认 1420 / `tauri.localhost` 等固定条目，本机 mock 的 `127.0.0.1:<随机>` 被记进 `externalRequests` 导致末条断言误报；改为识别本机任意端口 + 忽略 `fixture.base` 前缀后通过（与 `selection-accept.mjs` 同思路）。
+  - **自检正则误伤注释与依赖段**：`free-translate-check` 里「不出现已删私有中转」的正则命中了 `translate.rs:8` 注释里「删除了 Sip 的私有中转 `elon.qiaomu.ai` relay」；「Cargo 无新依赖」命中了注释里的 `translate` 字样。改为过滤 `//` 行与只取 `[dependencies]` 段后通过。
+  - **切回写作模型时「重新翻译」按钮不在**：`setTranslateEngine("ai")` 后正文已从缓存渲染、但某些步骤会先收掉按钮，直接点会 30 秒超时；先 `waitFor` 按钮出现（或改用 `重试翻译`）再点。
+- **相关**：[[决策-免费翻译引擎]]、[[踩坑-免费翻译端点与回退验收]]、[[决策-双语对照]]、[[决策-划词翻译与离线词典]]、[[决策-Sip功能直接复用与阅读收件箱]]；上一条为 §125 `.apkg` 导出。

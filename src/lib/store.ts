@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ReviewCard } from "../components/memory/ReviewView";
-import type { Backlink, DirEntry, GraphData, IndexStatus, NoteSummary, TagCount, TrashItem, UnusedAttachment } from "./bridge";
+import type { Backlink, DirEntry, GitStatus, GraphData, IndexStatus, NoteSummary, TagCount, TrashItem, UnusedAttachment } from "./bridge";
+import type { GitConfig } from "./git";
 import type {
   BackupInfo,
   DueItem,
@@ -21,12 +22,18 @@ import {
   type AiSecrets,
   type AiSettings,
   type AiTurn,
+  type TranslateEngineId,
 } from "./ai";
 import { DEFAULT_SETTINGS } from "./memory";
 import type { Accent, EditorWidth, ThemeMode } from "./theme";
 import { DEFAULT_SPACE, type SpaceTheme } from "./spaceTheme";
 import { DEFAULT_DOC_STYLE, type DocStyle } from "./docStyle";
 import { resolveKeymap, type ResolvedKeymap } from "./keymap";
+import {
+  resolveGlobalShortcuts,
+  type GlobalShortcutActionId,
+  type ResolvedGlobalShortcuts,
+} from "./globalShortcuts";
 import type { AiChatMessage } from "./aiChat";
 import type { OrganizeExisting, OrganizeResult } from "./organize";
 import type { SuggestKind } from "./triggers";
@@ -151,6 +158,8 @@ export interface AppState {
   attachmentDirs: Record<string, string>;
   /** 每个库自定义的默认附件目录名（ArcMD attachmentdir.go:458-522 CleanAssetsDirName）：库路径 → 名字；没记 = assets。 */
   attachmentNames: Record<string, string>;
+  /** 每个库的版本管理（Git）配置：库路径 → 远程、分支、自动提交间隔、是否推送。 */
+  gitConfigs: Record<string, GitConfig>;
   tree: TreeNode[];
   expanded: string[];
   tabs: Tab[];
@@ -178,6 +187,10 @@ export interface AppState {
   appearanceOpen: boolean;
   /** 可改快捷键：生效的键位表（`keymap.ts` 的默认值 + 用户覆盖）。 */
   keymap: ResolvedKeymap;
+  /** 全局快捷键生效表（PLAN §119）：总开关 + 5 个系统级动作的键位与启用状态。 */
+  globalShortcuts: ResolvedGlobalShortcuts;
+  /** 全局快捷键注册失败原因：动作 id → 原因（空对象 = 全部生效）。 */
+  globalShortcutFailures: Partial<Record<GlobalShortcutActionId, string>>;
   /** 快捷键设置页是否打开。 */
   keymapOpen: boolean;
   /** §49 步骤③：主区正在显示首页（ArcMD 的「主页」）。 */
@@ -187,6 +200,8 @@ export interface AppState {
   canForward: boolean;
   /** AI 写作助手的设置（接口地址、密钥、模型），跟库无关，存在设置文件里。 */
   ai: AiSettings;
+  /** 翻译引擎选择（PLAN §126）：`ai`（写作模型）或某个免费引擎（Rust 侧回退链）。 */
+  translateEngine: TranslateEngineId;
   /** 两类模型的密钥；只进 Windows 凭据库，不进设置文件。 */
   aiSecrets: AiSecrets;
   /** AI 设置对话框是否打开。 */
@@ -247,6 +262,16 @@ export interface AppState {
   cleanupItems: UnusedAttachment[];
   /** 「自定义默认附件目录名」对话框是否打开（ArcMD attachmentdir.go:458-522）。 */
   assetsNameOpen: boolean;
+  /** 「版本管理」对话框是否打开。 */
+  gitOpen: boolean;
+  /** 当前库的 Git 状态（打开对话框 / 提交完刷新）。 */
+  gitStatus: GitStatus | null;
+  /** 正在提交或查询 Git 状态。 */
+  gitBusy: boolean;
+  /** 「阅读收件箱」（RSS 订阅 + 网页剪藏）对话框是否打开。 */
+  readerOpen: boolean;
+  /** 剪贴板链接直读：打开阅读收件箱时预填并自动抓取的链接（seq 递增触发）。 */
+  readerClipSeed: { url: string; seq: number } | null;
   /** 「在所有文档中查找和替换」对话框是否打开（ArcMD replace.go:32-44 openReplaceAll）。 */
   replaceOpen: boolean;
   /** 打开替换对话框时从编辑区选区带进来的查找词（单行、80 字以内），没有就给空串。 */
@@ -313,6 +338,7 @@ const initialState: AppState = {
   treeSorts: {},
   attachmentDirs: {},
   attachmentNames: {},
+  gitConfigs: {},
   tree: [],
   expanded: [],
   tabs: [],
@@ -334,11 +360,14 @@ const initialState: AppState = {
   glass: true,
   appearanceOpen: false,
   keymap: resolveKeymap(),
+  globalShortcuts: resolveGlobalShortcuts(),
+  globalShortcutFailures: {},
   keymapOpen: false,
   homeOpen: false,
   canBack: false,
   canForward: false,
   ai: DEFAULT_AI,
+  translateEngine: DEFAULT_AI.translateEngine,
   aiSecrets: { ...EMPTY_AI_SECRETS },
   aiSettingsOpen: false,
   aiPanelOpen: false,
@@ -365,6 +394,11 @@ const initialState: AppState = {
   cleanupOpen: false,
   cleanupItems: [],
   assetsNameOpen: false,
+  gitOpen: false,
+  gitStatus: null,
+  gitBusy: false,
+  readerOpen: false,
+  readerClipSeed: null,
   replaceOpen: false,
   replaceSeed: "",
   tagRenameFrom: null,

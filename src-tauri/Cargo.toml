@@ -27,12 +27,29 @@ serde_json = "1"
 notify = "8"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 # AI 助手的 HTTP 请求放在 Rust 侧发：WebView 里 fetch 会被 CORS 挡住。
-reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls", "charset", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls", "charset", "system-proxy", "query", "form"] }
 tauri-plugin-notification = "2"
 keyring = { version = "3", features = ["windows-native"] }
 futures-util = "0.3"
 # 「停止生成」要在等网络回包的间隙也能醒过来看一眼标记，需要一个定时器。
 tokio = { version = "1", features = ["time", "macros"] }
+# 阅读收件箱（PLAN §110）：RSS/Atom 解析与网页正文抽取 → Markdown。
+roxmltree = "0.20"
+dom_smoothie = "0.20"
+htmd = "0.8"
+# 阅读收件箱 P1（PLAN §112）：网页自动发现 feed 链接（复用 Sip rss_api.rs 的 link 匹配做法）。
+regex = "1"
+# 阅读收件箱 P1（PLAN §115）：剪藏 Markdown 里的图片本地化，用 mdast 定位图片节点（延续 Sip web_clipper_images.rs 的做法）。
+markdown = "1.0"
+# 真人例句库（PLAN §117）：解压内嵌的 examples.json.gz（纯本地，不联网）。
+flate2 = "1"
+# 单词配图（PLAN §120）：解码生图接口返回的 b64_json。
+base64 = "0.21"
+# 单词配图（PLAN §120）：把接口返回的 1024×1024 原图缩成 256×256 JPEG，一张只占十几 KB。
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+# 全局快捷键（PLAN §119）：系统级热键注册与剪贴板读取（Sip globalShortcuts.ts / globalClipper.ts 的 KN 适配）。
+tauri-plugin-global-shortcut = "2"
+arboard = { version = "3.7", default-features = false }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

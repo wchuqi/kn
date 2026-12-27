@@ -9,6 +9,10 @@ import {
   openAiSettings,
   openAppearance,
   openGraph,
+  openGitDialog,
+  openReaderDialog,
+  openVocabWindow,
+  commitWorkspace,
   revealInExplorer,
   pickAndCreateVault,
   pickAndOpenVault,
@@ -301,8 +305,39 @@ export function TitleBar() {
                 <Icon name="wand" size={15} />
                 AI 设置…
               </button>
+              <button
+                type="button"
+                className="kn-menu-item"
+                role="menuitem"
+                disabled={!vault}
+                onClick={() => {
+                  setMoreOpen(false);
+                  openReaderDialog();
+                }}
+              >
+                <Icon name="inbox" size={15} />
+                阅读收件箱（订阅 / 剪藏）…
+              </button>
+              <button
+                type="button"
+                className="kn-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void openVocabWindow();
+                }}
+              >
+                <Icon name="book" size={15} />
+                摸鱼背单词（本地离线）
+              </button>
               <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); void openGraph(); }}>
                 <Icon name="graph" size={15} /> 关系图谱…
+              </button>
+              <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); openGitDialog(); }}>
+                <Icon name="git" size={15} /> 版本管理…
+              </button>
+              <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); void commitWorkspace(false); }}>
+                <Icon name="git" size={15} /> 立即提交
               </button>
               <div className="kn-menu-sep" role="separator" />
               <button type="button" className="kn-menu-item" role="menuitem" onClick={() => { setMoreOpen(false); void createDailyNote(); }}>

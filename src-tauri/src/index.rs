@@ -16,7 +16,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::watcher::{self, WatcherHandle};
-use crate::{is_hidden, is_markdown, mtime_ms};
+use crate::{is_ignored_dir_name, is_ignored_rel, is_ignored_segment, is_markdown, mtime_ms};
 
 /// 超过这个大小的文件只按标题索引，不读内容。
 const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
@@ -113,6 +113,12 @@ pub struct GraphNode {
     pub rel: String,
     pub title: String,
     pub degree: usize,
+    /// 笔记的标签：图谱详情与按标签搜索用。
+    pub tags: Vec<String>,
+    pub words: u32,
+    pub mtime_ms: u64,
+    /// 本次搜索命中（含正文命中，前端没有正文，靠后端这一位点亮）。
+    pub matched: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -133,7 +139,7 @@ pub struct GraphData {
     pub truncated: bool,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TagCount {
     pub tag: String,
@@ -520,6 +526,10 @@ impl Inner {
                     note.title_lower.contains(&query)
                         || note.rel_lower.contains(&query)
                         || note.lower.contains(&query)
+                        || note
+                            .tags
+                            .iter()
+                            .any(|tag| tag.to_lowercase().contains(&query))
                 })
                 .map(|note| note.path.as_str())
                 .collect::<HashSet<_>>()
@@ -567,6 +577,10 @@ impl Inner {
                 rel: note.rel.clone(),
                 title: note.title.clone(),
                 degree: degree(note),
+                tags: note.tags.clone(),
+                words: note.words,
+                mtime_ms: note.mtime_ms,
+                matched: matching.contains(note.path.as_str()),
             })
             .collect::<Vec<_>>();
 
@@ -937,7 +951,7 @@ impl IndexState {
         let Some(rel) = rel_from(&vault, &p) else {
             return false;
         };
-        if !is_markdown(&p) || rel.split('/').any(is_hidden) {
+        if !is_markdown(&p) || is_ignored_rel(&rel) {
             return false;
         }
         let (mtime, size) = match fs::metadata(&p) {
@@ -1213,7 +1227,7 @@ pub fn scan_vault(
     Ok(())
 }
 
-/// 列出库里所有 Markdown 文件，跳过隐藏项、符号链接和 junction。
+/// 列出库里所有 Markdown 文件，跳过隐藏项、依赖 / 构建目录、符号链接和 junction。
 pub fn walk_markdown(vault: &Path) -> Result<Vec<PathBuf>, String> {
     let mut out = Vec::new();
     let mut stack = vec![vault.to_path_buf()];
@@ -1239,7 +1253,7 @@ pub fn walk_markdown(vault: &Path) -> Result<Vec<PathBuf>, String> {
                 }
             };
             let name = entry.file_name().to_string_lossy().into_owned();
-            if is_hidden(&name) {
+            if is_ignored_segment(&name) {
                 continue;
             }
             let Ok(file_type) = entry.file_type() else {
@@ -1250,11 +1264,14 @@ pub fn walk_markdown(vault: &Path) -> Result<Vec<PathBuf>, String> {
             }
             let path = entry.path();
             if file_type.is_dir() {
-                if is_reparse_point(&path) {
+                if is_ignored_dir_name(&name) || is_reparse_point(&path) {
                     continue;
                 }
                 stack.push(path);
             } else if is_markdown(&path) {
+                if dir == vault && name.eq_ignore_ascii_case("README.md") {
+                    continue;
+                }
                 out.push(path);
             }
         }
@@ -2723,6 +2740,11 @@ mod tests {
         assert_eq!(graph.nodes[2].rel, "isolated.md");
         assert_eq!(graph.nodes[2].degree, 0);
         assert!(!graph.truncated);
+        assert!(graph.nodes.iter().all(|node| !node.matched));
+        // 正文命中由后端标记，前端图谱没有正文也能点亮匹配项。
+        let body_hit = state.graph_data("没有链接");
+        assert!(body_hit.nodes.iter().find(|node| node.rel == "isolated.md").unwrap().matched);
+        assert!(!body_hit.nodes.iter().find(|node| node.rel == "a.md").unwrap().matched);
     }
 
     #[test]
@@ -2934,6 +2956,32 @@ mod tests {
         let state = index_of(&dir);
         let rels: Vec<String> = state.list_notes().into_iter().map(|n| n.rel).collect();
         assert_eq!(rels, vec!["notes/ok.md", "visible.md"]);
+    }
+
+    #[test]
+    fn walk_skips_dependency_and_build_directories() {
+        let dir = make_vault(
+            "walk-ignored-dirs",
+            &[
+                ("note.md", "x #真标签"),
+                ("node_modules/pkg/README.md", "x #假标签\n[[note]]"),
+                ("dist/readme.md", "x"),
+                ("target/doc/readme.md", "x"),
+                ("README.md", "项目说明 #假标签\n[[note]]"),
+                ("notes/ok.md", "x"),
+            ],
+        );
+        let state = index_of(&dir);
+        let rels: Vec<String> = state.list_notes().into_iter().map(|n| n.rel).collect();
+        assert_eq!(rels, vec!["note.md", "notes/ok.md"]);
+        // 依赖目录里的 README 不应污染标签和双链图谱。
+        assert_eq!(state.list_tags(), vec![crate::index::TagCount { tag: "真标签".into(), count: 1 }]);
+        let graph = state.graph_data("");
+        assert_eq!(graph.nodes.len(), 2);
+        assert!(graph.edges.is_empty());
+        // 自己写入的路径如果落在依赖目录，也不进索引。
+        assert!(!state.upsert(&abs(&dir, "node_modules/pkg/README.md"), "x"));
+        assert!(!state.upsert(&abs(&dir, "README.md"), "x"));
     }
 
     #[test]

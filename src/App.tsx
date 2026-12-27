@@ -16,6 +16,8 @@ import { AttachmentCleanupDialog } from "./components/AttachmentCleanupDialog";
 import { AssetsNameDialog } from "./components/AssetsNameDialog";
 import { TagRenameDialog } from "./components/TagRenameDialog";
 import { ReplaceAllDialog } from "./components/ReplaceAllDialog";
+import { GitDialog } from "./components/GitDialog";
+import { ReaderDialog } from "./components/ReaderDialog";
 import { PageZoomPill } from "./components/PageZoomPill";
 import { ExternalConflictDialog } from "./components/ExternalConflictDialog";
 const GraphView = lazy(() => import("./components/GraphView").then((module) => ({ default: module.GraphView })));
@@ -30,6 +32,7 @@ import { Suggest } from "./components/Suggest";
 import { TitleBar } from "./components/TitleBar";
 import { Toast } from "./components/Toast";
 import { Home } from "./components/Home";
+import { QuickCapture } from "./components/QuickCapture";
 import { Welcome } from "./components/Welcome";
 import { Icon } from "./components/icons";
 import { getState, useStore } from "./lib/store";
@@ -39,6 +42,8 @@ import "./styles/keymap.css";
 import "./styles/writing.css";
 import "./styles/ai.css";
 import "./styles/space.css";
+import "./styles/git.css";
+import "./styles/reader.css";
 
 /** 鼠标离窗口右边缘这么近就临时浮出右侧面板（像素）。 */
 const EDGE_REVEAL = 6;
@@ -147,6 +152,7 @@ export default function App() {
           {workspace && !active && !inMemory && (
             <p className="kn-editor-hint">从左侧选一篇笔记，或者直接在这里开始写。</p>
           )}
+          {workspace && !inMemory && !homeOpen && <QuickCapture />}
           {workspace && !inMemory && !aiPanelOpen && (
             <button
               type="button"
@@ -202,6 +208,8 @@ export default function App() {
       <AssetsNameDialog />
       <TagRenameDialog />
       <ReplaceAllDialog />
+      <GitDialog />
+      <ReaderDialog />
       <Dialog />
       <ExternalConflictDialog />
       <AppearanceDialog />

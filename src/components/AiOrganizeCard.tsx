@@ -180,7 +180,7 @@ export function AiOrganizeCard({ state, onApply, onRetry, onDismiss }: Props) {
                       )
                     }
                   >
-                    #{item.text}
+                    {item.text}
                     {item.had && <span className="kn-organize-had">已有</span>}
                   </button>
                 ))}

@@ -112,7 +112,7 @@ export function RightPanel() {
         )}
       </Section>
 
-        <Section title="标签" icon="hash" count={tags.length}>
+      <Section title="标签" icon="bookmark" count={tags.length}>
         {tags.length === 0 ? (
           <p className="kn-panel-empty">
             还没有标签：正文里写 #标签，或 frontmatter 里写 tags
@@ -226,21 +226,21 @@ function TagChip({ tag, count }: { tag: string; count: number }) {
       <button
         type="button"
         className="kn-tag-chip"
-        title={`查看 #${tag} 的 ${count} 篇笔记`}
+        title={`查看标签「${tag}」的 ${count} 篇笔记`}
         onClick={() => openPalette("search", `tag:${tag}`)}
         onContextMenu={(event) => {
           event.preventDefault();
           setMenu({ x: event.clientX, y: event.clientY });
         }}
       >
-        <span className="kn-tag-name">#{tag}</span>
+        <span className="kn-tag-name">{tag}</span>
         <span className="kn-tag-count">{count}</span>
       </button>
       {menu && (
         <div
           className="kn-menu kn-context-menu kn-tag-menu"
           role="menu"
-          aria-label={`标签 #${tag}`}
+          aria-label={`标签「${tag}」`}
           ref={menuRef}
           style={{ left: menu.x, top: menu.y }}
         >
