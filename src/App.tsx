@@ -8,6 +8,8 @@ import {
 import { AiPanel } from "./components/AiPanel";
 import { ArticleOutline } from "./components/ArticleOutline";
 import { AiSettingsDialog } from "./components/AiSettingsDialog";
+import { AgentPanel } from "./components/AgentPanel";
+import { AgentSettingsDialog } from "./components/AgentSettingsDialog";
 import { AppearanceDialog } from "./components/AppearanceDialog";
 import { KeymapDialog } from "./components/KeymapDialog";
 import { Dialog } from "./components/Dialog";
@@ -68,7 +70,8 @@ export default function App() {
   const inMemory = workspace && memoryMode !== "none";
   const sidebarShown = workspace && memoryMode !== "review" && sidebarOpen;
   // AI 面板占着右侧一列时，把笔记的右栏让出来，别两块叠在一起。
-  const rightShown = workspace && !inMemory && !aiPanelOpen && (rightOpen || rightPeek);
+  const agentPanelOpen = useStore((s) => s.agentPanelOpen);
+  const rightShown = workspace && !inMemory && !aiPanelOpen && !agentPanelOpen && (rightOpen || rightPeek);
   // 侧栏常显时，标题栏的导航让到主区左缘起（ArcMD 的工具条在主区列里，view.go:952-1060）。
   const sidebarDocked = sidebarShown && sidebarOpen;
   // 主区左缘 − 应用左缘 = 侧栏宽 + 主题/玻璃在 body 上让出的间距：
@@ -98,6 +101,7 @@ export default function App() {
       if (state.phase !== "ready" || !state.vault) return;
       if (
         !state.aiPanelOpen &&
+        !state.agentPanelOpen &&
         !state.rightOpen &&
         !state.rightPeek &&
         state.memoryMode === "none" &&
@@ -191,6 +195,7 @@ export default function App() {
           </div>
         )}
         {workspace && !inMemory && <AiPanel />}
+        {workspace && !inMemory && <AgentPanel />}
         {!workspace && <Welcome />}
       </div>
       <SelectionAiButton />
@@ -207,6 +212,7 @@ export default function App() {
       <AppearanceDialog />
       <KeymapDialog />
       <AiSettingsDialog />
+      <AgentSettingsDialog />
       {graphOpen && <Suspense fallback={<div className="kn-graph-backdrop" role="status">正在打开关系图谱…</div>}><GraphView /></Suspense>}
       <ResizeHandles />
     </div>

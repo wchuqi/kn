@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+mod agent;
 mod ai;
 mod index;
 mod memory;
@@ -795,6 +796,7 @@ pub fn run() {
         .manage(index::IndexState::new())
         .manage(memory::MemoryState::new())
         .manage(ai::AiCancel::default())
+        .manage(agent::AgentState::default())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -857,7 +859,12 @@ pub fn run() {
             ai::ai_image,
             ai::ai_download,
             ai::ai_test,
-            ai::ai_list_models
+            ai::ai_list_models,
+            agent::agent_start,
+            agent::agent_status,
+            agent::agent_prompt,
+            agent::agent_cancel,
+            agent::agent_stop
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

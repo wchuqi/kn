@@ -32,7 +32,8 @@ tauri-plugin-notification = "2"
 keyring = { version = "3", features = ["windows-native"] }
 futures-util = "0.3"
 # 「停止生成」要在等网络回包的间隙也能醒过来看一眼标记，需要一个定时器。
-tokio = { version = "1", features = ["time", "macros"] }
+# Agent 面板要拉起 DeepSeek Harness（ACP over stdio）子进程并读写它的管道。
+tokio = { version = "1", features = ["time", "macros", "process"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -933,3 +933,225 @@
 .kn-ai-actions-gap {
   flex: 1 1 auto;
 }
+
+/* ── Agent 对话面板（ACP 子进程） ─────────────────────────── */
+
+.kn-agent-panel .kn-ai-title {
+  gap: 6px;
+}
+
+.kn-agent-settings-btn {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.kn-agent-status {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--kn-border);
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-agent-status.is-ok {
+  color: var(--kn-accent);
+}
+
+.kn-agent-status.is-bad {
+  color: var(--kn-danger);
+  background: color-mix(in srgb, var(--kn-danger) 8%, transparent);
+}
+
+.kn-agent-cwd {
+  margin-left: auto;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+.kn-agent-hint {
+  flex: none;
+  padding: 5px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-agent-welcome {
+  margin: 6px 2px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.kn-agent-welcome p {
+  margin: 0 0 6px;
+}
+
+.kn-agent-welcome-note {
+  opacity: 0.8;
+  font-size: 12px;
+}
+
+/* 回复正文按行排版：标题 / 列表 / 引用 / 代码块 / 段落。 */
+.kn-agent-body {
+  min-width: 0;
+  width: 100%;
+  color: var(--kn-text);
+  font-size: 13.5px;
+  line-height: 1.72;
+}
+
+.kn-agent-p {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kn-agent-h {
+  margin: 8px 0 4px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.kn-agent-li {
+  margin: 0 0 2px 14px;
+  text-indent: -10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kn-agent-quote {
+  margin: 2px 0 6px;
+  padding: 2px 9px;
+  border-left: 2px solid var(--kn-border-strong);
+  color: var(--kn-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kn-agent-gap {
+  height: 6px;
+}
+
+.kn-agent-code {
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-hover);
+  color: var(--kn-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.kn-agent-thought {
+  margin: 0 0 4px;
+  width: 100%;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-agent-thought summary {
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  opacity: 0.85;
+}
+
+.kn-agent-thought summary::-webkit-details-marker {
+  display: none;
+}
+
+.kn-agent-thought summary::before {
+  content: "▸ ";
+}
+
+.kn-agent-thought[open] summary::before {
+  content: "▾ ";
+}
+
+.kn-agent-thought-body {
+  margin-top: 4px;
+  padding: 6px 9px;
+  border-left: 2px solid var(--kn-border);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.55;
+}
+
+.kn-agent-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.kn-agent-tool {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--kn-border);
+  border-radius: 5px;
+  background: var(--kn-hover);
+  color: var(--kn-muted);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-agent-typing {
+  margin-top: 2px;
+  color: var(--kn-accent);
+  animation: kn-ai-blink 1s steps(1) infinite;
+}
+
+.kn-agent-stopped {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-agent-error {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--kn-danger) 10%, transparent);
+  color: var(--kn-danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kn-agent-empty-hint {
+  color: var(--kn-muted);
+  font-size: 12.5px;
+}
+
+.kn-agent-sendbar .kn-agent-count {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-agent-spacer {
+  flex: 1 1 auto;
+}
+
+.kn-agent-send {
+  color: var(--kn-accent);
+}
