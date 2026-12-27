@@ -5,6 +5,9 @@ import {
   createDailyNote,
   createNoteFromTemplate,
   exportCurrentNote,
+  keyHint,
+  openAgentPanel,
+  openAgentSettings,
   openAiPanel,
   openAiSettings,
   openAppearance,
@@ -324,11 +327,36 @@ export function TitleBar() {
                 role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
+                  openAgentPanel();
+                }}
+              >
+                <Icon name="terminal" size={15} />
+                Agent 对话
+                {keyHint("agent") && <span className="kn-menu-key">{keyHint("agent")}</span>}
+              </button>
+              <button
+                type="button"
+                className="kn-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
                   void openVocabWindow();
                 }}
               >
                 <Icon name="book" size={15} />
                 摸鱼背单词（本地离线）
+              </button>
+              <button
+                type="button"
+                className="kn-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  openAgentSettings();
+                }}
+              >
+                <Icon name="terminal" size={15} />
+                Agent 设置…
               </button>
               <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); void openGraph(); }}>
                 <Icon name="graph" size={15} /> 关系图谱…

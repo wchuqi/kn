@@ -236,6 +236,43 @@ export function freeTranslate(
   return invoke<FreeTranslateResult>("free_translate", { texts, target, engine: engine ?? null });
 }
 
+/* ── Agent（ACP 子进程，src-tauri/src/agent.rs） ── */
+
+export interface AgentStartOptions {
+  command?: string;
+  cwd?: string;
+  fresh?: boolean;
+}
+
+export function agentStart(options: AgentStartOptions): Promise<import("./agent").AgentStatus> {
+  return invoke<import("./agent").AgentStatus>("agent_start", {
+    command: options.command ?? null,
+    cwd: options.cwd ?? null,
+    fresh: options.fresh ?? null,
+  });
+}
+
+export function agentStatus(): Promise<import("./agent").AgentStatus> {
+  return invoke<import("./agent").AgentStatus>("agent_status");
+}
+
+export function agentPrompt(text: string): Promise<import("./agent").AgentPromptResult> {
+  return invoke<import("./agent").AgentPromptResult>("agent_prompt", { text });
+}
+
+export function agentCancel(): Promise<void> {
+  return invoke<void>("agent_cancel");
+}
+
+export function agentStop(): Promise<void> {
+  return invoke<void>("agent_stop");
+}
+
+/** Agent 事件流（agent-event）：正文片段、思考、工具调用、退出…… */
+export function onAgentEvent(callback: (event: import("./agent").AgentEvent) => void): Promise<UnlistenFn> {
+  return listen<import("./agent").AgentEvent>("agent-event", (event) => callback(event.payload));
+}
+
 /* ── 库（vault）与设置 ── */
 
 export function initVault(vault: string): Promise<void> {

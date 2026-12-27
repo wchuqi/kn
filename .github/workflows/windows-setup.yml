@@ -1,0 +1,194 @@
+name: Windows AMD64 安装包
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-setup-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_BUILD_JOBS: "2"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  windows-amd64:
+    name: windows-amd64
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7.0.1
+
+      - name: 安装 pnpm 12.8.1
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 12.8.1
+          run_install: false
+
+      - name: 安装 Node.js 22 并缓存 pnpm
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: 安装 Rust 1.96.1（MSVC）
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: 1.96.1
+
+      - name: 缓存 Cargo 构建产物
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: "src-tauri -> target"
+          shared-key: windows-amd64
+          cache-on-failure: true
+
+      - name: 读取版本号（用于 Release 标签）
+        id: version
+        shell: pwsh
+        run: |
+          $package = Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          if (-not $package.version) { throw "package.json 缺少 version" }
+          "version=$($package.version)" >> $env:GITHUB_OUTPUT
+
+      - name: 环境与平台预检
+        shell: pwsh
+        run: |
+          if ($env:PROCESSOR_ARCHITECTURE -ne "AMD64") { throw "需要 Windows AMD64 runner，实际 $env:PROCESSOR_ARCHITECTURE" }
+          node --version
+          pnpm --version
+          rustc --version
+          cargo --version
+
+      - name: 安装前端依赖（锁文件冻结）
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建并校验 Windows AMD64 安装包
+        run: pnpm package
+
+      - name: 准备产物与 SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bundleDir = "src-tauri/target/release/bundle/nsis"
+          $setup = Get-ChildItem $bundleDir -Filter "*-setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $setup) { throw "未找到 setup.exe：$bundleDir" }
+          $outDir = "src-tauri/target/ci-artifact/windows-amd64"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $target = Join-Path $outDir $setup.Name
+          Copy-Item $setup.FullName $target -Force
+          $sha = (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path (Join-Path $outDir "SHA256SUMS.txt") -Value "$sha  $($setup.Name)" -Encoding ascii
+          $size = (Get-Item $target).Length
+          @(
+            "## Windows AMD64 安装包"
+            ""
+            "- 文件：$($setup.Name)"
+            "- 大小：$size 字节（$([Math]::Round($size / 1MB, 2)) MiB）"
+            "- SHA256：$sha"
+            "- 来源 commit：$env:GITHUB_SHA"
+            ""
+            "下载本次运行的 Artifact kn-windows-amd64-setup，并用 SHA256SUMS.txt 校验。"
+          ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+      - name: 上传安装包产物
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: kn-windows-amd64-setup
+          path: src-tauri/target/ci-artifact/windows-amd64/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: 发布 GitHub Release
+    needs: windows-amd64
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7.0.1
+
+      - name: 下载本次运行的安装包产物
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: kn-windows-amd64-setup
+          path: release/windows-amd64
+
+      - name: 校验下载的安装包与 SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "release/windows-amd64"
+          $setup = Get-ChildItem $dir -Filter "*-setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $setup) { throw "下载的 Artifact 里没有 setup.exe：$dir" }
+          $sumFile = Join-Path $dir "SHA256SUMS.txt"
+          if (-not (Test-Path $sumFile)) { throw "下载的 Artifact 里没有 SHA256SUMS.txt" }
+          $line = (Get-Content $sumFile -Raw).Trim()
+          $expected = ($line -split "\s+")[0].ToLowerInvariant()
+          if ($line -notmatch [Regex]::Escape($setup.Name)) { throw "SHA256SUMS.txt 记录的文件名与安装包不一致：$line" }
+          $actual = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "SHA256 不一致：期望 $expected，实际 $actual" }
+          node scripts/verify-setup.mjs $setup.FullName
+
+      - name: 生成 Release 说明
+        env:
+          VERSION: ${{ needs.windows-amd64.outputs.version }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:VERSION
+          if (-not $version) { throw "缺少版本号" }
+          $dir = "release/windows-amd64"
+          $setup = Get-ChildItem $dir -Filter "*-setup.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $sumLine = (Get-Content (Join-Path $dir "SHA256SUMS.txt") -Raw).Trim()
+          $sizeMiB = [Math]::Round($setup.Length / 1MB, 2)
+          $body = @'
+          ## 下载与校验
+
+          - 安装包：`{0}`（{1} MiB）
+          - 校验文件：`SHA256SUMS.txt`
+          - SHA256：`{2}`
+          - 构建提交：`{3}`
+          - 平台：Windows 10 / 11 x64
+
+          由 GitHub Actions 构建，CI 已校验 NSIS CRC 与 SHA256。安装包尚未代码签名，首次运行会有 SmartScreen 提示（更多信息 → 仍要运行）。
+
+          校验完整性（PowerShell）：
+
+          ```powershell
+          Get-FileHash .\{0} -Algorithm SHA256
+          ```
+
+          哈希应与上面的 SHA256 以及附件 `SHA256SUMS.txt` 一致。
+          '@ -f $setup.Name, $sizeMiB, $sumLine, $env:GITHUB_SHA
+          $body | Set-Content -Path "release-body.md" -Encoding utf8
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v3.1.1
+        with:
+          tag_name: v${{ needs.windows-amd64.outputs.version }}
+          name: KN v${{ needs.windows-amd64.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          body_path: release-body.md
+          generate_release_notes: true
+          files: |
+            release/windows-amd64/*-setup.exe
+            release/windows-amd64/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true

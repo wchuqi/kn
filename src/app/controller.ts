@@ -47,6 +47,19 @@ import {
   type AiSource,
 } from "../lib/aiChat";
 import {
+  agentChatKey,
+  applyAgentEvent,
+  DEFAULT_AGENT,
+  dropAgentChat,
+  loadAgentChat,
+  parseAgentSettings,
+  saveAgentChat,
+  type AgentEvent,
+  type AgentMessage,
+  type AgentSettings,
+  type AgentStatus,
+} from "../lib/agent";
+import {
   addedItems,
   buildOrganizeMessages,
   mergeOrganize,
@@ -247,6 +260,8 @@ interface Settings {
   translateEngine: TranslateEngineId;
   /** AI 助手的接口配置，跟库无关。 */
   ai: AiSettings;
+  /** Agent（ACP 子进程）的启动命令，跟库无关。 */
+  agent: AgentSettings;
   /** 写作时的视图状态，跟库无关，所以存在设置里。 */
   focusMode: boolean;
   typewriter: boolean;
@@ -319,6 +334,7 @@ let settings: Settings = {
   globalShortcuts: {},
   translateEngine: DEFAULT_TRANSLATE_ENGINE,
   ai: { ...DEFAULT_AI },
+  agent: { ...DEFAULT_AGENT },
   focusMode: false,
   typewriter: false,
   editorWidth: "content",
@@ -511,6 +527,7 @@ function parseSettings(raw: string | null): Settings {
     globalShortcuts: {},
     translateEngine: DEFAULT_TRANSLATE_ENGINE,
     ai: { ...DEFAULT_AI },
+    agent: { ...DEFAULT_AGENT },
     focusMode: false,
     typewriter: false,
     editorWidth: "content",
@@ -564,6 +581,7 @@ function parseSettings(raw: string | null): Settings {
       globalShortcuts: parseGlobalShortcutOverrides(data.globalShortcuts),
       translateEngine,
       ai,
+      agent: parseAgentSettings(data.agent),
       focusMode: data.focusMode === true,
       typewriter: data.typewriter === true,
       editorWidth: isEditorWidth(data.editorWidth) ? data.editorWidth : "content",
@@ -1306,6 +1324,10 @@ export async function openVault(
     renaming: null,
     error: null,
   });
+  applyAgentChat(vault);
+  if (getState().agentPanelOpen) {
+    void quiet(ensureAgent(true));
+  }
 
   settings = {
     ...settings,
@@ -1541,6 +1563,15 @@ export function closeVault(): void {
       gitStatus: null,
       readerOpen: false,
     });
+    setState({
+      agentPanelOpen: false,
+      agentBusy: false,
+      agentRunMessage: null,
+      agentMessages: [],
+      agentChatKey: null,
+      agentStatus: null,
+    });
+    void quiet(stopAgent());
     applyDocZoom(null);
     settings = { ...settings, lastVault: null };
     void saveSettings();
@@ -3630,7 +3661,8 @@ export async function setTranslateEngine(engine: TranslateEngineId): Promise<voi
 export function openAiSettings(): void {
   // 两个浮层别叠在一起：打开设置就把写作面板收起来。
   persistAiChat(true);
-  setState({ aiSettingsOpen: true, aiPanelOpen: false });
+  if (getState().agentPanelOpen) persistAgentChat(true);
+  setState({ aiSettingsOpen: true, aiPanelOpen: false, agentPanelOpen: false });
 }
 
 export function closeAiSettings(): void {
@@ -3691,7 +3723,8 @@ export function openAiPanel(): void {
   // 打开面板时恢复这篇笔记上次的对话：关掉面板/重启应用之后还能接着聊。
   setState({ aiSelection: null });
   applyAiChat(getState().docPath);
-  setState({ aiPanelOpen: true });
+  if (getState().agentPanelOpen) persistAgentChat(true);
+  setState({ agentPanelOpen: false, aiPanelOpen: true });
 }
 
 /** 面板里切换上下文范围（只给选中 / 整篇）。 */
@@ -3722,6 +3755,270 @@ export function refreshAiContext(): void {
 export function closeAiPanel(): void {
   persistAiChat(true);
   setState({ aiPanelOpen: false });
+}
+
+/* ── Agent 面板（ACP 子进程，DeepSeek Harness） ──────────── */
+
+/** 当前 Agent 进程的 runId：事件里带着它，换了进程（重启库/重连）后旧事件直接丢掉。 */
+let agentRunId = 0;
+/** Agent 对话写 localStorage 的防抖。 */
+let agentPersistTimer = 0;
+/** 正在等哪一条回复：只有它作为最后一条时才把事件归并进去。 */
+let agentReplyId: number | null = null;
+
+function agentKeyForVault(vault: string | null): string | null {
+  return vault ? agentChatKey(vault) : null;
+}
+
+function agentSnapshot() {
+  return { messages: getState().agentMessages, updatedAt: Date.now() };
+}
+
+function persistAgentChat(now = false): void {
+  const key = getState().agentChatKey;
+  if (!key) return;
+  if (now) {
+    if (agentPersistTimer) {
+      window.clearTimeout(agentPersistTimer);
+      agentPersistTimer = 0;
+    }
+    saveAgentChat(key, agentSnapshot(), window.localStorage);
+    return;
+  }
+  if (agentPersistTimer) return;
+  agentPersistTimer = window.setTimeout(() => {
+    agentPersistTimer = 0;
+    const current = getState().agentChatKey;
+    if (current) saveAgentChat(current, agentSnapshot(), window.localStorage);
+  }, 250);
+}
+
+/** 按库装载 Agent 对话：没存过就是空会话。 */
+function applyAgentChat(vault: string | null): void {
+  const key = agentKeyForVault(vault);
+  const session = loadAgentChat(key, window.localStorage);
+  setState({ agentChatKey: key, agentMessages: session?.messages ?? [] });
+}
+
+/** 同步更新一条消息（事件归并 / 结束 / 出错的统一入口）。 */
+function updateAgentMessage(id: number, event: AgentEvent): void {
+  const { agentMessages, agentRunMessage } = getState();
+  if (agentRunMessage !== id) return;
+  const last = agentMessages[agentMessages.length - 1];
+  if (!last || last.id !== id) return;
+  const next = applyAgentEvent(agentMessages, event);
+  if (next === agentMessages) return;
+  setState({ agentMessages: next });
+  persistAgentChat();
+}
+
+/** 只改一条消息（结束、报错、复制提示）。 */
+function patchAgentMessage(id: number, patch: Partial<AgentMessage>): void {
+  const { agentMessages } = getState();
+  setState({
+    agentMessages: agentMessages.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+  });
+  persistAgentChat();
+}
+
+/** 订阅后端 `agent-event`（整个应用只订阅一次）。 */
+async function listenAgentEvents(): Promise<void> {
+  const unlisten = await quiet(
+    bridge.onAgentEvent((event) => {
+      if (!event || typeof event.kind !== "string") return;
+      if ("runId" in event && typeof event.runId === "number" && agentRunId && event.runId !== agentRunId) {
+        return;
+      }
+      if (event.kind === "exit") {
+        const id = getState().agentRunMessage;
+        if (id !== null) updateAgentMessage(id, event);
+        setState({ agentBusy: false, agentRunMessage: null });
+        const status = getState().agentStatus;
+        if (status) setState({ agentStatus: { ...status, alive: false, busy: false } });
+        return;
+      }
+      if (event.kind === "usage") return;
+      const id = getState().agentRunMessage;
+      if (id === null) return;
+      updateAgentMessage(id, event);
+    }),
+  );
+  // 监听挂着就好；库/窗口关掉时 Tauri 会一并清理。
+  void unlisten;
+}
+
+/** 打开 Agent 面板。已经开着就把焦点放回输入框。 */
+export function openAgentPanel(): void {
+  const state = getState();
+  if (state.phase !== "ready" || state.memoryMode !== "none") return;
+  if (state.agentPanelOpen) {
+    document.querySelector<HTMLTextAreaElement>(".kn-agent-input")?.focus();
+    return;
+  }
+  if (state.agentSettingsOpen) return;
+  if (state.aiPanelOpen) {
+    persistAiChat(true);
+  }
+  applyAgentChat(state.vault);
+  setState({ aiPanelOpen: false, agentPanelOpen: true });
+  void listenAgentEventsOnce();
+  void refreshAgentStatus();
+}
+
+let agentListenerStarted = false;
+function listenAgentEventsOnce(): Promise<void> {
+  if (agentListenerStarted) return Promise.resolve();
+  agentListenerStarted = true;
+  return listenAgentEvents();
+}
+
+export function closeAgentPanel(): void {
+  persistAgentChat(true);
+  setState({ agentPanelOpen: false });
+}
+
+export function openAgentSettings(): void {
+  persistAgentChat(true);
+  setState({ agentSettingsOpen: true, agentPanelOpen: false, aiPanelOpen: false });
+}
+
+export function closeAgentSettings(): void {
+  setState({ agentSettingsOpen: false });
+}
+
+/** 保存 Agent 设置（只写设置文件，进程下次启动/重启时按新命令起）。 */
+export async function setAgentSettings(next: AgentSettings): Promise<void> {
+  const cleaned: AgentSettings = {
+    command: next.command.trim() || DEFAULT_AGENT.command,
+  };
+  settings = { ...settings, agent: cleaned };
+  setState({ agent: cleaned });
+  await saveSettings();
+}
+
+/** 刷新后端进程状态到 store（不启动进程）。 */
+export async function refreshAgentStatus(): Promise<AgentStatus | null> {
+  const status = await quiet(bridge.agentStatus());
+  if (status) {
+    agentRunId = status.runId || agentRunId;
+    setState({ agentStatus: status, agentBusy: status.busy });
+  }
+  return status ?? null;
+}
+
+/** 确保 Agent 进程与 ACP 会话已就绪（首次启动或换了库/命令时重启）。 */
+export async function ensureAgent(fresh = false): Promise<AgentStatus> {
+  const { agent, vault } = getState();
+  if (!vault) throw new Error("先打开一个库：Agent 的工作目录是库根");
+  const status = await bridge.agentStart({ command: agent.command, cwd: vault, fresh });
+  agentRunId = status.runId || agentRunId;
+  setState({ agentStatus: status });
+  await listenAgentEventsOnce();
+  return status;
+}
+
+/** 把一条用户消息发给 Agent；流式正文/思考/工具调用由事件推进 store。 */
+export async function agentSend(text: string): Promise<void> {
+  const ask = text.trim();
+  if (!ask) return;
+  if (getState().agentBusy) {
+    toast("Agent 正在回复，等它说完或先点停止");
+    return;
+  }
+  const { agentMessages } = getState();
+  const base = agentMessages.reduce((max, item) => Math.max(max, item.id), 0);
+  const userId = base + 1;
+  const replyId = base + 2;
+  setState({
+    agentMessages: [
+      ...agentMessages,
+      { id: userId, role: "user", content: ask },
+      { id: replyId, role: "assistant", content: "", streaming: true },
+    ],
+    agentBusy: true,
+    agentRunMessage: replyId,
+  });
+  agentReplyId = replyId;
+  persistAgentChat();
+  try {
+    const status = await ensureAgent();
+    const result = await bridge.agentPrompt(ask);
+    if (result.runId) agentRunId = result.runId;
+    if (getState().agentRunMessage === replyId) {
+      const current = getState().agentMessages.find((item) => item.id === replyId);
+      if (current?.streaming) {
+        if (result.stopReason === "cancelled") {
+          patchAgentMessage(replyId, { streaming: false, stopped: "已停止" });
+        } else {
+          patchAgentMessage(replyId, { streaming: false });
+        }
+      }
+      setState({ agentBusy: false, agentRunMessage: null });
+      persistAgentChat(true);
+      if (status.sessionId) {
+        setState({ agentStatus: { ...status, busy: false } });
+      }
+    }
+  } catch (err) {
+    const message = errorMessage(err);
+    if (getState().agentRunMessage === replyId) {
+      patchAgentMessage(replyId, {
+        streaming: false,
+        error: getState().agentMessages.find((item) => item.id === replyId)?.content.trim()
+          ? `回复中断：${message}`
+          : message,
+      });
+      setState({ agentBusy: false, agentRunMessage: null });
+    }
+    toast(`Agent 出错：${message}`);
+  } finally {
+    if (agentReplyId === replyId) agentReplyId = null;
+  }
+}
+
+/** 「停止」：让 Agent 取消当前这一轮，半截回复留在面板上。 */
+export function cancelAgent(): void {
+  const id = getState().agentRunMessage;
+  void bridge.agentCancel().catch((err) => {
+    toast(`停止失败：${errorMessage(err)}`);
+  });
+  if (id !== null) {
+    const current = getState().agentMessages.find((item) => item.id === id);
+    if (current?.streaming) {
+      patchAgentMessage(id, { streaming: false, stopped: "已停止" });
+    }
+    setState({ agentBusy: false, agentRunMessage: null });
+  }
+}
+
+/** 停掉 Agent 进程（换库、关闭面板后按需再起；保留对话记录）。 */
+export async function stopAgent(): Promise<void> {
+  await quiet(bridge.agentStop());
+  const status = getState().agentStatus;
+  if (status) setState({ agentStatus: { ...status, alive: false, busy: false } });
+  setState({ agentBusy: false, agentRunMessage: null });
+}
+
+/** 「清空对话」：清掉面板消息和本地存储，并重启 ACP 会话，别让旧上下文接着用。 */
+export async function clearAgentChat(): Promise<void> {
+  const key = getState().agentChatKey;
+  dropAgentChat(key, window.localStorage);
+  setState({ agentMessages: [], agentRunMessage: null, agentBusy: false });
+  await stopAgent();
+  await quiet(ensureAgent(true));
+}
+
+/** 把一条 Agent 回答插入当前笔记光标处 / 追加到文末 / 存成新笔记（复用 AI 写作的操作）。 */
+export function insertAgentOutput(markdown: string, keepOpen = true): boolean {
+  return insertAiOutput(markdown, keepOpen);
+}
+
+export function appendAgentAnswerToDoc(markdown: string, keepOpen = true): Promise<boolean> {
+  return appendAiAnswerToDoc(markdown, keepOpen);
+}
+
+export function saveAgentAnswerAsNote(markdown: string, keepOpen = true): Promise<string | null> {
+  return saveAiAnswerAsNote(markdown, keepOpen);
 }
 
 /* ── AI 整理笔记 ────────────────────────────────────────── */
@@ -4405,6 +4702,7 @@ const KEYMAP_RUNNERS: Record<string, (event: KeyboardEvent) => void> = {
   appearance: openAppearance,
   overview: () => void openOverview(),
   ai: openAiPanel,
+  agent: openAgentPanel,
   focus: toggleFocusMode,
   typewriter: toggleTypewriter,
   "zoom-in": () => zoomBy(1),
@@ -5212,6 +5510,21 @@ export function getCommands(): CommandItem[] {
       run: openAiSettings,
     },
     {
+      id: "agent-write",
+      group: "AI",
+      title: "Agent 对话…",
+      hint: keyHint("agent"),
+      keywords: "agent acp dsh 智能体 对话 工具",
+      run: openAgentPanel,
+    },
+    {
+      id: "agent-settings",
+      group: "AI",
+      title: "Agent 设置…",
+      keywords: "agent acp dsh 命令 智能体设置",
+      run: openAgentSettings,
+    },
+    {
       id: "memory-review",
       group: "记忆",
       title: "开始复习",
@@ -5902,6 +6215,7 @@ export function boot(): void {
       }
       initTheme();
       setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, translateEngine: settings.translateEngine, ai: settings.ai, aiSecrets });
+      setState({ agent: settings.agent });
       if (legacySecret && !legacySecretNeedsAttention) void saveSettings();
       if (legacySecretNeedsAttention) toast("旧版 AI 密钥还没搬进 Windows 凭据库；本次仍可用，但请检查凭据库后重新保存一次 AI 设置");
       try {
@@ -5921,6 +6235,8 @@ export function boot(): void {
       startGitAutoTimer();
       void quiet(bridge.onVaultChanged(onVaultChanged));
       void quiet(memory.onMemoryChanged(() => scheduleMemoryRefresh()));
+      // Agent 面板的事件订阅：面板打开后按需重启进程，平时不拉起子进程。
+      void listenAgentEventsOnce();
       try {
         await setupWindow();
       } catch (err) {
@@ -6123,7 +6439,7 @@ interface KnDebug {
     clearTurns: () => void;
     /** 整理当前笔记（验收脚本用）。 */
     organize: () => Promise<void>;
-    applyOrganize: (pick: OrganizePick) => Promise<boolean>;
+  applyOrganize: (pick: OrganizePick) => Promise<boolean>;
     dismissOrganize: () => void;
     /** 双语对照段落翻译（验收脚本用）：复用写作模型的接口与密钥。 */
     translate: (texts: string[], meta?: { title?: string; author?: string }) => Promise<string[]>;
@@ -6134,6 +6450,25 @@ interface KnDebug {
     setTranslateEngine: (engine: TranslateEngineId) => Promise<void>;
     /** 直接调免费翻译命令（验收脚本用）：验证引擎回退与错误文案，不经过写作模型。 */
     freeTranslate: (texts: string[], target: string, engine?: string) => Promise<{ translations: string[]; engine: string }>;
+  };
+  /** Agent 对话面板（验收脚本用）。 */
+  agent: {
+    open: () => void;
+    close: () => void;
+    openSettings: () => void;
+    settings: (next: AgentSettings) => Promise<void>;
+    state: () => { settings: AgentSettings; status: AgentStatus | null };
+    messages: () => AgentMessage[];
+    chatKey: () => string | null;
+    send: (text: string) => Promise<void>;
+    cancel: () => void;
+    stop: () => Promise<void>;
+    clear: () => Promise<void>;
+    start: (fresh?: boolean) => Promise<AgentStatus>;
+    status: () => Promise<AgentStatus | null>;
+    insert: (markdown: string) => boolean;
+    appendAnswer: (markdown: string) => Promise<boolean>;
+    saveAnswer: (markdown: string) => Promise<string | null>;
   };
   toggleFocusMode: () => void;
   toggleTypewriter: () => void;
@@ -6353,6 +6688,24 @@ window.__kn = {
     organize: aiOrganizeNote,
     applyOrganize: applyAiOrganize,
     dismissOrganize: dismissAiOrganize,
+  },
+  agent: {
+    open: openAgentPanel,
+    close: closeAgentPanel,
+    openSettings: openAgentSettings,
+    settings: setAgentSettings,
+    state: () => ({ settings: getState().agent, status: getState().agentStatus }),
+    messages: () => getState().agentMessages,
+    chatKey: () => getState().agentChatKey,
+    send: agentSend,
+    cancel: cancelAgent,
+    stop: stopAgent,
+    clear: clearAgentChat,
+    start: ensureAgent,
+    status: refreshAgentStatus,
+    insert: insertAgentOutput,
+    appendAnswer: appendAgentAnswerToDoc,
+    saveAnswer: saveAgentAnswerAsNote,
   },
   toggleFocusMode,
   toggleTypewriter,

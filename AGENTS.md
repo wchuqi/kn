@@ -82,3 +82,11 @@ node scripts/geometry-accept.mjs
 - 分工：产品行为写 `README.md`，决策与实测写 `PLAN.md`，规矩写这份文件，
   **我自己的记忆**（用户偏好、跨会话经验、工具环境、下次从哪继续）写 `memory/`。
 - 事实带出处（`文件:行号`），只写能复用的东西，不复述代码。
+
+## 十、分支与出包
+
+- 主分支是 `main`。新开发的功能一律从最新 `origin/main` 切**临时分支**（`feat/…` / `fix/…` / `ci/…` / `docs/…）再向 `main` 提 PR，不直接向 `main` 推功能提交；PR 描述走 `.github/pull_request_template.md`。
+- GitHub Actions 工作流 `.github/workflows/windows-setup.yml`（job `windows-amd64`）在 PR 到 `main`、push 到 `main`、手动触发时自动出 Windows AMD64 的 NSIS 安装包，产物 Artifact 名为 `kn-windows-amd64-setup`（含 `SHA256SUMS.txt`），先打通这一个平台。同一工作流的 `publish-release` job 只在 `main` 的 push / 手动运行且 `refs/heads/main` 时创建或更新 `v<package.json version>` 的 GitHub Release（附件为 `setup.exe` 与 `SHA256SUMS.txt`），PR 不发布 Release。
+- **仓库已公开，`main` 已启用 GitHub 服务端分支保护**：必须走 PR 才能合并（必需批准数为 0，自己可合并自己的 PR）、`windows-amd64` 状态检查必须通过且分支需与 `main` 同步、禁止强推与删除、管理员同样受约束、要求解决会话。不要绕过保护直推 `main`。改动 `.github/`、`build-setup.bat`、`package.json` 或 `src-tauri/tauri.conf.json` 时跑 `node scripts/ci-check.mjs`，并确认 PR 的 `windows-amd64` 检查为绿、Artifact 可下载且校验值对得上。
+- 仓库本地配置 `core.hooksPath .githooks`，`.githooks/pre-push` 拒绝直接向 `main` 推送提交（删除分支与 `KN_ALLOW_PUSH_MAIN=1` 当次显式绕过除外）；新克隆需执行一次 `git config core.hooksPath .githooks`。它只是本机防误推，不要绕过它直推 `main`，也不要把它说成服务端保护。
+- 不要把任何密钥、令牌或本地路径写进工作流；工作流默认权限保持只读（`contents: read`），只有 `publish-release` job 声明 `contents: write` + `actions: read` 用于发布 Release；action 固定版本标签，出包用 `pnpm package`（`tauri build` + `scripts/verify-setup.mjs` 的 NSIS CRC 校验），发布前重新校验下载包的 SHA256 与 CRC，不让构建或校验失败继续。

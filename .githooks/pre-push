@@ -1,0 +1,30 @@
+#!/bin/sh
+# KN：禁止直接向 main 推送提交。
+# 新功能从最新 origin/main 切临时分支，推送后向 main 提 PR，由 GitHub Actions 出包。
+# 仓库已公开并启用 GitHub 服务端分支保护；这里保留本地防误推补充。
+# 允许推送删除分支（如删除已合并的临时分支），以及仅在当次显式绕过：
+#   KN_ALLOW_PUSH_MAIN=1 git push origin main
+zero=0000000000000000000000000000000000000000
+blocked=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main)
+      if [ "$local_ref" = "(delete)" ] || [ "$local_sha" = "$zero" ]; then
+        continue
+      fi
+      if [ "${KN_ALLOW_PUSH_MAIN:-0}" = "1" ]; then
+        continue
+      fi
+      blocked=1
+      ;;
+  esac
+done
+if [ "$blocked" = "1" ]; then
+  echo "[pre-push] 不允许直接向 main 推送提交。" >&2
+  echo "[pre-push] 请从最新 origin/main 切临时分支并提 PR：" >&2
+  echo "  git switch -c feat/你的功能 origin/main" >&2
+  echo "  git push -u origin feat/你的功能" >&2
+  echo "[pre-push] 确需当次临时绕过：KN_ALLOW_PUSH_MAIN=1 git push ..." >&2
+  exit 1
+fi
+exit 0

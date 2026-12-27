@@ -32,7 +32,9 @@ tauri-plugin-notification = "2"
 keyring = { version = "3", features = ["windows-native"] }
 futures-util = "0.3"
 # 「停止生成」要在等网络回包的间隙也能醒过来看一眼标记，需要一个定时器。
-tokio = { version = "1", features = ["time", "macros"] }
+# Agent 面板要拉起 DeepSeek Harness（ACP over stdio）子进程并读写它的管道；
+# 「停止生成」要在等网络回包的间隙也能醒过来看一眼标记，需要一个定时器。
+tokio = { version = "1", features = ["time", "macros", "process"] }
 # 阅读收件箱（PLAN §110）：RSS/Atom 解析与网页正文抽取 → Markdown。
 roxmltree = "0.20"
 dom_smoothie = "0.20"
@@ -41,7 +43,7 @@ htmd = "0.8"
 regex = "1"
 # 阅读收件箱 P1（PLAN §115）：剪藏 Markdown 里的图片本地化，用 mdast 定位图片节点（延续 Sip web_clipper_images.rs 的做法）。
 markdown = "1.0"
-# 真人例句库（PLAN §117）：解压内嵌的 examples.json.gz（纯本地，不联网）。
+# 真人例句库（PLAN §118）：解压内嵌的 examples.json.gz（纯本地，不联网）。
 flate2 = "1"
 # 单词配图（PLAN §120）：解码生图接口返回的 b64_json。
 base64 = "0.21"

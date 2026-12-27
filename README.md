@@ -11,6 +11,22 @@ pnpm tauri dev          # 起窗口，前端热更新，改代码立刻生效
 
 `pnpm tauri dev` 是日常写代码用的：编辑器、界面、样式改完保存就热更新，不用重新打包。
 
+### 分支与 PR 流程
+
+主分支是 `main`，后续新开发的功能都从最新 `origin/main` 切**临时分支**（`feat/…`、`fix/…`、`ci/…`、`docs/…`），提交后向 `main` 提交 Pull Request，由 GitHub Actions 自动出 Windows AMD64 安装包；不要直接向 `main` 推功能提交。
+
+```bash
+git fetch origin
+git switch -c feat/你的功能 origin/main    # 从最新 main 切临时分支
+# …开发、本地验收、提交…
+git push -u origin feat/你的功能
+# 在 GitHub 上向 main 提交 PR；等 windows-amd64 绿灯后合并（配置了 Delete branch on merge，合并后远端临时分支自动删除）
+git switch main
+git pull --ff-only origin main
+```
+
+PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + 自动出包验证）。`main` 分支在仓库设置里已开启合并后删除分支；**仓库已公开，`main` 已启用 GitHub 服务端分支保护**：必须通过 PR 合并（必需批准数为 0，自己可合并自己的 PR）、`windows-amd64` 状态检查必须通过且分支需与 `main` 同步、禁止强推与删除、管理员同样受约束、要求解决会话。作为本机补充，仓库把 `core.hooksPath` 指到 `.githooks`，其中的 `.githooks/pre-push` 会拒绝向 `main` 推送提交（推送删除分支、以及当次显式 `KN_ALLOW_PUSH_MAIN=1 git push …` 仍放行）；新克隆后执行一次 `git config core.hooksPath .githooks` 即可生效（脚本钩子只在本地拦误推，不替代 GitHub 服务端保护；`git push --no-verify` 可绕开本地钩子，但服务端保护仍会拦截直推）。动作权限已设为只读（`contents: read`），工作流不需要也不应存放任何密钥。
+
 `memory/` 是代理（AI 协作方）自己的长期记忆库，用 KN 打开即可：入口是 `memory/index.md`，
 里面分用户、项目、决策、踩坑、日志几类，用双链串起来。它不参与打包，只是工作区里的一份普通笔记库。
 
@@ -90,6 +106,7 @@ pnpm tauri dev          # 起窗口，前端热更新，改代码立刻生效
 | 在所有文档中查找和替换 | `Ctrl+Shift+R` |
 | 侧栏 / 右侧面板 | `Ctrl+B` / `Ctrl+\` |
 | 外观设置 / 记忆总览 / AI 面板 | `Ctrl+,` / `Ctrl+Shift+M` / `Ctrl+J` |
+| Agent 面板 | `Ctrl+Shift+A`（可改） |
 | 专注模式 / 打字机模式 | `F8` / `F9` |
 | 放大页面 / 缩小页面 / 重置页面缩放 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | 下一个文档 | `Ctrl+Tab`（加 `Shift` 反向） |
@@ -248,6 +265,26 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 产物：`src-tauri/target/release/bundle/nsis/KN_0.1.0_x64-setup.exe`
 
+### GitHub Actions 自动出包（Windows AMD64）
+
+工作流 `.github/workflows/windows-setup.yml` 的 job `windows-amd64` 在 `windows-latest`（x64）上运行，触发条件：
+
+- 向 `main` 提 Pull Request（`pull_request`，PR 页面能看到检查）；
+- 推送到 `main`（`push`，合并后验证主干）；
+- 手动 `workflow_dispatch`。
+
+步骤：检出 → `pnpm/action-setup@v6.1.1`（pnpm 12.8.1）→ `actions/setup-node@v7.2.0`（Node 22）→ `dtolnay/rust-toolchain@v1`（Rust 1.96.1 MSVC）→ `Swatinem/rust-cache@v2.9.3`（Cargo 缓存）→ `pnpm install --frozen-lockfile` → `pnpm package`（`tauri build` 出 NSIS + `scripts/verify-setup.mjs` 校验 CRC）→ 复制到 `src-tauri/target/ci-artifact/windows-amd64/`、生成 `SHA256SUMS.txt`、写运行摘要 → `actions/upload-artifact@v7.0.2` 上传 Artifact `kn-windows-amd64-setup`（保留 30 天，找不到安装包直接失败）。所有 action 固定在上面的版本标签，构建 job 权限只有 `contents: read`（发布 job 的权限见下），没有使用任何 secrets；`CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 沿用本机踩坑后的编译参数。
+
+**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.1.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
+
+下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；仓库已公开，无需登录即可下载）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
+
+2026-12-27 首次实跑（PR #1 / PR #2 与两次合并后的 `main` push）：首次 PR 无 Cargo 缓存约 15.5 分钟，命中缓存后约 5 分钟，合并到 `main` 后的 push 运行均成功（无缓存约 12.5 分钟、缓存约 5 分钟）。下载的 `KN_0.1.0_x64-setup.exe` 与 `SHA256SUMS.txt` 一致，`scripts/verify-setup.mjs` 校验通过。实测记录（运行号、产物大小、SHA256、CRC）见 `PLAN.md` §127。
+
+2026-12-27 GitHub Release 实跑（PLAN §128）：PR #4 合并为 `main` 的 `86042ef` 后，main 运行 [52133049841](https://github.com/wchuqi/kn/actions/runs/52133049841) 的 `publish-release` job 成功，GitHub Releases 出现 [KN v0.1.0](https://github.com/wchuqi/kn/releases/tag/v0.1.0)（id `499725852`、latest），附件 `KN_0.1.0_x64-setup.exe`（33,673,489 字节，SHA256 `e46b9c239869b379788ca97e059a0019b811d26277553b9d5e4156330cd0c475`）与 `SHA256SUMS.txt`；从资产 API 下载后本机 `Get-FileHash` 与 `SHA256SUMS.txt` 一致，`scripts/verify-setup.mjs` 校验通过（CRC `0xc4b7ed4d`）。PR #4 的运行 [52132299005](https://github.com/wchuqi/kn/actions/runs/52132299005) 只跑 `windows-amd64`（success），`publish-release` 为 skipped，确认 PR 阶段不发布 Release。
+
+`.github/pull_request_template.md` 的「自动出包验证」要求 PR 作者确认 `windows-amd64` 绿灯、下载并核对校验值；`node scripts/ci-check.mjs` 检查工作流、PR 模板、工具链版本、产物名与文档是否仍一致。
+
 - 首次构建要编译全部 Rust 依赖，约 2–3 分钟；之后只改前端或 `src/` 时约 10–15 秒（依赖都在缓存里，只重编 `kn` 这一个 crate 并重新打 NSIS）。
 - 只改前端时，`pnpm build` 本身只要 1–2 秒；慢的是把 `dist` 嵌进二进制再链接，外加 NSIS 压缩。
 - 每次打包结束都会校验 setup.exe 的 NSIS CRC；如果安装包被截断、并发打包或杀毒软件改动，命令会直接报错，不会留下看似正常但双击提示 `NSIS Error` 的坏包。
@@ -298,6 +335,17 @@ opt-level = 3
 
 **免费翻译引擎**：在「AI 设置」的「翻译引擎」下拉里，除默认的「写作模型」外，还可选 `免费翻译 · 自动回退` 与六个免密钥端点（哔哩哔哩 Index 翻译模型、微软、Google2、谷歌直连、Yandex、DeepL）。选免费引擎后，阅读收件箱的双语对照与划词翻译不再调用写作模型，未配置写作模型也能翻；按「首选 → 其余端点依次兜底」的顺序自动换下一个，某个端点失败后冷却 300 秒、下一轮跳过，显式选择的端点仍会先试一次；全部失败时在界面上显示中文原因（如「微软翻译返回数量不匹配」「谷歌翻译返回 500」）。要翻译的文字会发到对应服务商，不需要填密钥；六个端点地址都可用环境变量 `KN_FREE_TRANSLATE_<BILIBILI|MICROSOFT|GOOGLE2|GOOGLE|YANDEX|DEEPL>_URL` 覆盖，验收时据此指向本机 mock 服务器。规则直接改编自 Sip 的 `translate.rs` / 翻译端点实现。
 
+## Agent（DeepSeek Harness ACP）
+
+除了上面这套自带的写作对话，KN 右侧还有一列 **Agent 面板**（快捷键 `Ctrl+Shift+A`，标题栏「更多」→「Agent 对话」，命令面板搜「Agent」也能开）。它不自己实现对话循环，而是把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 当子进程拉起来，通过 **Agent Client Protocol（ACP）** 的标准输入输出跟它说话：KN 负责界面、会话记录和把回答写进笔记，推理、工具、权限、模型路由都交给 Harness 自己的 profile 决定。默认命令是 `dsh --profile acp`，在 **更多菜单 → Agent 设置…** 里可以改成别的可执行程序与参数（进程以当前库根目录为工作目录启动）。
+
+- 面板里每一轮按「问—答」排：回答正文流式拼出来，模型的思考过程收在可展开的「思考过程」里，工具调用列成一排状态 chip（标题取自 Agent 的工具名如 `read`，状态显示「进行中 / 已完成 / 失败」；后续更新只带状态、不带标题时沿用原名，不会被覆盖成兜底文案）；`Esc` 收起，`Control+Enter` 发送。回复下面可以直接「插入到光标处」或「存为笔记」。
+- 生成中「发送」变成**停止**：点一下先发 `session/cancel`，不等就绪再直接收掉子进程，半截回答留在面板里标「已停止」；Agent 进程自己崩了就标「Agent 进程已退出」并回到「未连接」，下一条消息会自动重新拉起进程、开新会话。
+- 对话按库存在本地（`kn.agent-chat.v1:` 前缀的 key，最多 80 条、单条 2 万字符），关掉面板、切库、重启应用后再打开还在；「清空对话」会删掉记录并重开会话。面板顶部状态行显示「已连接 · agentName agentVersion」或「未连接」。
+- Agent 的模型、密钥、沙箱都沿用 Harness 的 profile（默认 `~/.dsh/profiles/acp`），**KN 的设置文件不存模型密钥**，只存启动命令 `agent.command`。权限请求由 KN 自动应答「允许一次」（profile 里没配到对应选项时答取消）。
+- 协议细节：`initialize`（protocolVersion 1，声明不支持 fs / terminal）→ `session/new` → `session/prompt`，`session/update` 的 `agent_message_chunk` / `agent_thought_chunk` / `tool_call(_update)` / `usage_update` 转成前端事件；Rust 侧在 `src-tauri/src/agent.rs`，前端在 `src/lib/agent.ts` 与 `src/components/AgentPanel.tsx`。
+- 能力边界（照 Harness ACP 的现状）：ACP 只推正文与思考、工具调用是「有没有 / 状态」，看不到逐字增量与工具参数；`session/prompt` 一次只允许一轮进行中；KN 不把当前笔记正文自动塞进提示词——要让 Agent 读笔记，就把它当工作目录里的文件（工具能访问）。旧的手写 AI 写作面板原样保留，互不干扰。
+
 ## 冒烟测试
 
 ```bash
@@ -321,6 +369,8 @@ node scripts/m3-accept.mjs
 node scripts/m4-accept.mjs
 node scripts/m5-accept.mjs
 node scripts/ai-accept.mjs     # 起一个本机假接口扮模型，不用真的密钥
+node scripts/agent-check.mjs   # Agent 事件的纯函数自检（消息归并、思考、工具、中断与退出标记、本地存储）
+node scripts/agent-accept.mjs  # Agent 面板真窗口验收（假 ACP 起停 / 流式 / 工具 / 停止 / 退出重启 / 设置落盘 / 对话持久化，27 项；加 KN_AGENT_ACCEPT_REAL=1 再跑真实 dsh --profile acp：回「好」、多轮记忆、工具读工作目录里的笔记、标题保留、生成中停止后再发）
 node scripts/organize-check.mjs   # 「整理笔记」的纯函数自检（解析、frontmatter 读写），不用起窗口
 node scripts/workspaces-accept.mjs
 node scripts/git-check.mjs         # 版本管理（Git）纯函数自检：配置校验 / 归一 / 按库存取 / 已有仓库推断默认（5 分钟、origin、分支）、自动提交计时、提交说明与前后端接线（102 项）
@@ -355,6 +405,8 @@ node scripts/vocab-apkg-check.mjs # 生词导出 Anki 牌组包纯计算自检�
 node scripts/vocab-apkg-accept.mjs # 生词导出 Anki 牌组包真窗口验收：本机解包独立校验 ZIP / CRC / SQLite schema 11 / 笔记与卡片、空词库报错不落盘、空路径报错、自动补 `.apkg`、状态行回显、改牌组后包内牌组名变化、重复导出与 GUID、导出全程 0 外部请求（38 项；KN_EXE=1 连已启动的调试版）
 node scripts/free-translate-check.mjs # 免费翻译引擎纯计算自检：六端点协议常量与请求体、回退顺序与 300 秒冷却、环境变量覆盖、错误文案、Rust 单测与前后端接线、设置持久化、无新增依赖（25 项）
 node scripts/free-translate-accept.mjs # 免费翻译引擎真窗口验收：本机 mock 六个端点与文章站点，设置面板选项 / 持久化、六端点协议逐项校验、首选失败自动回退与冷却跳过、中文选区译英文、划词回退、错误与重试、未配置写作模型仍可用、0 外部请求、无控制台错误（55 项；KN_EXE=1 连已启动的调试版）
+
+node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 
 # 改了前端、Rust 没动时，可以用现成的 debug exe 跑 m5，省一次编译：
 KN_EXE=1 node scripts/m5-accept.mjs

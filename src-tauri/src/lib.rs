@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+mod agent;
 mod ai;
 mod translate;
 mod git;
@@ -848,6 +849,7 @@ pub fn run() {
         .manage(memory::MemoryState::new())
         .manage(ai::AiCancel::default())
         .manage(global_shortcuts::GlobalShortcutsState::default())
+        .manage(agent::AgentState::default())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -948,7 +950,12 @@ pub fn run() {
             global_shortcuts::global_show_main_window,
             global_shortcuts::global_toggle_main_window,
             global_shortcuts::global_toggle_vocab_window,
-            global_shortcuts::global_window_state
+            global_shortcuts::global_window_state,
+            agent::agent_start,
+            agent::agent_status,
+            agent::agent_prompt,
+            agent::agent_cancel,
+            agent::agent_stop
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

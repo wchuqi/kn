@@ -24,6 +24,12 @@ import {
   type AiTurn,
   type TranslateEngineId,
 } from "./ai";
+import {
+  DEFAULT_AGENT,
+  type AgentMessage,
+  type AgentSettings,
+  type AgentStatus,
+} from "./agent";
 import { DEFAULT_SETTINGS } from "./memory";
 import type { Accent, EditorWidth, ThemeMode } from "./theme";
 import { DEFAULT_SPACE, type SpaceTheme } from "./spaceTheme";
@@ -208,6 +214,22 @@ export interface AppState {
   aiSettingsOpen: boolean;
   /** 写作时的 AI 面板是否打开。 */
   aiPanelOpen: boolean;
+  /** Agent（ACP 子进程，DeepSeek Harness）的启动命令，跟库无关，存在设置文件里。 */
+  agent: AgentSettings;
+  /** Agent 面板是否打开。 */
+  agentPanelOpen: boolean;
+  /** Agent 设置对话框是否打开。 */
+  agentSettingsOpen: boolean;
+  /** Agent 进程当前状态；没启动过时是 null。 */
+  agentStatus: AgentStatus | null;
+  /** Agent 面板里的对话：按库各存一份。 */
+  agentMessages: AgentMessage[];
+  /** 当前对话存在 localStorage 里的 key（库路径）；没打开库时是 null。 */
+  agentChatKey: string | null;
+  /** Agent 正在生成的那一条：true 时面板显示「停止」。 */
+  agentBusy: boolean;
+  /** 正在生成的那一条回答的 id（用来过滤旧 run 的事件）。 */
+  agentRunMessage: number | null;
   /** 打开 AI 面板那一刻的上下文：选中的内容、光标前的内容。 */
   aiContext: AiContext;
   /** 面板里这个会话聊过的轮次（用户要求 + 模型回复），只在面板这次打开期间存在。 */
@@ -371,6 +393,14 @@ const initialState: AppState = {
   aiSecrets: { ...EMPTY_AI_SECRETS },
   aiSettingsOpen: false,
   aiPanelOpen: false,
+  agent: DEFAULT_AGENT,
+  agentPanelOpen: false,
+  agentSettingsOpen: false,
+  agentStatus: null,
+  agentMessages: [],
+  agentChatKey: null,
+  agentBusy: false,
+  agentRunMessage: null,
   aiContext: emptyAiContext(),
   aiTurns: [],
   aiMessages: [],
