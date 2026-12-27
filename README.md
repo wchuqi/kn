@@ -201,7 +201,7 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
 
-2026-12-27 首次实跑：PR #1 的 `windows-amd64` 成功，首次无 Cargo 缓存约 15.5 分钟、命中缓存后约 5 分钟；合并到 `main` 后由 push 再次运行成功（无缓存约 12.5 分钟）。下载的 `KN_0.1.0_x64-setup.exe` 与 `SHA256SUMS.txt` 一致，`scripts/verify-setup.mjs` 校验通过。实测记录（运行号、产物大小、SHA256、CRC）见 `PLAN.md` §116。
+2026-12-27 首次实跑（PR #1 / PR #2 与两次合并后的 `main` push）：首次 PR 无 Cargo 缓存约 15.5 分钟，命中缓存后约 5 分钟，合并到 `main` 后的 push 运行均成功（无缓存约 12.5 分钟、缓存约 5 分钟）。下载的 `KN_0.1.0_x64-setup.exe` 与 `SHA256SUMS.txt` 一致，`scripts/verify-setup.mjs` 校验通过。实测记录（运行号、产物大小、SHA256、CRC）见 `PLAN.md` §116。
 
 `.github/pull_request_template.md` 的「自动出包验证」要求 PR 作者确认 `windows-amd64` 绿灯、下载并核对校验值；`node scripts/ci-check.mjs` 检查工作流、PR 模板、工具链版本、产物名与文档是否仍一致。
 
