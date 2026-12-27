@@ -207,8 +207,17 @@ check(
   readme.includes(workflowPath) && readme.includes("windows-amd64") && readme.includes("kn-windows-amd64-setup") && readme.includes("SHA256SUMS.txt") && readme.includes("scripts/ci-check.mjs"),
 );
 check(
-  "README 与 AGENTS 都记录当前私有仓库计划不支持服务端分支保护",
-  readme.includes("服务端分支保护") && agents.includes("服务端分支保护"),
+  "README 与 AGENTS 都记录仓库已公开且 main 已启用服务端分支保护（required check windows-amd64）",
+  readme.includes("服务端分支保护") &&
+    readme.includes("仓库已公开") &&
+    readme.includes("windows-amd64") &&
+    agents.includes("服务端分支保护") &&
+    agents.includes("仓库已公开") &&
+    agents.includes("windows-amd64"),
+);
+check(
+  "README 写明公开仓库下载 Release 无需登录，不再保留私有仓库需登录的旧说法",
+  readme.includes("无需登录") && !readme.includes("私有仓库需登录"),
 );
 check(
   "AGENTS 新增「分支与出包」规矩并引用工作流、PR 模板、ci-check",

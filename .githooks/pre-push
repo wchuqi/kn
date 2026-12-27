@@ -1,7 +1,7 @@
 #!/bin/sh
 # KN：禁止直接向 main 推送提交。
 # 新功能从最新 origin/main 切临时分支，推送后向 main 提 PR，由 GitHub Actions 出包。
-# 当前私有仓库（GitHub Free）不能设置服务端分支保护，这里在本地补一道防误推。
+# 仓库已公开并启用 GitHub 服务端分支保护；这里保留本地防误推补充。
 # 允许推送删除分支（如删除已合并的临时分支），以及仅在当次显式绕过：
 #   KN_ALLOW_PUSH_MAIN=1 git push origin main
 zero=0000000000000000000000000000000000000000
