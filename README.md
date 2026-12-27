@@ -201,9 +201,11 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 **GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.1.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
 
-下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
+下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；私有仓库需登录仓库账号）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
 
 2026-12-27 首次实跑（PR #1 / PR #2 与两次合并后的 `main` push）：首次 PR 无 Cargo 缓存约 15.5 分钟，命中缓存后约 5 分钟，合并到 `main` 后的 push 运行均成功（无缓存约 12.5 分钟、缓存约 5 分钟）。下载的 `KN_0.1.0_x64-setup.exe` 与 `SHA256SUMS.txt` 一致，`scripts/verify-setup.mjs` 校验通过。实测记录（运行号、产物大小、SHA256、CRC）见 `PLAN.md` §116。
+
+2026-12-27 GitHub Release 实跑（PLAN §117）：PR #4 合并为 `main` 的 `86042ef` 后，main 运行 [52133049841](https://github.com/wchuqi/kn/actions/runs/52133049841) 的 `publish-release` job 成功，GitHub Releases 出现 [KN v0.1.0](https://github.com/wchuqi/kn/releases/tag/v0.1.0)（id `499725852`、latest），附件 `KN_0.1.0_x64-setup.exe`（33,673,489 字节，SHA256 `e46b9c239869b379788ca97e059a0019b811d26277553b9d5e4156330cd0c475`）与 `SHA256SUMS.txt`；从资产 API 下载后本机 `Get-FileHash` 与 `SHA256SUMS.txt` 一致，`scripts/verify-setup.mjs` 校验通过（CRC `0xc4b7ed4d`）。PR #4 的运行 [52132299005](https://github.com/wchuqi/kn/actions/runs/52132299005) 只跑 `windows-amd64`（success），`publish-release` 为 skipped，确认 PR 阶段不发布 Release。
 
 `.github/pull_request_template.md` 的「自动出包验证」要求 PR 作者确认 `windows-amd64` 绿灯、下载并核对校验值；`node scripts/ci-check.mjs` 检查工作流、PR 模板、工具链版本、产物名与文档是否仍一致。
 
