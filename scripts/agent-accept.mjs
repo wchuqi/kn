@@ -226,6 +226,67 @@ try {
     }));
     const realReply = realState.messages[realState.messages.length - 1];
     check("真实 DeepSeek Harness（dsh --profile acp）回复成功", realState.status?.alive && realState.status?.agentName?.includes("deepseek") && Boolean(realReply?.content?.trim()), JSON.stringify({ name: realState.status?.agentName, content: realReply?.content?.slice(0, 80), error: realReply?.error }));
+
+    // 多轮上下文：同一个 ACP 会话里第二轮要记得第一轮的字。
+    await sendAndWait(page, "我上一条让你回复的是哪个字？只回复那个字，不要解释。", 180000);
+    const turn2 = await page.evaluate(() => window.__kn.agent.messages());
+    const turn2Reply = turn2[turn2.length - 1];
+    check("真实 DSH 第二轮记得上一轮的字", Boolean(turn2Reply?.content?.includes("好")), JSON.stringify({ content: turn2Reply?.content?.slice(0, 80), error: turn2Reply?.error }));
+
+    // 工具调用：让真实 Agent 读库里的 笔记.md（会走 tool_call / tool_call_update 与权限应答）。
+    await sendAndWait(page, "请用你的文件工具读取当前工作目录下的 笔记.md，然后一字不差地告诉我「第一段」冒号后面那句话是什么。只回答那句话。", 240000);
+    const turn3 = await page.evaluate(() => window.__kn.agent.messages());
+    const turn3Reply = turn3[turn3.length - 1];
+    check(
+      "真实 DSH 工具调用读到笔记内容",
+      (turn3Reply?.content?.includes("间隔重复") || turn3Reply?.content?.includes("记忆曲线")) && Array.isArray(turn3Reply?.tools) && turn3Reply.tools.length > 0,
+      JSON.stringify({ content: turn3Reply?.content?.slice(0, 80), tools: turn3Reply?.tools, error: turn3Reply?.error }),
+    );
+    check(
+      "真实 DSH 工具标题保留（不被更新事件覆盖成兜底文案）",
+      Boolean(turn3Reply?.tools?.some((tool) => tool.title && tool.title !== "工具调用")),
+      JSON.stringify(turn3Reply?.tools?.map((tool) => tool.title)),
+    );
+
+    // 生成中停止：长任务发出去后点停止，半截回复标为已停止，进程仍可继续用。
+    const beforeStop = await page.evaluate(() => window.__kn.agent.messages().length);
+    await page.fill(".kn-agent-input", "请用中文写一篇不少于 2000 字的散文，主题是秋天，分十个自然段，每段都要长。");
+    await page.locator(".kn-agent-input").press("Control+Enter");
+    await page.waitForFunction(
+      (n) => {
+        const messages = window.__kn.agent.messages();
+        return messages.length >= n + 2 && messages[messages.length - 1].streaming;
+      },
+      beforeStop,
+      { timeout: 60000 },
+    );
+    await sleep(2500);
+    await page.click(".kn-agent-stop");
+    await page.waitForFunction(
+      () => {
+        const messages = window.__kn.agent.messages();
+        const last = messages[messages.length - 1];
+        return Boolean(last) && last.role === "assistant" && !last.streaming;
+      },
+      null,
+      { timeout: 10000 },
+    );
+    const stoppedReal = await page.evaluate(() => window.__kn.agent.messages());
+    const stoppedRealReply = stoppedReal[stoppedReal.length - 1];
+    check("真实 DSH 生成中停止后标为已停止", stoppedRealReply?.stopped === "已停止" && !stoppedRealReply.streaming, JSON.stringify({ stopped: stoppedRealReply?.stopped, contentLen: stoppedRealReply?.content?.length }));
+    await page.waitForFunction(
+      async () => {
+        const status = await window.__kn.agent.status();
+        return Boolean(status) && !status.busy;
+      },
+      null,
+      { timeout: 20000 },
+    );
+    await sendAndWait(page, "只回复两个字：继续", 180000);
+    const afterCancel = await page.evaluate(() => window.__kn.agent.messages());
+    const afterCancelReply = afterCancel[afterCancel.length - 1];
+    check("真实 DSH 停止后还能接着发", Boolean(afterCancelReply?.content?.includes("继续")), JSON.stringify({ content: afterCancelReply?.content?.slice(0, 80), error: afterCancelReply?.error }));
+
     await page.evaluate((cmd) => window.__kn.agent.settings({ command: cmd }), FAKE_COMMAND);
   }
 

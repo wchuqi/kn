@@ -168,6 +168,13 @@ const base = [
   check("toolCallId 是对象也能当 key，空标题有兜底", next4[1].tools?.[0].id === "obj-1" && next4[1].tools[0].title === "工具调用");
   const next5 = applyAgentEvent(base, { kind: "tool", runId: 1, title: "无 id 工具", status: "pending" });
   check("没有 toolCallId 用序号兜底", next5[1].tools?.[0].id === "tool-1");
+  const next6 = applyAgentEvent(next, { kind: "tool", runId: 1, title: null, status: "completed", toolCallId: "c1" });
+  check(
+    "更新事件没带标题时沿用原标题（真实 DSH 的 tool_call_update）",
+    next6[1].tools?.length === 1 && next6[1].tools[0].title === "读文件" && next6[1].tools[0].status === "completed",
+  );
+  const next7 = applyAgentEvent(next, { kind: "tool", runId: 1, status: null, toolCallId: "c1" });
+  check("更新事件没带状态时沿用原状态", next7[1].tools?.[0].status === "pending" && next7[1].tools?.[0].title === "读文件");
 }
 {
   const withText = applyAgentEvent(base, { kind: "chunk", runId: 1, text: "写到一半" });

@@ -255,16 +255,31 @@ fn forward_update(app: &AppHandle, run_id: u64, params: Value) {
             );
         }
         "tool_call" | "tool_call_update" => {
+            let (title, status) = tool_fields(update);
             emit_event(
                 app,
                 json!({"kind": "tool", "runId": run_id, "sessionId": session,
-                       "title": update.get("title").and_then(Value::as_str).unwrap_or("工具调用"),
-                       "status": update.get("status").and_then(Value::as_str).unwrap_or(""),
+                       "title": title,
+                       "status": status,
                        "toolCallId": update.get("toolCallId").cloned().unwrap_or(Value::Null)}),
             );
         }
         _ => {}
     }
+}
+
+/// 工具调用更新里可能不带 `title`（真实 DeepSeek Harness 的 `tool_call_update`
+/// 只带 `status` 与 `content`）。这里只取确实存在的字段，缺的留空交给前端沿用旧值，
+/// 别用「工具调用」把 `tool_call` 里的 `read` / `write` 标题覆盖掉。
+fn tool_fields(update: &Value) -> (Option<String>, Option<String>) {
+    let field = |name: &str| {
+        update
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    (field("title"), field("status"))
 }
 
 async fn handle_line(app: &AppHandle, conn: &Conn, line: &str, run_id: u64) {
@@ -751,5 +766,15 @@ mod tests {
         assert!(value.get("runId").is_some());
         assert!(value.get("configOptions").is_some());
         assert!(value.get("sessionId").is_some());
+    }
+
+    #[test]
+    fn tool_update_without_title_leaves_it_empty_for_frontend_to_keep() {
+        let update = json!({"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed"});
+        assert_eq!(tool_fields(&update), (None, Some("completed".to_string())));
+        let created = json!({"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "read", "status": "in_progress"});
+        assert_eq!(tool_fields(&created), (Some("read".to_string()), Some("in_progress".to_string())));
+        let empty = json!({"title": "", "status": ""});
+        assert_eq!(tool_fields(&empty), (None, None));
     }
 }

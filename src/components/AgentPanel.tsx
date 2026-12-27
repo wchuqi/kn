@@ -87,6 +87,14 @@ function renderBlocks(text: string): React.ReactNode[] {
 }
 
 /** 一条 assistant 回复：正文、折叠的思考过程、工具调用、终止说明与错误。 */
+const TOOL_STATUS_TEXT: Record<string, string> = {
+  pending: "等待",
+  in_progress: "进行中",
+  completed: "已完成",
+  failed: "失败",
+  cancelled: "已取消",
+};
+
 function ReplyBody({ message }: { message: AgentMessage }) {
   const empty = !message.content && !message.streaming && !message.error;
   return (
@@ -107,7 +115,7 @@ function ReplyBody({ message }: { message: AgentMessage }) {
           {message.tools.map((tool, index) => (
             <span key={index} className="kn-agent-tool" title={tool.title}>
               {tool.title}
-              {tool.status ? ` · ${tool.status}` : ""}
+              {tool.status ? ` · ${TOOL_STATUS_TEXT[tool.status] ?? tool.status}` : ""}
             </span>
           ))}
         </div>

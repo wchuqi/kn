@@ -45,7 +45,7 @@ export type AgentEvent =
   | { kind: "chunk"; runId: number; sessionId?: string; text: string }
   | { kind: "thought"; runId: number; sessionId?: string; text: string }
   | { kind: "usage"; runId: number; sessionId?: string; used: unknown; size: unknown }
-  | { kind: "tool"; runId: number; sessionId?: string; title: string; status: string; toolCallId?: unknown }
+  | { kind: "tool"; runId: number; sessionId?: string; title?: string | null; status?: string | null; toolCallId?: unknown }
   | { kind: "permission"; runId: number; optionId: string | null; toolCall?: unknown }
   | { kind: "stderr"; runId: number; line: string }
   | { kind: "exit"; runId: number; reason: string };
@@ -216,7 +216,12 @@ export function applyAgentEvent(messages: AgentMessage[], event: AgentEvent): Ag
     const id = toolIdOf(event.toolCallId) || `tool-${(last.tools?.length ?? 0) + 1}`;
     const tools = last.tools ? last.tools.slice() : [];
     const existing = tools.findIndex((tool) => tool.id === id);
-    const nextTool = { id, title: event.title || "工具调用", status: event.status || "" };
+    const previous = existing >= 0 ? tools[existing] : undefined;
+    // 真实 DeepSeek Harness 的 tool_call_update 不带 title：沿用 tool_call 里的标题，
+    // 只有第一次出现且没有标题时才用兜底文案。
+    const title = (typeof event.title === "string" && event.title) || previous?.title || "工具调用";
+    const status = (typeof event.status === "string" && event.status) || previous?.status || "";
+    const nextTool = { id, title, status };
     if (existing >= 0) tools[existing] = nextTool;
     else tools.push(nextTool);
     return patch({ ...last, tools });
