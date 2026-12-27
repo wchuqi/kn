@@ -25,7 +25,7 @@ git switch main
 git pull --ff-only origin main
 ```
 
-PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + 自动出包验证）。`main` 分支在仓库设置里已开启合并后删除分支；**服务端分支保护 / rulesets 在当前私有仓库计划（GitHub Free）上不可用**（GitHub API 返回 403：「Upgrade to GitHub Pro or make this repository public to enable this feature」），所以「必须走 PR、禁止直接推 main」目前靠本流程与 PR 清单约束，而不是 GitHub 强制拦截。作为本机补充，仓库把 `core.hooksPath` 指到 `.githooks`，其中的 `.githooks/pre-push` 会拒绝向 `main` 推送提交（推送删除分支、以及当次显式 `KN_ALLOW_PUSH_MAIN=1 git push …` 仍放行）；新克隆后执行一次 `git config core.hooksPath .githooks` 即可生效（脚本钩子只在本地拦误推，不替代 GitHub 服务端保护；`git push --no-verify` 同样可绕开）。若将来升级到 GitHub Pro 或改为公开仓库，可在 Settings → Branches / Rules 给 `main` 加：需要 PR、状态检查 `windows-amd64`、禁止强推与删除。动作权限已设为只读（`contents: read`），工作流不需要也不应存放任何密钥。
+PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + 自动出包验证）。`main` 分支在仓库设置里已开启合并后删除分支；**仓库已公开，`main` 已启用 GitHub 服务端分支保护**：必须通过 PR 合并（必需批准数为 0，自己可合并自己的 PR）、`windows-amd64` 状态检查必须通过且分支需与 `main` 同步、禁止强推与删除、管理员同样受约束、要求解决会话。作为本机补充，仓库把 `core.hooksPath` 指到 `.githooks`，其中的 `.githooks/pre-push` 会拒绝向 `main` 推送提交（推送删除分支、以及当次显式 `KN_ALLOW_PUSH_MAIN=1 git push …` 仍放行）；新克隆后执行一次 `git config core.hooksPath .githooks` 即可生效（脚本钩子只在本地拦误推，不替代 GitHub 服务端保护；`git push --no-verify` 可绕开本地钩子，但服务端保护仍会拦截直推）。动作权限已设为只读（`contents: read`），工作流不需要也不应存放任何密钥。
 
 `memory/` 是代理（AI 协作方）自己的长期记忆库，用 KN 打开即可：入口是 `memory/index.md`，
 里面分用户、项目、决策、踩坑、日志几类，用双链串起来。它不参与打包，只是工作区里的一份普通笔记库。
@@ -201,7 +201,7 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 **GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.1.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
 
-下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；私有仓库需登录仓库账号）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
+下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；仓库已公开，无需登录即可下载）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
 
 2026-12-27 首次实跑（PR #1 / PR #2 与两次合并后的 `main` push）：首次 PR 无 Cargo 缓存约 15.5 分钟，命中缓存后约 5 分钟，合并到 `main` 后的 push 运行均成功（无缓存约 12.5 分钟、缓存约 5 分钟）。下载的 `KN_0.1.0_x64-setup.exe` 与 `SHA256SUMS.txt` 一致，`scripts/verify-setup.mjs` 校验通过。实测记录（运行号、产物大小、SHA256、CRC）见 `PLAN.md` §116。
 
