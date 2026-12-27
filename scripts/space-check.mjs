@@ -737,7 +737,7 @@ check(
     controllerFreshSrc.includes("if (icon) spaceIcons[path] = icon;") &&
     controllerFreshSrc.includes("else delete spaceIcons[path];") &&
     controllerFreshSrc.includes("settings = { ...settings, spaceIcons };") &&
-    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, ai: settings.ai, aiSecrets });") &&
+    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, translateEngine: settings.translateEngine, ai: settings.ai, aiSecrets });") &&
     controllerFreshSrc.includes("setSpaceIcon: typeof setSpaceIcon;"),
 );
 check(
@@ -747,7 +747,7 @@ check(
     controllerFreshSrc.includes("export function setSpaceName(path: string, name: string): void {") &&
     controllerFreshSrc.includes("if (trimmed) spaceNames[path] = trimmed;") &&
     controllerFreshSrc.includes("else delete spaceNames[path];") &&
-    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, ai: settings.ai, aiSecrets });") &&
+    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, translateEngine: settings.translateEngine, ai: settings.ai, aiSecrets });") &&
     controllerFreshSrc.includes("setSpaceName: typeof setSpaceName;") &&
     controllerFreshSrc.includes("[active ? basename(active) : null, spaceDisplayName(vault, getState().spaceNames)]"),
 );

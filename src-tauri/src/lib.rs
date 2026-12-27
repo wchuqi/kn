@@ -440,9 +440,14 @@ pub struct UnusedAttachment {
     size: i64,
 }
 
-/// 附件目录名：assets 或 *.assets（ArcMD vault.go IsAssetsDirName / AssetsSuffix）。
-fn is_asset_dir_name(seg: &str) -> bool {
-    if seg.eq_ignore_ascii_case("assets") {
+/// 附件目录名：默认 assets（或自定义默认名）或 *.assets（ArcMD vault.go IsAssetsDirName / AssetsSuffix）。
+fn is_asset_dir_name(seg: &str, asset_name: &str) -> bool {
+    let expected = if asset_name.trim().is_empty() {
+        "assets"
+    } else {
+        asset_name.trim()
+    };
+    if seg.eq_ignore_ascii_case(expected) {
         return true;
     }
     let lower = seg.to_ascii_lowercase();
@@ -499,7 +504,7 @@ fn walk_unused_attachments(dir: &Path, root: &Path, corpus: &str, asset_name: &s
         let path = entry.path();
         let rel = trash_relative(root, &path);
         // 只有 assets/ 或 *.assets/ 目录里的文件才是附件候选。
-        if !rel.split('/').rev().skip(1).any(|seg| is_asset_dir_name(seg) || seg.eq_ignore_ascii_case(asset_name)) {
+        if !rel.split('/').rev().skip(1).any(|seg| is_asset_dir_name(seg, asset_name)) {
             continue;
         }
         if attachment_referenced(&name, corpus) {
@@ -540,9 +545,7 @@ fn cleanable_attachment_ancestors(file_rel: &str, asset_name: &str, out: &mut Ve
         if cur == "." || cur == ".." {
             break;
         }
-        let cleanable = cur.split('/').any(|seg| {
-            is_asset_dir_name(seg) || (!asset_name.is_empty() && seg.eq_ignore_ascii_case(asset_name))
-        });
+        let cleanable = cur.split('/').any(|seg| is_asset_dir_name(seg, asset_name));
         if !cleanable {
             break;
         }
