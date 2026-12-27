@@ -57,6 +57,7 @@ export const KEYMAP_ACTIONS: KeymapAction[] = [
   { id: "appearance", title: "打开外观设置", group: "界面", defaultKey: "Ctrl+,", keywords: "appearance theme 外观 主题 强调色" },
   { id: "overview", title: "记忆总览", group: "界面", defaultKey: "Ctrl+Shift+M", keywords: "memory 记忆 总览 曲线" },
   { id: "ai", title: "AI 写作面板", group: "界面", defaultKey: "Ctrl+J", keywords: "ai 写作 助手 面板" },
+  { id: "agent", title: "Agent 对话面板", group: "界面", defaultKey: "Ctrl+Shift+A", keywords: "agent acp dsh 智能体 对话 面板" },
   { id: "zoom-in", title: "放大页面", group: "界面", defaultKey: "Ctrl+=", keywords: "zoom in 放大 页面 缩放" },
   { id: "zoom-out", title: "缩小页面", group: "界面", defaultKey: "Ctrl+-", keywords: "zoom out 缩小 页面 缩放" },
   { id: "zoom-reset", title: "重置页面缩放", group: "界面", defaultKey: "Ctrl+0", keywords: "zoom reset 重置 页面 缩放" },
