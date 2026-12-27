@@ -15,6 +15,7 @@
 - [ ] 本 PR 的 `Windows AMD64 安装包` 工作流（job `windows-amd64`）为绿色：在 Actions 页面打开本次 `pull_request` 运行
 - [ ] 已下载该运行的 Artifact `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`
 - [ ] 已核对 `SHA256SUMS.txt` 的校验值；`scripts/verify-setup.mjs` 已在 CI 内校验 NSIS CRC，若实际点过安装 / 升级请说明
+- [ ] 已知悉：GitHub Releases 上的 Release 只在合并后由 `main` 的 push / 手动运行自动发布（job `publish-release`），PR 阶段只验证构建与 Artifact，不创建 Release
 
 ## 风险与备注
 
