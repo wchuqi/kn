@@ -11,6 +11,22 @@ pnpm tauri dev          # 起窗口，前端热更新，改代码立刻生效
 
 `pnpm tauri dev` 是日常写代码用的：编辑器、界面、样式改完保存就热更新，不用重新打包。
 
+### 分支与 PR 流程
+
+主分支是 `main`，后续新开发的功能都从最新 `origin/main` 切**临时分支**（`feat/…`、`fix/…`、`ci/…`、`docs/…`），提交后向 `main` 提交 Pull Request，由 GitHub Actions 自动出 Windows AMD64 安装包；不要直接向 `main` 推功能提交。
+
+```bash
+git fetch origin
+git switch -c feat/你的功能 origin/main    # 从最新 main 切临时分支
+# …开发、本地验收、提交…
+git push -u origin feat/你的功能
+# 在 GitHub 上向 main 提交 PR；等 windows-amd64 绿灯后合并（配置了 Delete branch on merge，合并后远端临时分支自动删除）
+git switch main
+git pull --ff-only origin main
+```
+
+PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + 自动出包验证）。`main` 分支在仓库设置里已开启合并后删除分支；**服务端分支保护 / rulesets 在当前私有仓库计划（GitHub Free）上不可用**（GitHub API 返回 403：「Upgrade to GitHub Pro or make this repository public to enable this feature」），所以「必须走 PR、禁止直接推 main」目前靠本流程与 PR 清单约束，而不是 GitHub 强制拦截。若将来升级到 GitHub Pro 或改为公开仓库，可在 Settings → Branches / Rules 给 `main` 加：需要 PR、状态检查 `windows-amd64`、禁止强推与删除。动作权限已设为只读（`contents: read`），工作流不需要也不应存放任何密钥。
+
 `memory/` 是代理（AI 协作方）自己的长期记忆库，用 KN 打开即可：入口是 `memory/index.md`，
 里面分用户、项目、决策、踩坑、日志几类，用双链串起来。它不参与打包，只是工作区里的一份普通笔记库。
 
@@ -173,6 +189,20 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 产物：`src-tauri/target/release/bundle/nsis/KN_0.1.0_x64-setup.exe`
 
+### GitHub Actions 自动出包（Windows AMD64）
+
+工作流 `.github/workflows/windows-setup.yml` 的 job `windows-amd64` 在 `windows-latest`（x64）上运行，触发条件：
+
+- 向 `main` 提 Pull Request（`pull_request`，PR 页面能看到检查）；
+- 推送到 `main`（`push`，合并后验证主干）；
+- 手动 `workflow_dispatch`。
+
+步骤：检出 → `pnpm/action-setup@v6.1.1`（pnpm 12.8.1）→ `actions/setup-node@v7.2.0`（Node 22）→ `dtolnay/rust-toolchain@v1`（Rust 1.96.1 MSVC）→ `Swatinem/rust-cache@v2.9.3`（Cargo 缓存）→ `pnpm install --frozen-lockfile` → `pnpm package`（`tauri build` 出 NSIS + `scripts/verify-setup.mjs` 校验 CRC）→ 复制到 `src-tauri/target/ci-artifact/windows-amd64/`、生成 `SHA256SUMS.txt`、写运行摘要 → `actions/upload-artifact@v7.0.2` 上传 Artifact `kn-windows-amd64-setup`（保留 30 天，找不到安装包直接失败）。所有 action 固定在上面的版本标签，权限只有 `contents: read`，没有使用任何 secrets；`CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 沿用本机踩坑后的编译参数。
+
+下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
+
+`.github/pull_request_template.md` 的「自动出包验证」要求 PR 作者确认 `windows-amd64` 绿灯、下载并核对校验值；`node scripts/ci-check.mjs` 检查工作流、PR 模板、工具链版本、产物名与文档是否仍一致。
+
 - 首次构建要编译全部 Rust 依赖，约 2–3 分钟；之后只改前端或 `src/` 时约 10–15 秒（依赖都在缓存里，只重编 `kn` 这一个 crate 并重新打 NSIS）。
 - 只改前端时，`pnpm build` 本身只要 1–2 秒；慢的是把 `dist` 嵌进二进制再链接，外加 NSIS 压缩。
 - 每次打包结束都会校验 setup.exe 的 NSIS CRC；如果安装包被截断、并发打包或杀毒软件改动，命令会直接报错，不会留下看似正常但双击提示 `NSIS Error` 的坏包。
@@ -258,6 +288,7 @@ node tools/agents-check.mjs      # 作业须知：AGENTS.md 的规矩条目与�
 node scripts/keymap-accept.mjs    # 快捷键验收：录制换键、冲突清理、写盘、重载后还在（17 项）
 node scripts/trigger-check.mjs    # `[[` / `:` / `@` 的纯函数自检（识别边界、表情表、日期解析）
 node scripts/trigger-accept.mjs   # 触发式输入验收：表情与日期的插入、不误触发、落盘（12 项）
+node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 
 # 改了前端、Rust 没动时，可以用现成的 debug exe 跑 m5，省一次编译：
 KN_EXE=1 node scripts/m5-accept.mjs

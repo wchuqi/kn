@@ -1,0 +1,14 @@
+---
+title: 决策-多分支PR与Actions出包
+tags: [决策, 流程, CI]
+updated: 2026-12-27
+---
+
+# 决策：多分支 PR 与 Actions 出包（2026-12-27）
+
+- 主分支 `main`；新功能从最新 `origin/main` 切临时分支（`feat/` `fix/` `ci/` `docs/`），向 `main` 提 PR 并走 `.github/pull_request_template.md`；不直接向 `main` 推功能提交。合并后删除远端分支（`delete_branch_on_merge`）。
+- 自动出包走 `.github/workflows/windows-setup.yml` 的 job `windows-amd64`（`windows-latest`），PR 到 `main`、push 到 `main`、`workflow_dispatch` 触发；先只打通 Windows AMD64 NSIS `setup.exe`，不出其他平台。
+- 选择 `pnpm package`（`tauri build` + `scripts/verify-setup.mjs` NSIS CRC 校验）而非裸 `tauri build`，并把校验放进构建步骤，避免坏包被上传；安装包名不写死，从 `src-tauri/target/release/bundle/nsis/*-setup.exe` 取最新，再算 SHA256 写 `SHA256SUMS.txt`，上传 Artifact `kn-windows-amd64-setup`。
+- 工具链固定 Node 22 / pnpm 12.8.1 / Rust 1.96.1，action 用核对过的版本标签，权限只读（`contents: read`），不用任何 secrets；沿用之前踩坑得出的 `CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0`；PR 上设置 concurrency 取消旧运行。
+- 已知限制：私有仓库在 GitHub Free 上不能开服务端分支保护 / rulesets（API 403，需升级 Pro 或公开仓库）；「必须 PR」目前是仓库内约定（README / AGENTS / PR 模板 / `scripts/ci-check.mjs`），不是 GitHub 强制拦截；升级后可给 `main` 设 required PR、required check `windows-amd64`、禁止强推和删除。
+- 验收：`node scripts/ci-check.mjs` 纯静态核对工作流、PR 模板、工具链、产物名与文档；真实运行状态、产物大小 / SHA256 和下载校验见 PLAN §116 与日志。
