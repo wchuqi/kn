@@ -74,6 +74,34 @@ pub const DEFAULT_BOOK: &str = "Oxford3000";
 const EXAMPLES_GZ: &[u8] = include_bytes!("../assets/vocab/examples.json.gz");
 /// 每个词最多带回的例句数：真人语料最多 4 条 + 词典义项例句最多 4 条。
 const MAX_EXAMPLES: usize = 8;
+/// 近重复例句的判定阈值：归一化后词序列的 LCS 相似度（`2*LCS/(lenA+lenB)`）。
+const DUPLICATE_SIMILARITY: f32 = 0.86;
+/// 归一化时把基数词与序数词视为数字，避免 "aged 4 and 1" 与 "aged five and seven" 形态不同。
+const NUMBER_WORDS: &[&str] = &[
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+    "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty",
+    "seventy", "eighty", "ninety", "hundred", "thousand", "million", "billion",
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth",
+    "ninth", "tenth", "once", "twice",
+];
+/// 常见不规则词形 → 原形（只用于查重比较，不改展示的例句）。
+const IRREGULAR_WORDS: &[(&str, &str)] = &[
+    ("went", "go"), ("gone", "go"), ("children", "child"), ("men", "man"),
+    ("women", "woman"), ("feet", "foot"), ("teeth", "tooth"), ("took", "take"),
+    ("taken", "take"), ("made", "make"), ("said", "say"), ("had", "have"),
+    ("has", "have"), ("was", "be"), ("were", "be"), ("is", "be"),
+    ("are", "be"), ("am", "be"), ("did", "do"), ("done", "do"),
+    ("got", "get"), ("gotten", "get"), ("came", "come"), ("saw", "see"),
+    ("seen", "see"), ("knew", "know"), ("known", "know"), ("thought", "think"),
+    ("gave", "give"), ("given", "give"), ("found", "find"), ("told", "tell"),
+    ("became", "become"), ("left", "leave"), ("felt", "feel"), ("brought", "bring"),
+    ("began", "begin"), ("begun", "begin"), ("kept", "keep"), ("held", "hold"),
+    ("wrote", "write"), ("written", "write"), ("stood", "stand"), ("heard", "hear"),
+    ("meant", "mean"), ("met", "meet"), ("ran", "run"), ("paid", "pay"),
+    ("sat", "sit"), ("spoke", "speak"), ("spoken", "speak"), ("lay", "lie"),
+    ("led", "lead"), ("accompanied", "accompany"),
+];
 const STATE_FILE: &str = "state.json";
 const DAY_MS: i64 = 86_400_000;
 const STEP_AGAIN_MS: i64 = 60_000;
@@ -97,7 +125,7 @@ pub struct Word {
 
 /// 一条真人例句：英文原句、中文译文（可能为空）、来源、场景、出处（电影名 / 作者）、
 /// 以及要在这句话里高亮的词形。
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Example {
     #[serde(default)]
@@ -583,7 +611,105 @@ fn preset_books() -> &'static [(BookMeta, Vec<Word>)] {
     })
 }
 
-/// 真人例句库（内嵌的 gzip JSON）：第一次查询时解压、解析并缓存住；全程纯本地。
+/// 查重用的归一化词序列：小写、去所有格、数字/数词 → `#`、常见不规则词 → 原形、
+/// 复数还原（-ies / -es / -s）。不做代词归一，避免把主语不同的句子误判成重复。
+fn example_tokens(sentence: &str) -> Vec<String> {
+    let lower = sentence
+        .to_lowercase()
+        .replace(['\u{2019}', '\u{2018}'], "'");
+    let mut out = Vec::new();
+    for raw in lower.split(|c: char| !(c.is_ascii_alphanumeric() || c == '\'')) {
+        let mut t = raw.trim_matches('\'').to_string();
+        if let Some(stem) = t.strip_suffix("'s") {
+            t = stem.to_string();
+        }
+        if t.is_empty() {
+            continue;
+        }
+        if t.chars().all(|c| c.is_ascii_digit()) || NUMBER_WORDS.contains(&t.as_str()) {
+            out.push("#".to_string());
+            continue;
+        }
+        let mut t = IRREGULAR_WORDS
+            .iter()
+            .find(|(from, _)| *from == t)
+            .map(|(_, to)| to.to_string())
+            .unwrap_or(t);
+        if t.len() > 3 && t.ends_with("ies") {
+            t = format!("{}y", &t[..t.len() - 3]);
+        } else if t.len() > 4
+            && (t.ends_with("shes")
+                || t.ends_with("ches")
+                || t.ends_with("xes")
+                || t.ends_with("zes")
+                || t.ends_with("sses"))
+        {
+            t.truncate(t.len() - 2);
+        } else if t.len() > 3
+            && t.ends_with('s')
+            && !t.ends_with("ss")
+            && !t.ends_with("us")
+            && !t.ends_with("is")
+        {
+            t.truncate(t.len() - 1);
+        }
+        out.push(t);
+    }
+    out
+}
+
+/// 两个词序列的最长公共子序列长度（动态规划，例句很短，够快）。
+fn lcs_len(a: &[String], b: &[String]) -> usize {
+    let mut prev = vec![0usize; b.len() + 1];
+    for x in a {
+        let mut cur = vec![0usize; b.len() + 1];
+        for (j, y) in b.iter().enumerate() {
+            cur[j + 1] = if x == y {
+                prev[j] + 1
+            } else {
+                prev[j + 1].max(cur[j])
+            };
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// 两条例句的归一化 LCS 相似度：`2*LCS/(lenA+lenB)`，0 表示没有共同词。
+fn example_similarity(a: &str, b: &str) -> f32 {
+    let (ta, tb) = (example_tokens(a), example_tokens(b));
+    if ta.is_empty() || tb.is_empty() {
+        return 0.0;
+    }
+    2.0 * lcs_len(&ta, &tb) as f32 / (ta.len() + tb.len()) as f32
+}
+
+/// 去掉近重复例句（例如 `He has two children, aged 4 and 1.` 与
+/// `They have two children aged five and seven.`）。保留先出现的句子；
+/// 保留句没有义项而被删句带词典义项时，把义项合并过去；两条都有义项且
+/// 义项不同的都留下，宁多不误删。不改写例句原文，也不改预置配图库的索引。
+fn dedupe_examples(list: Vec<Example>) -> Vec<Example> {
+    let mut out: Vec<Example> = Vec::new();
+    for ex in list {
+        let hit = out.iter().position(|kept| {
+            let both_senses = !kept.sense.is_empty()
+                && !ex.sense.is_empty()
+                && kept.sense != ex.sense;
+            !both_senses && example_similarity(&kept.en, &ex.en) >= DUPLICATE_SIMILARITY
+        });
+        match hit {
+            Some(idx) => {
+                if out[idx].sense.is_empty() && !ex.sense.is_empty() {
+                    out[idx].sense = ex.sense.clone();
+                }
+            }
+            None => out.push(ex),
+        }
+    }
+    out
+}
+
+/// 真人例句库（内嵌的 gzip JSON）：第一次查询时解压、解析、去重并缓存住；全程纯本地。
 fn examples_db() -> &'static std::collections::HashMap<String, Vec<Example>> {
     static EXAMPLES: OnceLock<std::collections::HashMap<String, Vec<Example>>> = OnceLock::new();
     EXAMPLES.get_or_init(|| {
@@ -614,6 +740,9 @@ fn examples_db() -> &'static std::collections::HashMap<String, Vec<Example>> {
                             sense: it.next().unwrap_or_default(),
                         })
                     })
+                    .collect::<Vec<_>>();
+                let examples = dedupe_examples(examples)
+                    .into_iter()
                     .take(MAX_EXAMPLES)
                     .collect();
                 (word, examples)
@@ -1096,7 +1225,7 @@ pub async fn vocab_open_window(app: tauri::AppHandle) -> Result<(), String> {
     .shadow(true)
     .always_on_top(true)
     .skip_taskbar(true)
-    .resizable(false);
+    .resizable(true);
     if let Ok(Some(monitor)) = app.primary_monitor() {
         let scale = monitor.scale_factor();
         let width = monitor.size().width as f64 / scale;
@@ -1326,6 +1455,12 @@ mod tests {
         assert_eq!(aged[0].en, "He has two children, aged 4 and 1.");
         assert_eq!(aged[0].scene, "日常");
         assert!(aged.iter().any(|e| e.en.contains("aged")));
+        // 近重复例句只留一句（`They have two children aged five and seven.` 被合并），
+        // 被合并那句的词典义项挂到保留句上，另一个义项（年老的）仍在。
+        assert_eq!(aged.len(), 4, "aged 去重后应有 4 句：{aged:#?}");
+        assert!(aged.iter().all(|e| !e.en.contains("five and seven")));
+        assert!(aged[0].sense.contains("年龄为"), "合并后的义项：{}", aged[0].sense);
+        assert!(aged.iter().any(|e| e.sense.contains("年老的")));
         for source in ["tatoeba", "movie", "wordnet"] {
             assert!(
                 db.values().flatten().any(|e| e.source == source),
@@ -1362,5 +1497,58 @@ mod tests {
         assert!(aged.len() <= MAX_EXAMPLES);
         assert!(vocab_examples("kubernetes".to_string()).is_empty());
         assert!(vocab_examples("   ".to_string()).is_empty());
+    }
+
+    #[test]
+    fn dedupe_similarity_and_rules() {
+        // 不同主语/数字写法，但讲同一件事 → 判重。
+        assert!(
+            example_similarity(
+                "He has two children, aged 4 and 1.",
+                "They have two children aged five and seven."
+            ) >= DUPLICATE_SIMILARITY
+        );
+        // 只差时态/情态（will accompany vs accompanied）→ 判重。
+        assert!(
+            example_similarity(
+                "She will accompany me on the piano.",
+                "She accompanied me on the piano."
+            ) >= DUPLICATE_SIMILARITY
+        );
+        // 主宾都换了人，是不同人在不同场合做的事 → 不硬判重。
+        assert!(
+            example_similarity(
+                "She will accompany me on the piano.",
+                "I accompanied her on the piano."
+            ) < DUPLICATE_SIMILARITY
+        );
+        // 同一单词的不同义项 → 不能判重。
+        assert!(
+            example_similarity(
+                "She looks after her aged parents.",
+                "He has two children, aged 4 and 1."
+            ) < DUPLICATE_SIMILARITY
+        );
+        let make = |en: &str, sense: &str| Example {
+            en: en.to_string(),
+            sense: sense.to_string(),
+            ..Default::default()
+        };
+        // 保留句没有义项、被删句有义项：义项合并到保留句。
+        let out = dedupe_examples(vec![
+            make("Thanks for your generosity.", ""),
+            make("Thank you for your generosity.", "n. 慷慨"),
+            make("He showed great generosity.", "n. 慷慨"),
+        ]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].sense, "n. 慷慨");
+        // 两条都有不同义项：都保留，不误删。
+        let out = dedupe_examples(vec![
+            make("Put the books on the shelf.", "n. 架子"),
+            make("Put the book on the shelf.", "n. 书架"),
+        ]);
+        assert_eq!(out.len(), 2);
+        // 空句子不参与判重。
+        assert_eq!(example_similarity("", ""), 0.0);
     }
 }

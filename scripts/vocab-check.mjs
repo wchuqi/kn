@@ -338,7 +338,8 @@ check(
     vocabWindow.includes("kn-vocab-preset-thumb") &&
     vocabWindow.includes("setPresetIndex(-1)") &&
     vocabWindow.includes("setPresetIndex(i)") &&
-    vocabWindow.includes("setPresetIndex((presetDisplay + 1) % presetList.length)") &&
+    vocabWindow.includes("const next = (presetDisplay + 1) % presetList.length;") &&
+    vocabWindow.includes("setPresetIndex(next);") &&
     vocabWindow.includes("预置配图 ${presetDisplay + 1}/${presetList.length}") &&
     vocabWindow.includes("换一张配图（离线预置 ${presetList.length} 张）") &&
     vocabWindow.includes("这个词没有离线预置图，且还没配置生图密钥") &&
@@ -370,6 +371,96 @@ check(
     read("third_party/sip/README.md").includes("KN 自有、非 Sip 来源") &&
     read("third_party/sip/README.md").includes("vocab_preset.rs") &&
     read("third_party/sip/README.md").includes("离线预置配图库"),
+);
+
+/* ── 五项可用性修复（PLAN §130）：例句去重、配图/例句/义项联动、收起图标拖动、上一个/下一个单词、小窗可缩放 ── */
+const vocabTests = vocabRs.slice(vocabRs.indexOf("#[cfg(test)]"));
+check(
+  "vocab.rs 例句去重：LCS 相似度 ≥ 0.86 合并近重复句，保留先出现句并合并义项，不同义项不误删",
+  vocabRs.includes("const DUPLICATE_SIMILARITY: f32 = 0.86;") &&
+    vocabRs.includes("fn example_tokens(sentence: &str) -> Vec<String>") &&
+    vocabRs.includes("fn lcs_len(a: &[String], b: &[String]) -> usize") &&
+    vocabRs.includes("fn example_similarity(a: &str, b: &str) -> f32") &&
+    vocabRs.includes("2.0 * lcs_len(&ta, &tb) as f32 / (ta.len() + tb.len()) as f32") &&
+    vocabRs.includes("fn dedupe_examples(list: Vec<Example>) -> Vec<Example>") &&
+    vocabRs.includes("!both_senses && example_similarity(&kept.en, &ex.en) >= DUPLICATE_SIMILARITY") &&
+    vocabRs.includes("if out[idx].sense.is_empty() && !ex.sense.is_empty()") &&
+    vocabRs.includes("let examples = dedupe_examples(examples)") &&
+    vocabRs.includes(".take(MAX_EXAMPLES)") &&
+    vocabTests.includes("fn dedupe_similarity_and_rules()") &&
+    vocabTests.includes("fn examples_cover_real_sources()") &&
+    vocabTests.includes("assert_eq!(aged.len(), 4") &&
+    vocabTests.includes('assert!(aged[0].sense.contains("年龄为")'),
+);
+check(
+  "VocabWindow 隐藏：收起小图标按住拖动 ≥4px 走 startDragging、不误触展开",
+  vocabWindow.includes("const dotMovedRef = useRef(false);") &&
+    vocabWindow.includes("dotMovedRef.current = true;") &&
+    vocabWindow.includes(".startDragging()") &&
+    vocabWindow.includes("if (dotMovedRef.current)") &&
+    vocabWindow.includes('aria-label="展开单词（可拖动）"') &&
+    vocabCss.includes("kn-vocab-dot"),
+);
+check(
+  "VocabWindow 浏览：上一个 / 下一个单词按词本卡片顺序切换，不改评分队列",
+  vocabWindow.includes("const browseValid =") &&
+    vocabWindow.includes("const shown = browseValid ? cards[browsing.index] : current;") &&
+    vocabWindow.includes("const stepWord = (delta: number) =>") &&
+    vocabWindow.includes('aria-label="上一个单词"') &&
+    vocabWindow.includes('aria-label="下一个单词"') &&
+    vocabWindow.includes("onClick={() => stepWord(-1)}") &&
+    vocabWindow.includes("onClick={() => stepWord(1)}") &&
+    vocabWindow.includes("void run(() => vocabRate(shown.book, shown.word, grade))") &&
+    vocabCss.includes(".kn-vocab-step") &&
+    vocabCss.includes("width: 26px;"),
+);
+check(
+  "VocabWindow 联动：缩略图 / 换一张 / 换一句按例句原文或义项同步例句、配图与释义义项",
+  vocabWindow.includes("function presetForExample(") &&
+    vocabWindow.includes("const byEn =") &&
+    vocabWindow.includes("const bySense =") &&
+    vocabWindow.includes("const syncExampleToPreset = (i: number) =>") &&
+    vocabWindow.includes("setPresetIndex(-1);") &&
+    vocabWindow.includes("const shownSense = example?.sense || presetImg?.exampleSense || \"\";") &&
+    vocabWindow.includes("kn-vocab-meaning-sense") &&
+    vocabWindow.includes("kn-vocab-meaning-full") &&
+    vocabCss.includes(".kn-vocab-meaning-sense") &&
+    vocabCss.includes(".kn-vocab-meaning-full"),
+);
+check(
+  "小窗可调大小：Rust .resizable(true)、8 向缩放手柄走 startResizeDragging、Esc 收起后恢复用户尺寸",
+  vocabRs.includes(".resizable(true);") &&
+    /const RESIZE_DIRS = \[\s*"North",\s*"East",\s*"South",\s*"West",\s*"NorthEast",\s*"SouthEast",\s*"SouthWest",\s*"NorthWest"/.test(vocabWindow) &&
+    vocabWindow.includes("kn-vocab-resize-${direction}") &&
+    vocabWindow.includes(".startResizeDragging(direction)") &&
+    vocabWindow.includes("const resizeStart = (direction: (typeof RESIZE_DIRS)[number]) =>") &&
+    vocabWindow.includes("const expandedSizeRef = useRef(WIDE);") &&
+    vocabWindow.includes("expandedSizeRef.current = { width: window.innerWidth, height: window.innerHeight };") &&
+    vocabWindow.includes("void applySize(expandedSizeRef.current);") &&
+    vocabCss.includes(".kn-vocab-resize {") &&
+    vocabCss.includes(".kn-vocab-resize > div {") &&
+    vocabCss.includes("ns-resize;") &&
+    vocabCss.includes("ew-resize;") &&
+    vocabCss.includes("nwse-resize;") &&
+    vocabCss.includes("nesw-resize;") &&
+    read("src-tauri/capabilities/default.json").includes("core:window:allow-start-resize-dragging") &&
+    vocabAccept.includes("8 个缩放手柄") &&
+    vocabAccept.includes("恢复 460×640") &&
+    vocabAccept.includes("下一个单词") &&
+    vocabAccept.includes("收起小图标可按住拖动位置"),
+);
+check(
+  "README 与 PLAN 有 §130 五项可用性修复说明（去重 / 联动 / 拖动 / 上下词 / 调大小）",
+  readme.includes("按住拖动位置") &&
+    readme.includes("配图、例句与义项三者联动") &&
+    readme.includes("「上一个 / 下一个」按钮") &&
+    readme.includes("小窗可以手动调整大小") &&
+    /## 130\./.test(plan) &&
+    plan.includes("五项可用性修复") &&
+    plan.includes("DUPLICATE_SIMILARITY") &&
+    plan.includes("syncExampleToPreset") &&
+    plan.includes("dotMovedRef") &&
+    plan.includes("startResizeDragging"),
 );
 
 console.log(`\nvocab-check：通过 ${passed}/${passed + failed}`);

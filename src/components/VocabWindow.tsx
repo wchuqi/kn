@@ -33,6 +33,18 @@ import {
 import "../App.css";
 import "../styles/vocab.css";
 
+/** 无边框小窗的 8 向缩放手柄：拖动交给 Tauri 走系统级 resize（窗口已 resizable）。 */
+const RESIZE_DIRS = [
+  "North",
+  "East",
+  "South",
+  "West",
+  "NorthEast",
+  "SouthEast",
+  "SouthWest",
+  "NorthWest",
+] as const;
+
 /** 展开时的小窗尺寸（与 Rust vocab_open_window 一致）。 */
 const WIDE = { width: 380, height: 560 };
 /** 一键隐藏后的 44×44 图标（冰川阅读器式的「小圆点」伪装）。 */
@@ -91,6 +103,13 @@ export default function VocabWindow() {
     list: null,
   });
   const [exampleIndex, setExampleIndex] = useState(0);
+  // 浏览词本里的其他词（上一词 / 下一词）：按词本顺序看，不改变评分与学习队列。
+  const [browsing, setBrowsing] = useState<{ key: string; index: number }>({ key: "", index: -1 });
+  // 收起成小图标后拖动超过阈值才算「移动」，不触发展开。
+  const dotDragRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
+  const dotMovedRef = useRef(false);
+  // 用户手动缩放过的小窗尺寸：再展开时恢复它（没缩放过就回到默认 380×560）。
+  const expandedSizeRef = useRef(WIDE);
   // 离线预置配图库（PLAN §124）：一个词对应 N 张图，按例句顺序排列；无 Key 也能直接显示。
   const [preset, setPreset] = useState<{ key: string; list: PresetImage[] | null }>({
     key: "",
@@ -104,6 +123,8 @@ export default function VocabWindow() {
   const [zoom, setZoom] = useState(false);
   const prefetchedRef = useRef<Set<string>>(new Set());
   const rootRef = useRef<HTMLDivElement>(null);
+  // 窗口 API（收起 / 展开 / 拖动 / 缩放）调用失败时的轻提示，不打断背词。
+  const [windowNotice, setWindowNotice] = useState<string | null>(null);
 
   const run = async (fn: () => Promise<VocabSnapshot>): Promise<void> => {
     setBusy(true);
@@ -181,19 +202,27 @@ export default function VocabWindow() {
   }, [cards, snap]);
 
   const current = queue[0] ?? null;
+  // 当前显示的词：默认队首；点「上一个 / 下一个」后在词本卡片列表里浏览。
+  const browseKey = snap ? `${snap.activeBook}:${cards.length}` : "";
+  const headIndex = current
+    ? cards.findIndex((c) => c.book === current.book && c.word === current.word)
+    : -1;
+  const browseValid = browsing.key === browseKey && browsing.index >= 0 && browsing.index < cards.length;
+  const browseIndex = browseValid ? browsing.index : Math.max(0, headIndex);
+  const shown = browseValid ? cards[browsing.index] : current;
   const book = [...(snap?.books ?? []), ...(snap?.custom ?? [])].find(
     (b) => b.id === snap?.activeBook,
   );
 
-  // 切到下一张卡时把答案翻回背面。
-  const currentKey = current ? `${current.book}:${current.word}` : "";
+  // 切到下一张卡（或浏览到另一个词）时把答案翻回背面。
+  const currentKey = shown ? `${shown.book}:${shown.word}` : "";
   useEffect(() => {
     setRevealed(false);
   }, [currentKey]);
 
   // 切卡时把例句也收回第一条，并向后端要这个词的例句与预置配图（都只读本机内嵌数据）。
-  const currentWordText = current?.word ?? "";
-  const currentMeaning = current?.meaning ?? "";
+  const currentWordText = shown?.word ?? "";
+  const currentMeaning = shown?.meaning ?? "";
   useEffect(() => {
     if (!currentWordText) return;
     let cancelled = false;
@@ -322,12 +351,17 @@ export default function VocabWindow() {
   const applySize = async (size: { width: number; height: number }) => {
     try {
       await getCurrentWindow().setSize(new LogicalSize(size.width, size.height));
+      setWindowNotice(null);
     } catch {
-      /* 非 Tauri 预览环境（vite dev 浏览器）里没有窗口 API，忽略即可 */
+      /* 非 Tauri 预览环境（vite dev 浏览器）里没有窗口 API，只给轻提示 */
+      setWindowNotice("窗口接口调用失败");
     }
   };
 
   const collapse = () => {
+    if (window.innerWidth >= 200 && window.innerHeight >= 300) {
+      expandedSizeRef.current = { width: window.innerWidth, height: window.innerHeight };
+    }
     setCollapsed(true);
     setShowManager(false);
     void applySize(DOT);
@@ -335,13 +369,30 @@ export default function VocabWindow() {
 
   const expand = () => {
     setCollapsed(false);
-    void applySize(WIDE);
+    setWindowNotice(null);
+    void applySize(expandedSizeRef.current);
   };
 
   const rate = (grade: number) => {
-    if (!current || !snap || busy) return;
+    if (!shown || !snap || busy) return;
     if (!revealed && grade !== 1) return;
-    void run(() => vocabRate(current.book, current.word, grade)).catch(() => undefined);
+    // 评分作用在当前显示的词上；评完回到学习队列队首。
+    setBrowsing({ key: "", index: -1 });
+    void run(() => vocabRate(shown.book, shown.word, grade)).catch(() => undefined);
+  };
+
+  // 上一个 / 下一个：按当前词本的卡片顺序浏览，不改学习进度与队列。
+  const stepWord = (delta: number) => {
+    if (!snap || cards.length === 0) return;
+    const base = browseValid ? browseIndex : Math.max(0, headIndex);
+    const next = (base + delta + cards.length) % cards.length;
+    if (next === headIndex) {
+      setBrowsing({ key: "", index: -1 });
+    } else {
+      setBrowsing({ key: browseKey, index: next });
+    }
+    setWindowNotice(null);
+    setZoom(false);
   };
 
   useEffect(() => {
@@ -363,19 +414,17 @@ export default function VocabWindow() {
         const list = examples.list ?? [];
         if (list.length > 1) {
           event.preventDefault();
-          // 换例句时把手动选的预置图收回，让图片重新跟随当前例句。
-          setPresetIndex(-1);
-          setExampleIndex((i) => (i + 1) % list.length);
+          stepExample(1);
         }
         return;
       }
       if (event.key === " ") {
         event.preventDefault();
-        if (current) setRevealed(true);
+        if (shown) setRevealed(true);
         return;
       }
       const grade = Number(event.key);
-      if (grade >= 1 && grade <= 4 && current) {
+      if (grade >= 1 && grade <= 4 && shown) {
         event.preventDefault();
         rate(grade);
       }
@@ -390,9 +439,41 @@ export default function VocabWindow() {
         <button
           type="button"
           className="kn-vocab-dot"
-          aria-label="展开单词"
-          title="展开单词"
-          onClick={expand}
+          aria-label="展开单词（可拖动）"
+          title="展开单词（按住拖动可移动位置）"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            dotDragRef.current = { x: event.clientX, y: event.clientY, dragging: false };
+            dotMovedRef.current = false;
+          }}
+          onPointerMove={(event) => {
+            const drag = dotDragRef.current;
+            if (!drag || drag.dragging) return;
+            if (Math.abs(event.clientX - drag.x) < 4 && Math.abs(event.clientY - drag.y) < 4) return;
+            drag.dragging = true;
+            dotMovedRef.current = true;
+            setWindowNotice(null);
+            try {
+              void getCurrentWindow()
+                .startDragging()
+                .catch(() => setWindowNotice("窗口接口调用失败"));
+            } catch {
+              setWindowNotice("窗口接口调用失败");
+            }
+          }}
+          onPointerUp={() => {
+            dotDragRef.current = null;
+          }}
+          onPointerCancel={() => {
+            dotDragRef.current = null;
+          }}
+          onClick={() => {
+            if (dotMovedRef.current) {
+              dotMovedRef.current = false;
+              return;
+            }
+            expand();
+          }}
         >
           <span className="kn-vocab-dot-core" aria-hidden />
         </button>
@@ -409,7 +490,7 @@ export default function VocabWindow() {
   }
 
   const stats = snap.stats;
-  const exampleList = current ? examples.list ?? [] : [];
+  const exampleList = shown ? examples.list ?? [] : [];
   const example = exampleList.length > 0 ? exampleList[exampleIndex % exampleList.length] : null;
   const img: ImageState = image.key === currentKey ? image : { key: currentKey, status: "idle" };
   // 预置配图：当前例句有对应的预置图就显示那张，否则按例句下标 / 轮换下标取一张。
@@ -422,10 +503,42 @@ export default function VocabWindow() {
       })()
     : -1;
   const presetImg = presetDisplay >= 0 ? presetList[presetDisplay] : null;
+  const shownSense = example?.sense || presetImg?.exampleSense || "";
   const shownPath = img.status === "ready" ? img.path : presetImg?.path ?? null;
   const ideaNote = presetImg
     ? `预置配图 ${presetDisplay + 1}/${presetList.length} · ${presetImg.exampleSense || presetImg.scene || "离线预置"}`
     : null;
+  // 点缩略图 / 换一张预置图时，例句与义项解释跟着图走：按图上的例句原文或义项标签反查例句下标。
+  const syncExampleToPreset = (i: number) => {
+    const p = presetList[i];
+    if (!p) return;
+    const byEn = p.exampleEn ? exampleList.findIndex((e) => e.en === p.exampleEn) : -1;
+    const bySense =
+      byEn < 0 && p.exampleSense
+        ? exampleList.findIndex((e) => e.sense && e.sense === p.exampleSense)
+        : -1;
+    const target = byEn >= 0 ? byEn : bySense;
+    if (target >= 0) setExampleIndex(target);
+  };
+
+  const stepExample = (delta: number) => {
+    if (exampleList.length <= 1) return;
+    // 换例句时把手动选的预置图收回，让图片重新跟随当前例句。
+    setPresetIndex(-1);
+    setExampleIndex((i) => (i + delta + exampleList.length) % exampleList.length);
+  };
+
+  const resizeStart = (direction: (typeof RESIZE_DIRS)[number]) => {
+    setWindowNotice(null);
+    try {
+      void getCurrentWindow()
+        .startResizeDragging(direction)
+        .catch(() => setWindowNotice("窗口接口调用失败"));
+    } catch {
+      setWindowNotice("窗口接口调用失败");
+    }
+  };
+
   return (
     <div className={`kn-vocab${error ? " has-error" : ""}`} ref={rootRef}>
       <header className="kn-vocab-head" data-tauri-drag-region>
@@ -474,11 +587,29 @@ export default function VocabWindow() {
           </div>
 
           <div className="kn-vocab-body">
-            {current ? (
+            {shown ? (
               <>
                 <div className="kn-vocab-word-row">
-                  <h1 className="kn-vocab-word">{current.word}</h1>
-                  {current.ipa ? <span className="kn-vocab-ipa">/{current.ipa}/</span> : null}
+                  <button
+                    type="button"
+                    className="kn-vocab-step"
+                    aria-label="上一个单词"
+                    title="上一个单词"
+                    onClick={() => stepWord(-1)}
+                  >
+                    <Icon name="arrow-left" size={14} />
+                  </button>
+                  <h1 className="kn-vocab-word">{shown.word}</h1>
+                  {shown.ipa ? <span className="kn-vocab-ipa">/{shown.ipa}/</span> : null}
+                  <button
+                    type="button"
+                    className="kn-vocab-step"
+                    aria-label="下一个单词"
+                    title="下一个单词"
+                    onClick={() => stepWord(1)}
+                  >
+                    <Icon name="arrow-right" size={14} />
+                  </button>
                 </div>
                 <div className={`kn-vocab-image${hasPreset && presetImg ? " is-preset" : ""}`} aria-label="单词配图">
                   {!presetReady ? (
@@ -499,7 +630,7 @@ export default function VocabWindow() {
                           <img
                             className="kn-vocab-image-img"
                             src={convertFileSrc(presetImg.path)}
-                            alt={`${current.word} 的记忆配图：${presetImg.exampleSense || presetImg.scene || "离线预置"}`}
+                            alt={`${shown.word} 的记忆配图：${presetImg.exampleSense || presetImg.scene || "离线预置"}`}
                             draggable={false}
                             onError={(e) => {
                               // 预置缓存文件被清掉时退回重新取一次（Rust 端会从内嵌 SQLite 重新解出）。
@@ -530,7 +661,9 @@ export default function VocabWindow() {
                           disabled={busy || img.status === "loading"}
                           onClick={() => {
                             if (presetList.length > 1) {
-                              setPresetIndex((presetDisplay + 1) % presetList.length);
+                              const next = (presetDisplay + 1) % presetList.length;
+                              setPresetIndex(next);
+                              syncExampleToPreset(next);
                               setZoom(false);
                               return;
                             }
@@ -560,6 +693,7 @@ export default function VocabWindow() {
                               aria-pressed={i === presetDisplay}
                               onClick={() => {
                                 setPresetIndex(i);
+                                syncExampleToPreset(i);
                                 setZoom(false);
                               }}
                             >
@@ -592,7 +726,7 @@ export default function VocabWindow() {
                         <img
                           className="kn-vocab-image-img"
                           src={convertFileSrc(img.path)}
-                          alt={`${current.word} 的记忆配图`}
+                          alt={`${shown.word} 的记忆配图`}
                           draggable={false}
                         />
                       </button>
@@ -680,7 +814,14 @@ export default function VocabWindow() {
                   title={revealed ? undefined : "点击或按空格显示释义"}
                 >
                   {revealed ? (
-                    current.meaning || "（这个词本没有释义）"
+                    <>
+                      {example?.sense ? (
+                        <span className="kn-vocab-meaning-sense">{shownSense}</span>
+                      ) : null}
+                      <span className="kn-vocab-meaning-full">
+                        {shown.meaning || "（这个词本没有释义）"}
+                      </span>
+                    </>
                   ) : (
                     <span className="kn-vocab-meaning-hint">
                       <Icon name="eye" size={13} />
@@ -732,8 +873,7 @@ export default function VocabWindow() {
                             title="换一句例句（→）"
                             aria-label="换一句例句"
                             onClick={() => {
-                              setPresetIndex(-1);
-                              setExampleIndex((i) => (i + 1) % exampleList.length);
+                              stepExample(1);
                             }}
                           >
                             换一句
@@ -755,7 +895,7 @@ export default function VocabWindow() {
             )}
           </div>
 
-          {current ? (
+          {shown ? (
             <div className="kn-vocab-grades">
               {[1, 2, 3, 4].map((grade) => {
                 const label = GRADE_LABEL[grade];
@@ -787,6 +927,11 @@ export default function VocabWindow() {
       )}
 
       {error ? <div className="kn-vocab-error">{error}</div> : null}
+      {windowNotice ? (
+        <div className="kn-vocab-window-notice" role="status">
+          {windowNotice}
+        </div>
+      ) : null}
       {zoom && shownPath ? (
         <div
           className="kn-vocab-lightbox"
@@ -797,10 +942,25 @@ export default function VocabWindow() {
           <img
             className="kn-vocab-lightbox-img"
             src={convertFileSrc(shownPath)}
-            alt={`${current?.word ?? ""} 的记忆配图`}
+            alt={`${shown?.word ?? ""} 的记忆配图`}
             draggable={false}
           />
           <span className="kn-vocab-lightbox-hint">点击任意处或按 Esc 关闭</span>
+        </div>
+      ) : null}
+      {!zoom ? (
+        <div className="kn-vocab-resize" aria-hidden="true">
+          {RESIZE_DIRS.map((direction) => (
+            <div
+              key={direction}
+              className={`kn-vocab-resize-${direction}`}
+              onMouseDown={(event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                resizeStart(direction);
+              }}
+            />
+          ))}
         </div>
       ) : null}
     </div>

@@ -160,7 +160,7 @@ html.dark .kn-vocab {
 
 .kn-vocab-word-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: center;
   gap: 8px;
   max-width: 100%;
@@ -320,6 +320,20 @@ html.dark .kn-vocab {
   color: var(--kn-accent-text);
   font-size: 11px;
   z-index: 2;
+}
+
+.kn-vocab-window-notice {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--kn-raised);
+  border: 1px solid var(--kn-border);
+  color: var(--kn-muted);
+  font-size: 11px;
+  z-index: 21;
+  pointer-events: none;
 }
 
 .kn-vocab-toast {
@@ -871,6 +885,115 @@ html.dark .kn-vocab {
 .kn-vocab-lightbox-hint {
   color: rgba(255, 255, 255, 0.78);
   font-size: 11px;
+}
+
+.kn-vocab-meaning-sense {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--kn-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kn-vocab-meaning-full {
+  display: block;
+}
+
+.kn-vocab-step {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+
+.kn-vocab-step:hover {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+/* 无边框小窗的 8 向缩放手柄（Tauri startResizeDragging，PLAN §130）。 */
+.kn-vocab-resize {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.kn-vocab-resize > div {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.kn-vocab-resize-North {
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  cursor: ns-resize;
+}
+
+.kn-vocab-resize-South {
+  bottom: 0;
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  cursor: ns-resize;
+}
+
+.kn-vocab-resize-West {
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 4px;
+  cursor: ew-resize;
+}
+
+.kn-vocab-resize-East {
+  top: 8px;
+  bottom: 8px;
+  right: 0;
+  width: 4px;
+  cursor: ew-resize;
+}
+
+.kn-vocab-resize-NorthWest {
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nwse-resize;
+}
+
+.kn-vocab-resize-SouthEast {
+  bottom: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nwse-resize;
+}
+
+.kn-vocab-resize-NorthEast {
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nesw-resize;
+}
+
+.kn-vocab-resize-SouthWest {
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nesw-resize;
 }
 
 .kn-vocab-check-row {
