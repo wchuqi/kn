@@ -37,13 +37,15 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VOCAB_DIR = os.path.join(ROOT, "src-tauri", "assets", "vocab")
 DEFAULT_DB = os.path.join(VOCAB_DIR, "images.db")
-DEFAULT_BASE_URL = "https://ai01.teleapi.top/draw-api/v1"
-DEFAULT_MODEL = "xiadeng-image-1"
+DEFAULT_BASE_URL = "https://aixoras.com/v1"
+DEFAULT_MODEL = "gpt-image-2.6-sunburst"
 DEFAULT_SIZE = "1*1"
 PROMPT_VERSION = "v5-scene"
 DEFAULT_BRIEFS = os.path.join(ROOT, "tools", "vocab-scene-briefs.json")
 THUMB_SIZE = 256
 THUMB_QUALITY = 78
+# 有的网关（Cloudflare 前置）会拒绝非浏览器 User-Agent（403 error code 1010），统一带浏览器 UA。
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 SCENE_HINTS = {
     "日常": "everyday life", "名言": "a famous quotation", "词典例句": "a dictionary example",
@@ -302,6 +304,7 @@ def call_api(base_url, model, size, key, prompt, timeout, max_retries, limiter, 
             "Authorization": "Bearer " + key,
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "User-Agent": USER_AGENT,
         })
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:

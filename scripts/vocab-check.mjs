@@ -227,7 +227,7 @@ check("VocabWindow 自动取图等例句就绪并传主例句/场景，换一张
 check("VocabWindow 管理面板有生图 Key / 地址 / 模型 / 尺寸 / 自动开关与离线预置说明", vocabWindow.includes("vocabImageKeyGet()") && vocabWindow.includes("vocabImageKeySet(imageKey)") && vocabWindow.includes('aria-label="生图接口 Key"') && vocabWindow.includes('aria-label="生图接口地址"') && vocabWindow.includes('aria-label="生图模型"') && vocabWindow.includes('aria-label="生图尺寸"') && vocabWindow.includes("自动为每个单词生成配图") && vocabWindow.includes("离线预置配图库") && vocabWindow.includes("单词配图（生图接口，仅补充词）") && vocabWindow.includes("离线预置图优先") && vocabWindow.includes("256×256 小图") && vocabWindow.includes("尺寸（最小 1*1）") && vocabWindow.includes("data-preset-stats") && vocabWindow.includes("vocabPresetStats()"));
 check("vocab.css 有配图、加载动画与放大预览样式", vocabCss.includes(".kn-vocab-image-frame") && vocabCss.includes(".kn-vocab-image-refresh") && vocabCss.includes(".kn-vocab-image-spinner") && vocabCss.includes(".kn-vocab-lightbox") && vocabCss.includes(".kn-vocab-check-row"));
 check("README 与 PLAN 有单词配图说明（一个单词一张图、256×256 小图、结合例句场景）", readme.includes("单词配图") && readme.includes("生图") && readme.includes("一个单词对应一张图") && readme.includes("256×256") && readme.includes("当前例句/场景") && plan.includes("## 120.") && plan.includes("单词配图") && plan.includes("一个单词对应一张图") && plan.includes("256×256") && plan.includes("配图提示词带主例句与使用场景"));
-check("vocab-accept.mjs 断言离线预置配图与生图回退、例句场景提示词与 380×560", vocabAccept.includes("初始小窗 380×560") && vocabAccept.includes("单词配图") && vocabAccept.includes("kn-vocab-image") && vocabAccept.includes("未配生图 Key 时首词 aged 直接显示 256×256 离线预置图") && vocabAccept.includes("预置配图 1/4 · 日常") && vocabAccept.includes("预置配图 2/4 · 日常") && vocabAccept.includes("预置配图 1/4 · 对话") && vocabAccept.includes("配图提示词带主例句与使用场景") && vocabAccept.includes("Usage scene: everyday life.") && vocabAccept.includes("Usage scene: a dictionary example.") && vocabAccept.includes("Sense: n. 争论, 争吵.") && vocabAccept.includes("old-argument-v1.jpg") && vocabAccept.includes("「换一张」用当前显示的词典例句与义项重写提示词"));
+check("vocab-accept.mjs 断言离线预置配图与生图回退、例句场景提示词与 380×560", vocabAccept.includes("初始小窗 380×560") && vocabAccept.includes("单词配图") && vocabAccept.includes("kn-vocab-image") && vocabAccept.includes("未配生图 Key 时首词 aged 直接显示 256×256 离线预置图") && vocabAccept.includes("预置配图 1/4 · 日常") && vocabAccept.includes("预置配图 2/4 · 日常") && vocabAccept.includes("预置配图 1/4 · 对话") && vocabAccept.includes("配图提示词带主例句与使用场景") && vocabAccept.includes("Usage scene: everyday life.") && vocabAccept.includes("Usage scene: a dictionary example.") && vocabAccept.includes("Sense: v. 振动, 颤动, 震动.") && vocabAccept.includes("old-vibrate-v1.jpg") && vocabAccept.includes("「换一张」用当前显示的词典例句与义项重写提示词"));
 
 /* ── 离线预置配图库（PLAN §124）：内嵌 SQLite、生成脚本、Rust 只读命令、小窗预置优先与缩略图 ── */
 const presetDbPath = path.join(root, "src-tauri", "assets", "vocab", "images.db");
@@ -249,29 +249,29 @@ const briefSamples = db.prepare("SELECT word, example_en, scene_brief FROM image
 const bookRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE book = 'Oxford3000'").get().n;
 db.close();
 check(
-  "images.db 内嵌 7,331,840 字节，images 表 21 列（含 scene_brief）+ idx_images_word + UNIQUE(word, example_en, prompt_version)，meta 齐全",
-  presetDbBytes.length === 7331840 &&
+  "images.db 内嵌 9,261,056 字节，images 表 21 列（含 scene_brief）+ idx_images_word + UNIQUE(word, example_en, prompt_version)，meta 齐全",
+  presetDbBytes.length === 9261056 &&
     imagesColumns.every((c) => new RegExp(`^\\s*${c}\\s+(INTEGER|TEXT|BLOB)`, "m").test(imagesSql)) &&
     hasIndex &&
     hasUnique &&
     metaMap.schema_version === "1" &&
     metaMap.prompt_version === "v5-scene" &&
     metaMap.generator === "tools/gen-vocab-images.py" &&
-    metaMap.model === "xiadeng-image-1" &&
+    metaMap.model === "gpt-image-2.6-sunburst" &&
     metaMap.size === "1*1",
   `${presetDbBytes.length} 字节 · meta ${JSON.stringify(metaMap)}`,
 );
 check(
-  "images.db 399 张 / 100 词 / 1 套词本（Oxford3000）、全部 v5-scene JPEG 256×256，399 条逐图场景简述各不相同且都写进各自的 prompt",
-  dbStats.images === 399 &&
-    dbStats.words === 100 &&
+  "images.db 497 张 / 125 词 / 1 套词本（Oxford3000）、全部 v5-scene JPEG 256×256，497 条逐图场景简述各不相同且都写进各自的 prompt",
+  dbStats.images === 497 &&
+    dbStats.words === 125 &&
     dbStats.books === 1 &&
-    versionRows === 399 &&
-    bookRows === 399 &&
-    jpegRows === 399 &&
-    briefRows === 399 &&
-    distinctPrompts === 399 &&
-    distinctBriefs === 399 &&
+    versionRows === 497 &&
+    bookRows === 497 &&
+    jpegRows === 497 &&
+    briefRows === 497 &&
+    distinctPrompts === 497 &&
+    distinctBriefs === 497 &&
     dbStats.minW === 256 &&
     dbStats.maxW === 256 &&
     dbStats.minH === 256 &&
@@ -293,9 +293,12 @@ check(
 );
 const genPy = read("tools/gen-vocab-images.py");
 check(
-  "tools/gen-vocab-images.py 存在：v5-scene 逐图简述提示词、256×256 质量 78、pick_examples 与限速重试",
+  "tools/gen-vocab-images.py 存在：v5-scene 逐图简述提示词、256×256 质量 78、pick_examples 与限速重试，默认 aixoras / gpt-image-2.6-sunburst 并带浏览器 UA",
   exists("tools/gen-vocab-images.py") &&
     genPy.includes('PROMPT_VERSION = "v5-scene"') &&
+    genPy.includes('DEFAULT_BASE_URL = "https://aixoras.com/v1"') &&
+    genPy.includes('DEFAULT_MODEL = "gpt-image-2.6-sunburst"') &&
+    genPy.includes("USER_AGENT") &&
     genPy.includes("DEFAULT_BRIEFS = os.path.join(ROOT, \"tools\", \"vocab-scene-briefs.json\")") &&
     genPy.includes("def load_briefs(") &&
     genPy.includes("scene_brief TEXT NOT NULL DEFAULT ''") &&
@@ -315,7 +318,7 @@ check(
     genPy.includes("UNIQUE(word, example_en, prompt_version)"),
 );
 check(
-  "tools/vocab-scene-briefs.json 有 399 条逐图简述（word + example_en + sense + scene_brief），覆盖库内每一张图",
+  "tools/vocab-scene-briefs.json 有 599 条逐图简述（word + example_en + sense + scene_brief），覆盖库内每一张图",
   !(() => {
     const p = path.join(root, "tools", "vocab-scene-briefs.json");
     if (!exists("tools/vocab-scene-briefs.json")) return true;
@@ -328,7 +331,7 @@ check(
       if (keys.has(k)) return true;
       keys.add(k);
     }
-    return list.length !== 399 || keys.size !== 399;
+    return list.length !== 599 || keys.size !== 599;
   })(),
   (() => {
     try {
@@ -402,20 +405,24 @@ check(
     vocabCss.includes(".kn-vocab-idea"),
 );
 check(
-  "README 与 PLAN 有 §124 离线预置配图库与 §134 逐图场景简述说明（399 张 / v5-scene / gen-vocab-images.py）",
+  "README 与 PLAN 有 §124 离线预置配图库、§134 逐图场景简述与 §135 第二批说明（497 张 / 599 条简述 / v5-scene / gen-vocab-images.py）",
   readme.includes("离线预置配图库") &&
     readme.includes("images.db") &&
-    readme.includes("399 张") &&
+    readme.includes("497 张") &&
+    readme.includes("599 条") &&
     readme.includes("v5-scene") &&
     readme.includes("逐图场景简述") &&
     readme.includes("gen-vocab-images.py") &&
     /^## 124\./m.test(plan) &&
     plan.includes("离线预置配图库") &&
-    plan.includes("399 张") &&
+    plan.includes("497 张") &&
     plan.includes("v5-scene") &&
     /^## 134\./m.test(plan) &&
     plan.includes("vocab-scene-briefs.json") &&
-    plan.includes("vocab_preset.rs"),
+    plan.includes("vocab_preset.rs") &&
+    /^## 135\./m.test(plan) &&
+    plan.includes("aixoras") &&
+    plan.includes("gpt-image-2.6-sunburst"),
 );
 check(
   "third_party/sip/README.md 注明离线预置配图库与 images.db 为 KN 自有、非 Sip 来源",
