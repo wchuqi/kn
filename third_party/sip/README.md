@@ -66,3 +66,8 @@ KN 对划词翻译与离线词典的适配：Sip 用独立 `WordCard` 与 `Selec
 KN 对免费翻译引擎的适配：删掉 Sip 的私有中转 `elon.qiaomu.ai` relay，Google 直连失败即换下一个引擎；每个端点常量仅作为默认值，验收 / 自动化可用 `KN_FREE_TRANSLATE_<BILIBILI|MICROSOFT|GOOGLE2|GOOGLE|YANDEX|DEEPL>_URL` 覆盖；冷却表为进程内 `Mutex<HashMap>` + `Instant`（300 秒），显式首选引擎即使冷却也会尝试、备选冷却时跳过；无新增 Cargo 依赖（复用 `reqwest` / `serde` / `futures_util`）；不调用 `ai.rs` 的写作模型，因此未配置写作模型时也能翻译；与 Sip 的「文章双语阅读器」不同，KN 的入口是阅读收件箱的双语对照与划词翻译（PLAN §126）。
 
 | `src-tauri/src/vocab_apkg.rs` | 见 KN 对 Anki `.apkg` 导出的适配（PLAN §125）：固定模型 / 牌组 id、`kn-vocab:<小写词>` GUID、离线写本机 schema 11 包 | `ext/subcast-core/src/anki.rs` |
+
+## KN 自有、非 Sip 来源
+
+- **离线预置配图库**（PLAN §124）：`src-tauri/src/vocab_preset.rs`、`src-tauri/assets/vocab/images.db`（内嵌 SQLite，399 张 / 100 个单词，`v4-multisense` 提示词）与 `tools/gen-vocab-images.py` 是 KN 自有的数据、生成脚本与渲染逻辑，**没有复制或改写任何 Sip 代码**（Sip 的生词卡不内嵌离线预置配图库，配图走生图接口的只有 §120 的 `vocab_image.rs`）。
+- `src-tauri/src/vocab_image.rs` 的 `build_prompt`（`v3-sense`）与 `tools/gen-vocab-images.py` 的同构模板（`v4-multisense`）同样是 KN 自有实现，生成脚本的提示词与它保持一致；它不来自 Sip。

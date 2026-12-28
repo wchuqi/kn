@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -226,7 +227,150 @@ check("VocabWindow 自动取图等例句就绪并传主例句/场景，换一张
 check("VocabWindow 管理面板有生图 Key / 地址 / 模型 / 尺寸 / 自动开关与离线预置说明", vocabWindow.includes("vocabImageKeyGet()") && vocabWindow.includes("vocabImageKeySet(imageKey)") && vocabWindow.includes('aria-label="生图接口 Key"') && vocabWindow.includes('aria-label="生图接口地址"') && vocabWindow.includes('aria-label="生图模型"') && vocabWindow.includes('aria-label="生图尺寸"') && vocabWindow.includes("自动为每个单词生成配图") && vocabWindow.includes("离线预置配图库") && vocabWindow.includes("单词配图（生图接口，仅补充词）") && vocabWindow.includes("离线预置图优先") && vocabWindow.includes("256×256 小图") && vocabWindow.includes("尺寸（最小 1*1）") && vocabWindow.includes("data-preset-stats") && vocabWindow.includes("vocabPresetStats()"));
 check("vocab.css 有配图、加载动画与放大预览样式", vocabCss.includes(".kn-vocab-image-frame") && vocabCss.includes(".kn-vocab-image-refresh") && vocabCss.includes(".kn-vocab-image-spinner") && vocabCss.includes(".kn-vocab-lightbox") && vocabCss.includes(".kn-vocab-check-row"));
 check("README 与 PLAN 有单词配图说明（一个单词一张图、256×256 小图、结合例句场景）", readme.includes("单词配图") && readme.includes("生图") && readme.includes("一个单词对应一张图") && readme.includes("256×256") && readme.includes("当前例句/场景") && plan.includes("## 120.") && plan.includes("单词配图") && plan.includes("一个单词对应一张图") && plan.includes("256×256") && plan.includes("配图提示词带主例句与使用场景"));
-check("vocab-accept.mjs 断言单词配图、例句场景提示词与 380×560", vocabAccept.includes("初始小窗 380×560") && vocabAccept.includes("单词配图") && vocabAccept.includes("kn-vocab-image") && vocabAccept.includes("配图提示词带主例句与使用场景") && vocabAccept.includes("Usage scene: a dialogue / conversation.") && vocabAccept.includes("old-attend-v1.jpg") && vocabAccept.includes("「换一张」用当前显示的第 2 条例句与家庭场景重写提示词"));
+check("vocab-accept.mjs 断言离线预置配图与生图回退、例句场景提示词与 380×560", vocabAccept.includes("初始小窗 380×560") && vocabAccept.includes("单词配图") && vocabAccept.includes("kn-vocab-image") && vocabAccept.includes("未配生图 Key 时首词 aged 直接显示 256×256 离线预置图") && vocabAccept.includes("预置配图 1/4 · 日常") && vocabAccept.includes("预置配图 2/4 · 日常") && vocabAccept.includes("预置配图 1/4 · 对话") && vocabAccept.includes("配图提示词带主例句与使用场景") && vocabAccept.includes("Usage scene: everyday life.") && vocabAccept.includes("Usage scene: a dictionary example.") && vocabAccept.includes("Sense: n. 争论, 争吵.") && vocabAccept.includes("old-argument-v1.jpg") && vocabAccept.includes("「换一张」用当前显示的词典例句与义项重写提示词"));
+
+/* ── 离线预置配图库（PLAN §124）：内嵌 SQLite、生成脚本、Rust 只读命令、小窗预置优先与缩略图 ── */
+const presetDbPath = path.join(root, "src-tauri", "assets", "vocab", "images.db");
+const presetDbBytes = exists("src-tauri/assets/vocab/images.db") ? fs.readFileSync(presetDbPath) : Buffer.alloc(0);
+const db = new DatabaseSync(presetDbPath, { readOnly: true });
+const dbObjects = db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all();
+const imagesSql = String(dbObjects.find((r) => r.type === "table" && r.name === "images")?.sql ?? "");
+const imagesColumns = ["id", "word", "word_raw", "book", "meaning", "example_index", "example_en", "example_zh", "example_sense", "scene", "source", "prompt", "prompt_version", "model", "size", "mime", "width", "height", "bytes", "created_at"];
+const hasIndex = dbObjects.some((r) => r.type === "index" && r.name === "idx_images_word" && /ON\s+images\(word\)/.test(String(r.sql ?? "")));
+const hasUnique = /UNIQUE\s*\(\s*word\s*,\s*example_en\s*,\s*prompt_version\s*\)/i.test(imagesSql);
+const metaMap = Object.fromEntries(db.prepare("SELECT key, value FROM meta").all().map((r) => [r.key, r.value]));
+const dbStats = db.prepare("SELECT COUNT(*) AS images, COUNT(DISTINCT word) AS words, COUNT(DISTINCT book) AS books, MIN(length(bytes)) AS minBytes, MAX(length(bytes)) AS maxBytes, SUM(length(bytes)) AS sumBytes, MIN(width) AS minW, MAX(width) AS maxW, MIN(height) AS minH, MAX(height) AS maxH FROM images").get();
+const jpegRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE substr(bytes, 1, 2) = X'FFD8'").get().n;
+const versionRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE prompt_version = 'v4-multisense'").get().n;
+const bookRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE book = 'Oxford3000'").get().n;
+db.close();
+check(
+  "images.db 内嵌 6,672,384 字节，images 表 20 列 + idx_images_word + UNIQUE(word, example_en, prompt_version)，meta 齐全",
+  presetDbBytes.length === 6_672_384 &&
+    imagesColumns.every((c) => new RegExp(`^\\s*${c}\\s+(INTEGER|TEXT|BLOB)`, "m").test(imagesSql)) &&
+    hasIndex &&
+    hasUnique &&
+    metaMap.schema_version === "1" &&
+    metaMap.prompt_version === "v4-multisense" &&
+    metaMap.generator === "tools/gen-vocab-images.py" &&
+    metaMap.model === "xiadeng-image-1" &&
+    metaMap.size === "1*1",
+  `${presetDbBytes.length} 字节 · meta ${JSON.stringify(metaMap)}`,
+);
+check(
+  "images.db 399 张 / 100 词 / 1 套词本（Oxford3000）、全部 v4-multisense JPEG 256×256，单张 7,506–25,902 字节合计 5,987,895",
+  dbStats.images === 399 &&
+    dbStats.words === 100 &&
+    dbStats.books === 1 &&
+    versionRows === 399 &&
+    bookRows === 399 &&
+    jpegRows === 399 &&
+    dbStats.minBytes === 7_506 &&
+    dbStats.maxBytes === 25_902 &&
+    dbStats.sumBytes === 5_987_895 &&
+    dbStats.minW === 256 &&
+    dbStats.maxW === 256 &&
+    dbStats.minH === 256 &&
+    dbStats.maxH === 256,
+  JSON.stringify(dbStats),
+);
+const genPy = read("tools/gen-vocab-images.py");
+check(
+  "tools/gen-vocab-images.py 存在：v4-multisense 提示词、256×256 质量 78、pick_examples 与限速重试",
+  exists("tools/gen-vocab-images.py") &&
+    genPy.includes('PROMPT_VERSION = "v4-multisense"') &&
+    genPy.includes("THUMB_SIZE = 256") &&
+    genPy.includes("THUMB_QUALITY = 78") &&
+    genPy.includes("def pick_examples(") &&
+    genPy.includes("def scene_hint(") &&
+    genPy.includes("def build_prompt(") &&
+    genPy.includes("--concurrency") &&
+    genPy.includes("--min-interval") &&
+    genPy.includes("--book") &&
+    genPy.includes("e.code in (401, 403)") &&
+    genPy.includes("e.code == 429 or 500 <= e.code < 600") &&
+    genPy.includes("UNIQUE(word, example_en, prompt_version)"),
+);
+const presetRs = read("src-tauri/src/vocab_preset.rs");
+check(
+  "vocab_preset.rs include_bytes 内嵌、PRESET_LOCK 串行、FNV-1a 刷新副本、SQLITE_OPEN_READ_ONLY 只读、无网络调用",
+  exists("src-tauri/src/vocab_preset.rs") &&
+    presetRs.includes('const PRESET_DB: &[u8] = include_bytes!("../assets/vocab/images.db")') &&
+    presetRs.includes("static PRESET_LOCK: Mutex<()>") &&
+    presetRs.includes("fn fnv1a64(") &&
+    presetRs.includes("fn ensure_db_file(") &&
+    presetRs.includes("fn word_key(") &&
+    presetRs.includes("OpenFlags::SQLITE_OPEN_READ_ONLY") &&
+    presetRs.includes("ORDER BY example_index, id") &&
+    !/reqwest|ureq|TcpStream|UdpSocket|http:\/\/|https:\/\//.test(presetRs),
+);
+check(
+  "vocab_preset.rs 有 vocab_preset_images / vocab_preset_stats 两个命令与 3 条单测，lib.rs 注册模块与命令，Cargo 无新增网络依赖",
+  presetRs.includes("pub fn vocab_preset_images(word: String) -> Result<Vec<PresetImage>, String>") &&
+    presetRs.includes("pub fn vocab_preset_stats() -> Result<PresetStats, String>") &&
+    (presetRs.match(/#\[test\]/g) ?? []).length === 3 &&
+    presetRs.includes('assert_eq!(version, "v4-multisense")') &&
+    presetRs.includes("assert!(jpeg.len() > 2 && jpeg[0] == 0xff && jpeg[1] == 0xd8") &&
+    libRs.includes("mod vocab_preset;") &&
+    libRs.includes("vocab_preset::vocab_preset_images") &&
+    libRs.includes("vocab_preset::vocab_preset_stats") &&
+    !/vocab_preset.*(reqwest|ureq)/i.test(cargo),
+);
+check(
+  "vocab.ts 有 PresetImage / PresetStats 接口与 vocabPresetImages / vocabPresetStats 两个 invoke",
+  vocabLib.includes("export interface PresetImage") &&
+    vocabLib.includes("exampleSense: string;") &&
+    vocabLib.includes("export interface PresetStats") &&
+    vocabLib.includes("promptVersion: string;") &&
+    vocabLib.includes("export function vocabPresetImages(word: string): Promise<PresetImage[]>") &&
+    vocabLib.includes('invoke<PresetImage[]>("vocab_preset_images", { word })') &&
+    vocabLib.includes("export function vocabPresetStats(): Promise<PresetStats>") &&
+    vocabLib.includes('invoke<PresetStats>("vocab_preset_stats")'),
+);
+check(
+  "VocabWindow 预置配图优先显示（is-preset）、缩略图条点选、setPresetIndex(-1)、多张离线轮换、预置命中不生图",
+  vocabWindow.includes("vocabPresetImages(currentWordText)") &&
+    vocabWindow.includes("function presetForExample(") &&
+    vocabWindow.includes("const hasPreset = presetList.length > 0;") &&
+    vocabWindow.includes("if (hasPreset) return;") &&
+    vocabWindow.includes('kn-vocab-image${hasPreset && presetImg ? " is-preset" : ""}') &&
+    vocabWindow.includes("kn-vocab-preset-strip") &&
+    vocabWindow.includes("kn-vocab-preset-thumb") &&
+    vocabWindow.includes("setPresetIndex(-1)") &&
+    vocabWindow.includes("setPresetIndex(i)") &&
+    vocabWindow.includes("setPresetIndex((presetDisplay + 1) % presetList.length)") &&
+    vocabWindow.includes("预置配图 ${presetDisplay + 1}/${presetList.length}") &&
+    vocabWindow.includes("换一张配图（离线预置 ${presetList.length} 张）") &&
+    vocabWindow.includes("这个词没有离线预置图，且还没配置生图密钥") &&
+    vocabWindow.includes("vocabPresetStats()"),
+);
+check(
+  "vocab.css 有 is-preset / kn-vocab-preset-strip / kn-vocab-preset-thumb.is-active / kn-vocab-idea 样式",
+  vocabCss.includes(".kn-vocab-image.is-preset") &&
+    vocabCss.includes(".kn-vocab-preset-strip") &&
+    vocabCss.includes(".kn-vocab-preset-thumb.is-active") &&
+    vocabCss.includes(".kn-vocab-idea"),
+);
+check(
+  "README 与 PLAN 有 §124 离线预置配图库说明（399 张 / v4-multisense / gen-vocab-images.py）",
+  readme.includes("离线预置配图库") &&
+    readme.includes("images.db") &&
+    readme.includes("399 张") &&
+    readme.includes("v4-multisense") &&
+    readme.includes("gen-vocab-images.py") &&
+    /^## 124\./m.test(plan) &&
+    plan.includes("离线预置配图库") &&
+    plan.includes("399 张") &&
+    plan.includes("v4-multisense") &&
+    plan.includes("vocab_preset.rs"),
+);
+check(
+  "third_party/sip/README.md 注明离线预置配图库与 images.db 为 KN 自有、非 Sip 来源",
+  exists("third_party/sip/README.md") &&
+    read("third_party/sip/README.md").includes("KN 自有、非 Sip 来源") &&
+    read("third_party/sip/README.md").includes("vocab_preset.rs") &&
+    read("third_party/sip/README.md").includes("离线预置配图库"),
+);
 
 console.log(`\nvocab-check：通过 ${passed}/${passed + failed}`);
 process.exit(failed === 0 ? 0 : 1);

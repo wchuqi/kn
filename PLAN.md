@@ -1321,7 +1321,7 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - 核对 ArcMD：主文档卡片 `internal/app/view.go:734` 的 `Radius(10)`；玻璃窗口（§51/§52）与空间主题应同值。此前的 `src/styles/space.css` 写着 `html[data-space]:not([data-space="none"]) .kn-main { border-radius: 12px; }`——默认空间主题（天光）开着时主区量到 12 px；而 `geometry-accept.mjs` 沿用 `%TEMP%\kn-accept\geometry` 里旧的 `settings.json`（`space.colors: []`）从未量到空间模式。
 - 改动：`src/styles/space.css` 主区圆角 12 → 10（注释引 `internal/app/view.go:734`）；`scripts/space-check.mjs` 新增「空间主题主区 10 px」断言（**497/497**）；`scripts/geometry-accept.mjs` 未显式传 `KN_CONFIG_DIR` 时先清空 `%TEMP%\kn-accept\geometry` 再测（干净默认配置：天光 + 太阳周期 + 玻璃开）；玻璃关闭断言改为「整窗不留白 + glass=false 落盘」（空间主题下主区卡片仍 10 px）。
 - 验证：`geometry-accept` **32/32**（默认配置下主区 10 px / 描边 0.666667 px、标题栏与状态栏透明）；`space-check` 497/497；截图 `samples/reports/geometry-accept.png`。
-- 收尾：uild-setup.bat 重新打包（冒烟 36/36、AGENTS 9/9），静默安装到 C:\Users\xywan\AppData\Local\KN\kn.exe（19:10:08 版本）。
+- 收尾：build-setup.bat 重新打包（冒烟 36/36、AGENTS 9/9），静默安装到 C:\Users\xywan\AppData\Local\KN\kn.exe（19:10:08 版本）。
 
 ## 60. 更彻底照搬 ArcMD：去状态栏、去标签页、侧栏空间头与已修改点（2026-12-19）
 
@@ -2698,6 +2698,28 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
   - **mock 解析提示词里的 `[...]` 占位符**：同 §121，用 `lastIndexOf("\n[")` 取输入数组。
   - **PLAN 编号**：并行会话已用 §119–§122，本项用 **§123**。
 
+## 124. 摸鱼背单词：离线预置配图库（KN 自有，2026-12-28）
+
+- **背景**：§120 的生图接口要自己配 Key、要联网、还要等出图；用户 2026-12-28 要求配图开箱即用：把预先生成的单词配图随程序内嵌，装完就能离线显示，一个词按常用义项 / 例句对应 N 张图，只有预置库里没有的词才回退到生图接口。本项不抄 Sip，是 KN 自有的数据与渲染（third_party/sip/README.md 已注明）。
+- **数据**：src-tauri/assets/vocab/images.db（内嵌 SQLite，6,672,384 字节 ≈ 6.4 MB）——images 表含 id / word / word_raw / book / meaning / example_index / example_en / example_zh / example_sense / scene / source / prompt / prompt_version / model / size / mime / width / height / bytes / created_at，索引 idx_images_word；UNIQUE(word, example_en, prompt_version) 保证断点续跑不重复生成。实测 **399 张 / 100 个单词 / 1 套词本（Oxford3000，前 100 词）**，场景 23 类（词典例句 247 / 日常 94 / 交际 11 / 影视台词 6 / 家庭 6 …），来源 dict 247 / tatoeba 146 / movie 6；单张 7,506–25,902 字节（合计 5,987,895 字节 JPEG），meta 表记 schema_version=1、prompt_version=v4-multisense、generator=tools/gen-vocab-images.py、model=xiadeng-image-1、size=1*1。
+- **生成脚本**：tools/gen-vocab-images.py（新增，随仓库）——按词本顺序读 `examples.json.gz` 内嵌例句库与脚本内 `build_prompt` 提示词模板（与 `src-tauri/src/vocab_image.rs:226` 的模板同构；`v4-multisense`：释义 + 义项 + 例句 + 场景），pick_examples 每个不同义项先取首条再用无义项例句补位；--concurrency / --min-interval 限速、429 / 5xx 按 5s / 15s / 30s 退避、401 / 403 立即停止、已存在 (word, example_en, prompt_version) 跳过；输出 256×256 JPEG（质量 78，与 §120 的 THUMB_SIZE / THUMB_QUALITY 一致）写入 SQLite。
+- **改动**：
+  - src-tauri/src/vocab_preset.rs（新文件，模块头标 PLAN §124）：include_bytes!("../assets/vocab/images.db") 把库编进程序；preset_dir() = config/vocab/preset，ensure_db_file 按「长度 + FNV-1a 64」比对，升级换了库自动重写本机副本；open_preset 以 SQLITE_OPEN_READ_ONLY 只读打开；word_key 小写化并压空白；#[tauri::command] vocab_preset_images(word) 按 ORDER BY example_index, id 返回该词全部 PresetImage { id, word, meaning, exampleIndex, exampleEn, exampleZh, exampleSense, scene, source, width, height, bytes, path }，命中时把 blob 解到 `vocab/preset/cache/<id>.jpg`（大小不同才重写）供前端 convertFileSrc 显示；vocab_preset_stats() 返回 PresetStats { images, words, books, promptVersion, model, dbBytes }；PRESET_LOCK 串行化写缓存；全程无 reqwest / socket / URL。3 条 Rust 单测（内嵌库可查询与表结构 / v4-multisense / JPEG 魔数、word_key 归一、同长度不同内容也会刷新本机副本）。
+  - src-tauri/src/lib.rs：mod vocab_preset; 与两个命令 `vocab_preset::vocab_preset_images` / `vocab_preset::vocab_preset_stats` 注册进 invoke_handler（lib.rs:16、:946-947）；复用既有 rusqlite（bundled），无新增 Cargo 依赖。
+  - src/lib/vocab.ts：PresetImage / PresetStats 接口与 `vocabPresetImages(word)` / `vocabPresetStats()`（`vocab.ts:306-311`）。
+  - src/components/VocabWindow.tsx：切卡同时 `vocabPresetImages(currentWordText)` 并重置 presetIndex = -1；presetForExample(list, en, sense) 先按例句原文精确匹配、再按义项匹配，找不到则按例句下标轮转；hasPreset 时卡面优先显示预置图（is-preset），**不配置 Key、不访问任何接口**；预置图带 ideaNote「预置配图 i/N · 义项/场景」，多张时下方 kn-vocab-preset-strip 缩略图条（`aria-label="第 i 张预置配图"`，点选 setPresetIndex(i)），右上「换一张」在预置多张时改为切到下一张预置图（presetList.length > 1），单张才忽略缓存重生图；点图仍走放大预览与 Esc 关闭；预置图加载失败重取一次；自动生图与预取仅在 !hasPreset 时走 §120 接口；没有预置图且没 Key 时提示「这个词没有离线预置图，且还没配置生图密钥」+「去设置」，自动开关关闭时只给「生成配图」按钮。管理面板新增「离线预置配图库」区显示 data-preset-stats 文案（399 张 / 100 个单词，覆盖 1 套词本，提示词版本 v4-multisense，库体积 6.4 MB），生图区标题改为「单词配图（生图接口，仅补充词）」并写明离线预置图优先。
+  - src/styles/vocab.css：.kn-vocab-image.is-preset、.kn-vocab-preset-strip / .kn-vocab-preset-thumb(.is-active)、.kn-vocab-idea（圆角 6 / 8 / 10 沿用词卡既有阶梯，无新色值）。
+  - 文档：README.md 摸鱼背单词「单词配图」改为离线预置优先 + 生图回退，验收清单加 §124 说明；third_party/sip/README.md 注明预置库不是 Sip 代码。
+- **边界**：预置库只读、随程序内嵌、不联网；本机副本与解出的 JPEG 只在 `vocab/preset/`。当前只覆盖 Oxford3000 前 100 词，其余预置词与自建词本走 §120 生图接口（仍是一词一张、缩 256×256 小图）。`vocab_image.rs` 仍保留 PROMPT_VERSION = "v3-sense"，与库内 meta 的 `v4-multisense` 各自独立（预置库不进 index.json 缓存）。
+- **验收**：
+  - node scripts/vocab-check.mjs **105/105**（新增 10 项 §124 断言：库文件/表结构/计数/版本、`vocab_preset.rs` 内嵌与只读/无网络、lib 注册与 Cargo、`vocab.ts` 两个 invoke、VocabWindow 预置优先与缩略图、`vocab.css` 样式、README/PLAN/脚本断言、tools/gen-vocab-images.py）。
+  - node scripts/vocab-accept.mjs **76/76**（断言预置命中零请求显示 256 自然宽、缩略图条与点选、ideaNote、点图放大与 Esc、管理面板 data-preset-stats、非预置词 beginning 回退生图提示词、旧 v1 图被替换删除、argument 自建词本首词回退生图与同单词跨词本复用、换一句跟随预置图）。
+  - pnpm exec tsc --noEmit、pnpm build、cd src-tauri && cargo test --lib vocab_preset（3 passed）、node scripts/geometry-accept.mjs 109/109、node scripts/space-check.mjs 556/556、node tools/agents-check.mjs 9/9 通过。
+- **踩坑**：
+  - images.db 6.4 MB 编进 debug exe，cargo build 增量变慢，改动库后必须重编 exe 才会生效（验收前看 kn.exe 时间戳）。
+  - 预置图与 §120 缓存是两套：预置图在 `vocab/preset/cache/`、生图在 `vocab/images/`，改预置图文字 / 切例句用 presetForExample 匹配，切例句时要把 presetIndex 收回 -1，否则手动选的图不会跟随例句。
+  - 验收里「预置命中不发请求」必须等例句与预置列表都就绪再断言，否则会抢在 presetReady 之前看到 loading。
+
 ## 125. 摸鱼背单词：导出 Anki 牌组包（直接改编 Sip，2026-12-28）
 
 - **背景**：Sip 的 P2「词汇」除 AnkiConnect 手动同步（§122）外，还能把生词导出成 Anki 沿用多年的 schema 11 牌组包（`.apkg`）。KN 本次在「摸鱼背单词」管理面板补「导出 .apkg 牌组包」：不装 AnkiConnect、不打开 Anki 桌面端也能离线导出，双击 `.apkg` 即可在 Anki 桌面端 / AnkiMobile / AnkiDroid 导入。规则直接改编 Sip `ext/subcast-core/src/anki.rs`（schema 11 SQLite 列结构、`collection.anki2` + `media` 的 ZIP 写法、固定模型 / 牌组 id、`notes` / `cards` 的填充方式），出处记进 `third_party/sip/README.md`。
@@ -2742,6 +2764,7 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
   - **自检正则误伤注释与依赖段**：`free-translate-check` 里「不出现已删私有中转」的正则命中了 `translate.rs:8` 注释里「删除了 Sip 的私有中转 `elon.qiaomu.ai` relay」；「Cargo 无新依赖」命中了注释里的 `translate` 字样。改为过滤 `//` 行与只取 `[dependencies]` 段后通过。
   - **切回写作模型时「重新翻译」按钮不在**：`setTranslateEngine("ai")` 后正文已从缓存渲染、但某些步骤会先收掉按钮，直接点会 30 秒超时；先 `waitFor` 按钮出现（或改用 `重试翻译`）再点。
 - **相关**：[[决策-免费翻译引擎]]、[[踩坑-免费翻译端点与回退验收]]、[[决策-双语对照]]、[[决策-划词翻译与离线词典]]、[[决策-Sip功能直接复用与阅读收件箱]]；上一条为 §125 `.apkg` 导出。
+
 ## 114. Agent 面板：把 DeepSeek Harness 作为 ACP 子进程接进来（2026-12-27）
 
 - **用户要求**：洞察 Sip 的 AI 接入方式，别再用自写多轮对话；优先把 DeepSeek Harness 集成进 KN，不行再上 PiAgent；在独立工作树/分支探索，主线正在迁 CSIP 功能。

@@ -13,7 +13,7 @@
   - 断点续跑：已存在 (word, example_en, prompt_version) 的图直接跳过；
   - 限速：全局最小请求间隔 --min-interval 秒，并发 --concurrency 个请求；
   - 退避重试：429 / 5xx / 网络错误按 5s、15s、30s 重试；401/403 立即停止；
-  - 提示词与 Rust 端 build_prompt 保持一致（v3-sense：释义 + 义项 + 例句 + 场景）。
+  - 提示词与 Rust 端 build_prompt 保持一致（v4-multisense：释义 + 义项 + 例句 + 场景）。
 """
 import argparse
 import base64

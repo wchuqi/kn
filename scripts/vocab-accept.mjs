@@ -6,13 +6,16 @@
  * 检查全程没有外部网络请求、状态只落在本机配置目录。
  * 真人例句库（PLAN §118）：首词 aged 显示 Tatoeba 真人例句与高亮、换一句、
  * 导入 beginning / kubernetes 抽检《Casablanca》电影台词与「暂无真人例句」空态。
- * 单词配图（PLAN §120）：未配置 Key 时卡面提示「还没配置生图密钥」；在词本管理里填 Key 与
- * 本机假生图接口地址后，卡面显示配图、可放大预览（Esc 关闭）、可「换一张」重新生成，
- * 请求只发往用户配置的接口，图片只缓存在本机 vocab/images/。一个单词对应一张图（不区分
- * 词本）：index.json 以归一化单词为键，接口返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图；
- * 同一单词在另一本词本里直接复用，不再请求接口。
- * 配图结合例句场景（PLAN §120 修订）：提示词带当前主例句与使用场景；旧版只按释义生成的
- * v1 图不再命中缓存、自动重生成并删旧文件；「换一句」后「换一张」用新例句重写提示词。
+ * 离线预置配图库（PLAN §124）：不配生图 Key 时，预置库里的词（aged / attend）直接显示
+ * 256×256 离线预置图，带 4 张缩略图条、预置配图 i/N 标注，点缩略图 / 「换一张」离线切换，
+ * 点图放大、Esc 关闭；管理面板显示 399 张 / 100 词 / v4-multisense / 6.4 MB 并把内嵌库
+ * 落到本机 vocab/preset/。预置库里没有的词（beginning、argument）才回退：未配 Key 时提示
+ * 「这个词没有离线预置图，且还没配置生图密钥」，配了 Key 后走本机假生图接口。
+ * 单词配图（PLAN §120 生图回退）：请求只发往用户配置的接口，图片只缓存在本机
+ * vocab/images/；一个单词对应一张图（不区分词本）：index.json 以归一化单词为键，接口
+ * 返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图；同一单词在另一本词本里直接复用。
+ * 生图提示词带当前主例句、场景与词典义项（v3-sense）：旧版只按释义生成的 v1 图不再命中
+ * 缓存、自动重生成并删旧文件；「换一句」到词典例句后「换一张」用新例句 + 义项重写提示词。
  *
  * 用法：
  *   node scripts/vocab-accept.mjs
@@ -22,7 +25,7 @@
  * vocab-accept-collapsed.png / vocab-accept-manager.png。
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -38,6 +41,9 @@ const configDir = process.env.KN_CONFIG_DIR ?? path.join(os.tmpdir(), "kn-accept
 const stateFile = path.join(configDir, "vocab", "state.json");
 const imagesDir = path.join(configDir, "vocab", "images");
 const indexFile = path.join(imagesDir, "index.json");
+const presetDir = path.join(configDir, "vocab", "preset");
+const presetDbFile = path.join(presetDir, "images.db");
+const presetCacheDir = path.join(presetDir, "cache");
 const readImageIndex = () => {
   try {
     return JSON.parse(readFileSync(indexFile, "utf8"));
@@ -149,6 +155,45 @@ async function settleImageRequests(quietMs = 600, timeout = 8000) {
     await sleep(100);
   }
   return imageRequests.length;
+}
+
+// 等本机配图索引不再变化：请求数 + index.json 键集合都静下来，避免和 Rust 落盘抢写。
+async function settleImageWrites(quietMs = 900, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  let last = "";
+  let stableSince = Date.now();
+  while (Date.now() < deadline) {
+    const sig = `${imageRequests.length}|${Object.keys(readImageIndex()).sort().join(",")}`;
+    if (sig !== last) {
+      last = sig;
+      stableSince = Date.now();
+    } else if (Date.now() - stableSince >= quietMs) {
+      return last;
+    }
+    await sleep(150);
+  }
+  return last;
+}
+
+// 卡面配图就绪：可见且自然宽度 > 0；预置图与生图缩略图都应是 256。
+async function waitCardImage(page, expected = 256, timeout = 12000) {
+  return waitFor(async () => {
+    const img = page.locator(".kn-vocab-image-img").first();
+    const visible = await img.isVisible().catch(() => false);
+    const natural = await img.evaluate((el) => el.naturalWidth).catch(() => 0);
+    return visible && natural > 0 && (expected == null || natural === expected) ? { natural } : null;
+  }, timeout);
+}
+
+async function waitPresetCard(page, timeout = 10000) {
+  return waitFor(async () => {
+    if ((await page.locator(".kn-vocab-image.is-preset").count()) !== 1) return null;
+    const img = await waitCardImage(page, 256, 4000);
+    if (!img) return null;
+    const thumbs = await page.locator(".kn-vocab-preset-thumb").count();
+    const note = await innerText(page, ".kn-vocab-idea");
+    return { natural: img.natural, thumbs, note };
+  }, timeout);
 }
 
 function isLocalUrl(url) {
@@ -330,33 +375,87 @@ async function main() {
       exZh1.includes("他有") &&
       exScene1 === "日常" &&
       exSource1 === "Tatoeba 语料" &&
-      exIndex1 === "1/3",
+      exIndex1 === "1/5",
     `${firstWord} · ${exEn1} · ${exZh1} · ${exScene1} · ${exSource1} · ${exIndex1}`,
   );
   check("例句里标出高亮词形", exHit1.toLowerCase() === "aged", exHit1);
-  // 单词配图（PLAN §120）：还没配置 Key 时卡面给出明确引导，而不是空白或报错。
-  const unconfiguredText = await waitFor(async () => {
-    const t = await innerText(vocabPage, ".kn-vocab-image-state.is-unconfigured");
-    return t.includes("还没配置生图密钥") ? t : null;
-  }, 8000);
-  check("未配置生图 Key 时卡面提示「还没配置生图密钥」", Boolean(unconfiguredText), unconfiguredText ?? "");
+
+  // 离线预置配图库（PLAN §124）：还没配置任何生图 Key，aged 直接显示库里的 4 张离线图。
+  const agedPreset = await waitPresetCard(vocabPage);
+  check(
+    "未配生图 Key 时首词 aged 直接显示 256×256 离线预置图（不经生图接口）",
+    Boolean(agedPreset) && agedPreset.natural === 256 && imageRequests.length === 0,
+    `${agedPreset ? `${agedPreset.natural}px` : "没出预置图"} · 请求 ${imageRequests.length}`,
+  );
+  check(
+    "预置配图有 4 张缩略图并标注「预置配图 1/4 · 日常」",
+    Boolean(agedPreset) && agedPreset.thumbs === 4 && agedPreset.note.startsWith("预置配图 1/4 · 日常"),
+    agedPreset ? `${agedPreset.thumbs} 张 · ${agedPreset.note}` : "没有缩略图条",
+  );
   check(
     "未揭示释义时例句已经可见，且例句区不被释义区包含",
     (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 0 &&
       (await vocabPage.locator(".kn-vocab-meaning .kn-vocab-examples").count()) === 0 &&
       (await vocabPage.locator(".kn-vocab-body > .kn-vocab-examples").count()) === 1,
   );
-  await vocabPage.click(".kn-vocab-ex-next");
-  const exEn2 = await waitFor(async () => {
-    const t = await innerText(vocabPage, ".kn-vocab-ex-en");
-    return t === "She's a middle-aged fat woman." ? t : null;
+
+  // 预置图交互：点缩略图选第 3 张 → 「换一张」离线切到第 4 张 → 放大预览 → Esc → 换一句让图跟随。
+  await vocabPage.locator(".kn-vocab-preset-thumb").nth(2).click();
+  const afterThumb = await waitFor(async () => {
+    const note = await innerText(vocabPage, ".kn-vocab-idea");
+    const active = await vocabPage
+      .locator(".kn-vocab-preset-thumb.is-active")
+      .getAttribute("aria-label")
+      .catch(() => "");
+    return note.includes("预置配图 3/4") && active.includes("第 3 张") ? { note, active } : null;
   }, 4000);
-  check("「换一句」切到该词下一条例句", Boolean(exEn2) && (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/3", exEn2 ?? "");
+  check(
+    "点选第 3 张预置缩略图切换配图并更新标注",
+    Boolean(afterThumb) && afterThumb.note.includes("adj. 年龄为, 时年") && imageRequests.length === 0,
+    afterThumb ? `${afterThumb.note} · ${afterThumb.active}` : "没切到第 3 张",
+  );
+  await vocabPage.click(".kn-vocab-image-refresh");
+  const afterRotate = await waitFor(async () => {
+    const note = await innerText(vocabPage, ".kn-vocab-idea");
+    return note.includes("预置配图 4/4") ? note : null;
+  }, 4000);
+  const rotateTitle = await vocabPage.locator(".kn-vocab-image-refresh").getAttribute("title").catch(() => "");
+  check(
+    "多张预置图时「换一张」离线切到下一张（不请求生图接口）",
+    Boolean(afterRotate) && afterRotate.includes("adj. 年老的, 年迈的, 高龄的") && String(rotateTitle).includes("离线预置 4 张") && imageRequests.length === 0,
+    afterRotate ? `${afterRotate} · ${rotateTitle}` : "没切到第 4 张",
+  );
+  await vocabPage.click(".kn-vocab-image-open");
+  await vocabPage.waitForSelector(".kn-vocab-lightbox", { timeout: 5000 });
+  const agedLightbox = await waitFor(async () => {
+    const img = vocabPage.locator(".kn-vocab-lightbox-img").first();
+    const visible = await img.isVisible().catch(() => false);
+    const natural = await img.evaluate((el) => el.naturalWidth).catch(() => 0);
+    return visible && natural > 0 ? { natural } : null;
+  }, 5000);
+  check("点击预置配图放大预览（256×256）", Boolean(agedLightbox) && agedLightbox.natural === 256, agedLightbox ? `${agedLightbox.natural}px` : "没有预览图");
+  await vocabPage.keyboard.press("Escape");
+  await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
+  check("Esc 关闭配图预览（不收起小窗）", (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0 && (await vocabPage.locator(".kn-vocab.is-collapsed").count()) === 0);
+
+  await vocabPage.click(".kn-vocab-ex-next");
+  const agedEx2 = await waitFor(async () => {
+    const t = await innerText(vocabPage, ".kn-vocab-ex-en");
+    const note = await innerText(vocabPage, ".kn-vocab-idea");
+    return t === "She's a middle-aged fat woman." ? { t, note } : null;
+  }, 4000);
+  check(
+    "「换一句」切到该词下一条例句（2/5）并让预置图跟随例句切到第 2 张",
+    Boolean(agedEx2) &&
+      (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/5" &&
+      agedEx2.note.includes("预置配图 2/4 · 日常"),
+    agedEx2 ? `${agedEx2.t} · ${agedEx2.note}` : "没换到第 2 句",
+  );
+
   await vocabPage.click(".kn-vocab-meaning");
   const meaningOpen = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
   check("点击释义区显示中文释义", meaningOpen === 1, await vocabPage.locator(".kn-vocab-meaning").innerText());
   const beforeRate = await snapshot(vocabPage);
-  const cardBefore = beforeRate.cards.find((c) => c.word === firstWord);
   await vocabPage.click(".kn-vocab-grade.grade-3");
   const afterRate = await waitFor(async () => {
     const s = await snapshot(vocabPage);
@@ -415,7 +514,7 @@ async function main() {
   const vocabPages = context.pages().filter((p) => p.url().includes("vocab=1"));
   check("再次打开不重复创建小窗", vocabPages.length === 1, `共 ${vocabPages.length} 个 vocab 页面`);
 
-  // 词本管理：切词本、导入自建词本、设置每日新词。
+  // 词本管理：切词本、导入自建词本、设置每日新词；此时仍未配生图 Key。
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
   const bookRows = await vocabPage.locator(".kn-vocab-book-row").count();
@@ -428,6 +527,32 @@ async function main() {
     `${groupBlocks} 组：${groupTitles.join(" / ")}`,
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-manager.png") }).catch(() => undefined);
+
+  const presetStatsText = await waitFor(async () => {
+    const t = await innerText(vocabPage, "[data-preset-stats]");
+    return t.includes("399 张 / 100 个单词") ? t : null;
+  }, 5000);
+  const managerText = await innerText(vocabPage, ".kn-vocab-manager");
+  check(
+    "管理面板「离线预置配图库」显示 399 张 / 100 词 / 1 套词本 / v4-multisense / 6.4 MB（生图区仅补充词）",
+    Boolean(presetStatsText) &&
+      presetStatsText.includes("覆盖 1 套词本") &&
+      presetStatsText.includes("提示词版本 v4-multisense") &&
+      presetStatsText.includes("库体积 6.4 MB") &&
+      managerText.includes("单词配图（生图接口，仅补充词）") &&
+      managerText.includes("离线预置图优先"),
+    presetStatsText ?? "没读出来",
+  );
+  const cacheFiles = existsSync(presetCacheDir) ? readdirSync(presetCacheDir).filter((f) => f.endsWith(".jpg")) : [];
+  check(
+    "内嵌预置库落到本机 vocab/preset/images.db（6,672,384 字节）并解出 JPEG 缓存",
+    existsSync(presetDbFile) &&
+      statSync(presetDbFile).size === 6_672_384 &&
+      cacheFiles.length >= 2 &&
+      existsSync(path.join(presetCacheDir, "1.jpg")),
+    `${existsSync(presetDbFile) ? statSync(presetDbFile).size : 0} 字节 · ${cacheFiles.length} 张缓存`,
+  );
+
   // 搜索框过滤：输入「雅思」只剩雅思组，清空恢复 41 行。
   await vocabPage.fill('input[aria-label="搜索词本"]', "雅思");
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-book-row").count()) === 4);
@@ -436,22 +561,6 @@ async function main() {
   check("搜索「雅思」过滤出 4 套雅思词本", filteredRows === 4 && filteredGroups.length === 1 && filteredGroups[0] === "雅思", `${filteredRows} 行 / ${filteredGroups.join(",")}`);
   await vocabPage.fill('input[aria-label="搜索词本"]', "");
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-book-row").count()) === 41);
-
-  // 单词配图（PLAN §120）：在管理面板里填本机假生图接口的 Key 与地址，保存后卡面自动出图。
-  await vocabPage.fill("#kn-vocab-image-key", "test-key");
-  await vocabPage.locator("button", { hasText: "保存密钥" }).click();
-  const keySaved = await waitFor(async () => {
-    const t = await innerText(vocabPage, ".kn-vocab-message");
-    return t.includes("生图密钥已保存") ? t : null;
-  }, 5000);
-  check("管理面板保存生图 Key（只写本机 image.json）", Boolean(keySaved) && existsSync(path.join(configDir, "vocab", "image.json")), keySaved ?? "");
-  await vocabPage.fill("#kn-vocab-image-url", `http://127.0.0.1:${fakeImagePort}/draw-api/v1`);
-  await vocabPage.locator("button", { hasText: "保存配图设置" }).click();
-  const imageSettingsSaved = await waitFor(async () => {
-    const t = await innerText(vocabPage, ".kn-vocab-message");
-    return t.includes("配图设置已保存") ? t : null;
-  }, 5000);
-  check("管理面板保存生图接口地址", Boolean(imageSettingsSaved), imageSettingsSaved ?? "");
 
   // 导入：粘贴纯文本词表（word 释义 每行一词）。
   await vocabPage.fill('input[aria-label="新词本名称"]', "我的自定义词");
@@ -480,6 +589,7 @@ async function main() {
   });
   check("再导入「例句抽检」（2 词）", Boolean(importCheck) && importCheck.custom[1].count === 2, importCheck?.custom?.[1]?.name);
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
   await vocabPage.waitForSelector(".kn-vocab-ex-en", { timeout: 8000 });
   const movieEn = await innerText(vocabPage, ".kn-vocab-ex-en");
   const movieScene = await innerText(vocabPage, ".kn-vocab-ex-scene");
@@ -496,9 +606,62 @@ async function main() {
       (await vocabPage.locator(".kn-vocab-ex-zh").count()) === 0,
     `${beginningWord} · ${movieEn} · ${movieScene} · ${movieBy} · ${movieSource}`,
   );
-  check("电影台词没有中文时不显示空行、计数为 1/4 且有换一句", (await innerText(vocabPage, ".kn-vocab-ex-index")) === "1/4" && (await vocabPage.locator(".kn-vocab-ex-next").count()) === 1);
-  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  check(
+    "电影台词没有中文时不显示空行、计数为 1/6 且有换一句",
+    (await innerText(vocabPage, ".kn-vocab-ex-index")) === "1/6" && (await vocabPage.locator(".kn-vocab-ex-next").count()) === 1,
+  );
+
+  // 非预置词 + 未配 Key：卡面明确提示「没有离线预置图且还没配置生图密钥」，不请求任何接口。
+  const unconfiguredText = await waitFor(async () => {
+    const t = await innerText(vocabPage, ".kn-vocab-image-state.is-unconfigured");
+    return t.includes("这个词没有离线预置图") && t.includes("还没配置生图密钥") ? t : null;
+  }, 8000);
+  check(
+    "未配置 Key 的非预置词（beginning）卡面提示「这个词没有离线预置图，且还没配置生图密钥」（无缩略图、0 请求）",
+    Boolean(unconfiguredText) &&
+      (await vocabPage.locator(".kn-vocab-image.is-preset").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-preset-strip").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-image-img").count()) === 0 &&
+      imageRequests.length === 0,
+    `${unconfiguredText ?? "没提示"} · 请求 ${imageRequests.length}`,
+  );
+  check(
+    "未配置提示带「去设置」按钮",
+    Boolean(unconfiguredText) &&
+      (await vocabPage.locator(".kn-vocab-image-state.is-unconfigured .kn-vocab-image-action").count()) === 1,
+  );
+  await vocabPage.click(".kn-vocab-image-state.is-unconfigured .kn-vocab-image-action");
   await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
+  check("点「去设置」打开词本管理面板", (await vocabPage.locator(".kn-vocab-manager").count()) === 1);
+
+  // 先保存生图接口地址（本机假接口），再保存 Key：Key 一保存，非预置词 beginning 就会用假接口出图。
+  await vocabPage.fill("#kn-vocab-image-url", `http://127.0.0.1:${fakeImagePort}/draw-api/v1`);
+  await vocabPage.locator("button", { hasText: "保存配图设置" }).click();
+  const imageSettingsSaved = await waitFor(async () => {
+    const t = await innerText(vocabPage, ".kn-vocab-message");
+    return t.includes("配图设置已保存") ? t : null;
+  }, 5000);
+  const fakeUrl = `http://127.0.0.1:${fakeImagePort}/draw-api/v1`;
+  const settingsSaved = await waitFor(async () => {
+    const s = await snapshot(vocabPage);
+    return s.settings.imageBaseUrl === fakeUrl ? s : null;
+  }, 5000);
+  check("管理面板保存生图接口地址", Boolean(imageSettingsSaved) && Boolean(settingsSaved), imageSettingsSaved ?? "");
+  check("保存 Key 之前还没有本机 image.json", existsSync(path.join(configDir, "vocab", "image.json")) === false);
+  await vocabPage.fill("#kn-vocab-image-key", "test-key");
+  await vocabPage.locator("button", { hasText: "保存密钥" }).click();
+  const keySaved = await waitFor(async () => {
+    const t = await innerText(vocabPage, ".kn-vocab-message");
+    return t.includes("生图密钥已保存") ? t : null;
+  }, 5000);
+  check(
+    "管理面板保存生图 Key（只写本机 image.json）",
+    Boolean(keySaved) && existsSync(path.join(configDir, "vocab", "image.json")),
+    keySaved ?? "",
+  );
+  // Key 保存后当前词 beginning（无预置图）自动走假接口生成；预取队列里的 kubernetes 也会生成。等它们静下来。
+  await settleImageRequests();
+  await settleImageWrites();
 
   // 回到默认的预置词本再切回来：进度保留。
   await vocabPage.fill('input[aria-label="搜索词本"]', "牛津");
@@ -543,22 +706,23 @@ async function main() {
   );
   check("state.json 里的词本设置也落盘", onDisk.settings?.dailyNew === 7);
 
-  // 旧版提示词（只按释义）生成的图不再命中缓存：预置一条 v1 的 attend 旧图，
-  // 切回牛津后应自动按「释义 + 例句 + 场景」重生成，并删掉旧文件。
+  // 旧版提示词（只按释义）生成的图不再命中缓存：预置一条 v1 的 argument 旧图，
+  // 导入含 argument 的自建词本后应自动按「释义 + 义项 + 例句 + 场景」重生成，并删掉旧文件。
   await settleImageRequests();
+  await settleImageWrites();
   mkdirSync(imagesDir, { recursive: true });
-  const oldAttendFile = "old-attend-v1.jpg";
-  writeFileSync(path.join(imagesDir, oldAttendFile), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+  const oldArgumentFile = "old-argument-v1.jpg";
+  writeFileSync(path.join(imagesDir, oldArgumentFile), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
   const seededIndex = readImageIndex();
-  seededIndex.attend = {
-    file: oldAttendFile,
+  seededIndex.argument = {
+    file: oldArgumentFile,
     meaning: "旧版只按释义生成的图",
     promptVersion: "v1",
     createdAt: 1,
   };
   writeFileSync(indexFile, JSON.stringify(seededIndex), "utf8");
 
-  // 切回牛津 3000 回到卡面：下一张新词 attend 有例句，截图。
+  // 切回牛津 3000 回到卡面：下一张新词 attend 有预置图（不请求生图），先看它。
   await vocabPage.fill('input[aria-label="搜索词本"]', "牛津");
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-book-row").count()) === 1);
   await vocabPage.locator(".kn-vocab-book-row", { hasText: "牛津 3000 核心词" }).first().click();
@@ -567,6 +731,7 @@ async function main() {
     return s.activeBook === "Oxford3000" ? s : null;
   });
   check("再次切回 Oxford3000 仍保留 2 张学过的卡", Boolean(oxfordAgain) && oxfordAgain.stats.new === 3538, `new=${oxfordAgain?.stats.new}`);
+  await vocabPage.fill('input[aria-label="搜索词本"]', "");
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
   await vocabPage.waitForSelector(".kn-vocab-ex-en", { timeout: 8000 });
@@ -580,75 +745,103 @@ async function main() {
       finalEn === '"Why are you going to Japan?" "To attend a conference in Tokyo."' &&
       finalScene === "对话" &&
       finalByCount === 0 &&
-      (await innerText(vocabPage, ".kn-vocab-ex-index")) === "1/3",
-    `${finalWord} · ${finalEn} · ${finalScene}`,
+      (await innerText(vocabPage, ".kn-vocab-ex-index")) === "1/6",
+    `${finalWord} · ${finalEn} · ${finalScene} · ${await innerText(vocabPage, ".kn-vocab-ex-index")}`,
   );
-  // 单词配图（PLAN §120）：attend 的配图由本机假生图接口生成并显示，可放大、可换一张。
-  const imageReady = await waitFor(async () => {
-    const img = vocabPage.locator(".kn-vocab-image-img").first();
-    const visible = await img.isVisible().catch(() => false);
-    const natural = await img.evaluate((el) => el.naturalWidth).catch(() => 0);
-    return visible && natural > 0 ? { natural } : null;
-  }, 15000);
-  check("卡面显示单词配图（256×256 缩略图已加载）", Boolean(imageReady) && imageReady.natural === 256, imageReady ? `naturalWidth=${imageReady.natural}` : "没出图");
-  const attendMeaning = oxfordAgain?.cards.find((c) => c.word === "attend")?.meaning ?? "";
-  const attendRequest = [...imageRequests].reverse().find((r) => String(r.body?.prompt ?? "").includes('"attend"'));
-  const attendExample1 = '"Why are you going to Japan?" "To attend a conference in Tokyo."';
+  const attendPreset = await waitPresetCard(vocabPage);
   check(
-    "配图请求发往配置的接口：带 Key、模型、尺寸与英文提示词",
-    Boolean(attendRequest) &&
-      attendRequest.auth === "Bearer test-key" &&
-      attendRequest.body.model === "xiadeng-image-1" &&
-      attendRequest.body.size === "1*1" &&
-      attendRequest.body.response_format === "b64_json" &&
-      String(attendRequest.body.prompt).includes(attendMeaning.slice(0, 8)),
-    attendRequest ? `${attendRequest.body.model} · ${attendRequest.body.size} · ${String(attendRequest.body.prompt).slice(0, 60)}` : "没有请求",
+    "配了生图 Key 后 attend 仍优先显示离线预置图（4 张缩略图、从未请求生图接口）",
+    Boolean(attendPreset) &&
+      attendPreset.thumbs === 4 &&
+      attendPreset.note.startsWith("预置配图 1/4 · 对话") &&
+      ![...imageRequests].some((r) => String(r.body?.prompt ?? "").includes('"attend"')),
+    attendPreset ? `${attendPreset.note} · 缩略图 ${attendPreset.thumbs} · 请求 ${imageRequests.length}` : "没显示预置图",
+  );
+  await vocabPage.screenshot({ path: path.join(reports, "vocab-accept.png") }).catch(() => undefined);
+
+  // 生图回退：预置库里没有的 argument 导入自建词本后走假生图接口，旧 v1 图被替换并删除。
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
+  await vocabPage.fill('input[aria-label="新词本名称"]', "配图回退");
+  await vocabPage.fill(".kn-vocab-textarea", "argument 争论");
+  await vocabPage.click(".kn-vocab-btn.is-primary");
+  const fallbackImported = await waitFor(async () => {
+    const s = await snapshot(vocabPage);
+    return s.custom.length === 3 ? s : null;
+  });
+  check("再导入「配图回退」（1 词，argument 无离线预置图）", Boolean(fallbackImported) && fallbackImported.custom[2].count === 1, fallbackImported?.custom?.[2]?.name);
+  await settleImageRequests();
+  await settleImageWrites();
+  const argumentMeaning = fallbackImported?.cards?.find((c) => c.word === "argument")?.meaning ?? "";
+  const argumentExample1 = "The argument ended in a fight.";
+  const argumentRequest = [...imageRequests].reverse().find((r) => String(r.body?.prompt ?? "").includes('"argument"'));
+  check(
+    "配图回退请求发往配置的接口：带 Key、模型、尺寸与英文提示词",
+    Boolean(argumentRequest) &&
+      argumentRequest.auth === "Bearer test-key" &&
+      argumentRequest.body.model === "xiadeng-image-1" &&
+      argumentRequest.body.size === "1*1" &&
+      argumentRequest.body.response_format === "b64_json" &&
+      String(argumentRequest.body.prompt).includes('"argument"') &&
+      String(argumentRequest.body.prompt).includes(argumentMeaning.slice(0, 8)),
+    argumentRequest ? `${argumentRequest.body.model} · ${argumentRequest.body.size} · ${String(argumentRequest.body.prompt).slice(0, 60)}` : "没有请求",
   );
   check(
     "配图提示词带主例句与使用场景（不只是释义）",
-    Boolean(attendRequest) &&
-      String(attendRequest.body.prompt).includes(attendExample1) &&
-      String(attendRequest.body.prompt).includes("Usage scene: a dialogue / conversation.") &&
-      String(attendRequest.body.prompt).includes("Draw the concrete situation described by this example sentence"),
-    attendRequest ? String(attendRequest.body.prompt).slice(0, 140) : "没有请求",
+    Boolean(argumentRequest) &&
+      String(argumentRequest.body.prompt).includes(argumentExample1) &&
+      String(argumentRequest.body.prompt).includes("Usage scene: everyday life.") &&
+      String(argumentRequest.body.prompt).includes("Draw the concrete situation described by this example sentence"),
+    argumentRequest ? String(argumentRequest.body.prompt).slice(0, 140) : "没有请求",
   );
-  const attendEntry = readImageIndex().attend;
-  const attendFile = attendEntry ? path.join(imagesDir, attendEntry.file) : "";
-  const attendBytes = attendFile && existsSync(attendFile) ? readFileSync(attendFile) : Buffer.alloc(0);
-  const attendJpeg = jpegSize(attendBytes);
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
+  await vocabPage.waitForSelector(".kn-vocab-ex-en", { timeout: 8000 });
+  const argumentWord = (await currentWord(vocabPage)).trim();
+  const argumentEx = await innerText(vocabPage, ".kn-vocab-ex-en");
+  const argumentImg = await waitCardImage(vocabPage, 256, 12000);
+  check(
+    "非预置词 argument 自动回退生图并在卡面显示（256×256，首条例句）",
+    argumentWord === "argument" && argumentEx === argumentExample1 && Boolean(argumentImg),
+    `${argumentWord} · ${argumentEx} · ${argumentImg ? `${argumentImg.natural}px` : "没出图"}`,
+  );
+  const argumentEntry = readImageIndex().argument;
+  const argumentFile = argumentEntry ? path.join(imagesDir, argumentEntry.file) : "";
+  const argumentBytes = argumentFile && existsSync(argumentFile) ? readFileSync(argumentFile) : Buffer.alloc(0);
+  const argumentJpeg = jpegSize(argumentBytes);
   check(
     "配图只缓存在本机 vocab/images/（index.json + 图片文件）",
     existsSync(indexFile) &&
       (await vocabPage.evaluate(() => document.querySelector(".kn-vocab-image-img")?.getAttribute("src") ?? "")).includes("asset.localhost"),
   );
   check(
-    "一个单词一张图：index.json 以单词 attend 为键，记录文件与释义（不是哈希）",
-    Boolean(attendEntry) &&
-      typeof attendEntry.file === "string" &&
-      attendEntry.file.endsWith(".jpg") &&
-      attendEntry.meaning === attendMeaning &&
-      typeof attendEntry.createdAt === "number" &&
+    "一个单词一张图：index.json 以单词 argument 为键，记录文件与释义（不是哈希）",
+    Boolean(argumentEntry) &&
+      typeof argumentEntry.file === "string" &&
+      argumentEntry.file.endsWith(".jpg") &&
+      argumentEntry.meaning === argumentMeaning &&
+      typeof argumentEntry.createdAt === "number" &&
       !Object.keys(readImageIndex()).some((k) => /^[0-9a-f]{16}$/.test(k)),
-    attendEntry ? `${attendEntry.file} · ${attendEntry.meaning}` : "没有 attend 条目",
+    argumentEntry ? `${argumentEntry.file} · ${argumentEntry.meaning}` : "没有 argument 条目",
   );
   check(
     "index.json 记录生成时的例句、场景与提示词版本，旧版 v1 图被替换并删除",
-    Boolean(attendEntry) &&
-      attendEntry.example === attendExample1 &&
-      attendEntry.scene === "对话" &&
-      attendEntry.promptVersion === "v2-scene" &&
-      !existsSync(path.join(imagesDir, oldAttendFile)),
-    attendEntry ? `${attendEntry.scene} · ${attendEntry.promptVersion} · ${attendEntry.example}` : "没有 attend 条目",
+    Boolean(argumentEntry) &&
+      argumentEntry.example === argumentExample1 &&
+      argumentEntry.scene === "日常" &&
+      argumentEntry.promptVersion === "v3-sense" &&
+      !existsSync(path.join(imagesDir, oldArgumentFile)),
+    argumentEntry ? `${argumentEntry.scene} · ${argumentEntry.promptVersion} · ${argumentEntry.example}` : "没有 argument 条目",
   );
   check(
     "接口返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图（< 40 KB）",
-    attendBytes.length > 0 &&
-      attendBytes[0] === 0xff &&
-      attendBytes[1] === 0xd8 &&
-      attendJpeg?.width === 256 &&
-      attendJpeg?.height === 256 &&
-      attendBytes.length < 40_000,
-    `${attendBytes.length} 字节 · ${attendJpeg ? `${attendJpeg.width}×${attendJpeg.height}` : "不是 JPEG"}`,
+    argumentBytes.length > 0 &&
+      argumentBytes[0] === 0xff &&
+      argumentBytes[1] === 0xd8 &&
+      argumentJpeg?.width === 256 &&
+      argumentJpeg?.height === 256 &&
+      argumentBytes.length < 40_000,
+    `${argumentBytes.length} 字节 · ${argumentJpeg ? `${argumentJpeg.width}×${argumentJpeg.height}` : "不是 JPEG"}`,
   );
   await vocabPage.click(".kn-vocab-image-open");
   await vocabPage.waitForSelector(".kn-vocab-lightbox", { timeout: 5000 });
@@ -656,82 +849,91 @@ async function main() {
   await vocabPage.keyboard.press("Escape");
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
   check("Esc 关闭配图预览（不收起小窗）", (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0 && (await vocabPage.locator(".kn-vocab.is-collapsed").count()) === 0);
-  // 换一句到第 2 条例句（家庭场景），再「换一张」：提示词应改用当前显示的例句与场景。
-  await vocabPage.click(".kn-vocab-ex-next");
-  const attendExample2 = "My mother will attend to the baby while I go to the dance.";
-  const exSecond = await waitFor(async () => {
+
+  // 换一句到第 4 条例句（词典例句，带义项 n. 争论, 争吵），再「换一张」：提示词改用当前显示的例句 + 义项。
+  const argumentExample4 = "They had an argument about money.";
+  for (const expected of ["2/5", "3/5", "4/5"]) {
+    await vocabPage.click(".kn-vocab-ex-next");
+    await waitFor(async () => (await innerText(vocabPage, ".kn-vocab-ex-index")) === expected, 4000);
+  }
+  const exFourth = await waitFor(async () => {
     const t = await innerText(vocabPage, ".kn-vocab-ex-en");
-    return t === attendExample2 ? t : null;
+    return t === argumentExample4 ? t : null;
   }, 4000);
-  check("换一句到第 2 条例句（家庭场景）", Boolean(exSecond) && (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/3", exSecond ?? "");
+  const exSense = await innerText(vocabPage, ".kn-vocab-ex-sense");
+  check(
+    "连点「换一句」到词典例句（4/5，带义项 n. 争论, 争吵）",
+    Boolean(exFourth) && (await innerText(vocabPage, ".kn-vocab-ex-index")) === "4/5" && exSense.includes("n. 争论, 争吵"),
+    `${exFourth ?? "没换到"} · ${exSense}`,
+  );
   await settleImageRequests();
+  await settleImageWrites();
   const beforeRefresh = imageRequests.length;
   const keysBeforeRefresh = Object.keys(readImageIndex()).length;
   await vocabPage.click(".kn-vocab-image-refresh");
   const refreshed = await waitFor(async () => {
     if (imageRequests.length <= beforeRefresh) return null;
-    const img = vocabPage.locator(".kn-vocab-image-img").first();
-    const visible = await img.isVisible().catch(() => false);
-    const natural = await img.evaluate((el) => el.naturalWidth).catch(() => 0);
-    return visible && natural > 0 ? true : null;
+    const img = await waitCardImage(vocabPage, 256, 4000);
+    return img ? true : null;
   }, 15000);
   check("「换一张」重新请求生图接口并刷新图片", Boolean(refreshed), `请求 ${beforeRefresh} → ${imageRequests.length}`);
   const refreshRequest = [...imageRequests]
     .slice(beforeRefresh)
     .reverse()
-    .find((r) => String(r.body?.prompt ?? "").includes('"attend"'));
+    .find((r) => String(r.body?.prompt ?? "").includes('"argument"'));
   check(
-    "「换一张」用当前显示的第 2 条例句与家庭场景重写提示词",
+    "「换一张」用当前显示的词典例句与义项重写提示词",
     Boolean(refreshRequest) &&
-      String(refreshRequest.body.prompt).includes(attendExample2) &&
-      String(refreshRequest.body.prompt).includes("Usage scene: family life.") &&
-      !String(refreshRequest.body.prompt).includes("To attend a conference in Tokyo."),
-    refreshRequest ? String(refreshRequest.body.prompt).slice(0, 140) : "没有请求",
+      String(refreshRequest.body.prompt).includes(argumentExample4) &&
+      String(refreshRequest.body.prompt).includes("Usage scene: a dictionary example.") &&
+      String(refreshRequest.body.prompt).includes("Sense: n. 争论, 争吵.") &&
+      !String(refreshRequest.body.prompt).includes(argumentExample1),
+    refreshRequest ? String(refreshRequest.body.prompt).slice(0, 160) : "没有请求",
   );
-  const refreshedEntry = readImageIndex().attend;
+  const refreshedEntry = readImageIndex().argument;
   check(
-    "「换一张」替换该单词的图：index.json 键数不变、attend 指向新文件且旧文件被删",
+    "「换一张」替换该单词的图：index.json 键数不变、argument 指向新文件且旧文件被删",
     Boolean(refreshedEntry) &&
-      refreshedEntry.file !== attendEntry?.file &&
-      refreshedEntry.example === attendExample2 &&
-      refreshedEntry.scene === "家庭" &&
-      refreshedEntry.promptVersion === "v2-scene" &&
+      refreshedEntry.file !== argumentEntry?.file &&
+      refreshedEntry.example === argumentExample4 &&
+      refreshedEntry.scene === "词典例句" &&
+      refreshedEntry.sense === "n. 争论, 争吵" &&
+      refreshedEntry.promptVersion === "v3-sense" &&
       Object.keys(readImageIndex()).length === keysBeforeRefresh &&
       existsSync(path.join(imagesDir, refreshedEntry.file)) &&
-      !existsSync(attendFile),
-    `${attendEntry?.file} → ${refreshedEntry?.file} · 键数 ${keysBeforeRefresh}`,
+      !existsSync(argumentFile),
+    `${argumentEntry?.file} → ${refreshedEntry?.file} · 键数 ${keysBeforeRefresh}`,
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept.png") }).catch(() => undefined);
+  await settleImageRequests();
+  await settleImageWrites();
 
-  // 一个单词一张图（不区分词本）：另一本词本里的 attend（释义不同）直接复用同一张图，不再请求接口。
+  // 一个单词一张图（不区分词本）：另一本词本里的 argument（释义不同）直接复用同一张图，不再请求接口。
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
   await vocabPage.fill('input[aria-label="新词本名称"]', "配图复用");
-  await vocabPage.fill(".kn-vocab-textarea", "attend 出席（另一本词本）");
+  await vocabPage.fill(".kn-vocab-textarea", "argument 论点（另一本词本）");
   await vocabPage.click(".kn-vocab-btn.is-primary");
   const reuseImported = await waitFor(async () => {
     const s = await snapshot(vocabPage);
-    return s.custom.length === 3 ? s : null;
+    return s.custom.length === 4 ? s : null;
   });
-  check("再导入「配图复用」（1 词，attend 释义不同）", Boolean(reuseImported) && reuseImported.custom[2].count === 1, reuseImported?.custom?.[2]?.name);
+  check("再导入「配图复用」（1 词，argument 释义不同）", Boolean(reuseImported) && reuseImported.custom[3].count === 1, reuseImported?.custom?.[3]?.name);
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
   const reuseWord = (await currentWord(vocabPage)).trim();
-  const reuseMeaning = reuseImported?.cards?.find((c) => c.word === "attend")?.meaning ?? "";
-  const reuseImage = await waitFor(async () => {
-    const img = vocabPage.locator(".kn-vocab-image-img").first();
-    const visible = await img.isVisible().catch(() => false);
-    const natural = await img.evaluate((el) => el.naturalWidth).catch(() => 0);
-    return visible && natural === 256 ? { natural } : null;
-  }, 8000);
+  const reuseMeaning = reuseImported?.cards?.find((c) => c.word === "argument")?.meaning ?? "";
+  const reuseImage = await waitCardImage(vocabPage, 256, 8000);
+  await settleImageRequests();
+  await settleImageWrites();
   check(
-    "同一单词跨词本复用同一张图：不重复请求接口、index.json 键数与 attend 文件都不变",
-    reuseWord === "attend" &&
+    "同一单词跨词本复用同一张图：不重复请求接口、index.json 键数与 argument 文件都不变",
+    reuseWord === "argument" &&
       reuseMeaning.includes("另一本词本") &&
       Boolean(reuseImage) &&
       imageRequests.length === beforeRefresh + 1 &&
       Object.keys(readImageIndex()).length === keysBeforeRefresh &&
-      readImageIndex().attend?.file === refreshedEntry?.file,
+      readImageIndex().argument?.file === refreshedEntry?.file,
     `${reuseWord} · ${reuseMeaning} · 请求总数 ${imageRequests.length}`,
   );
 
@@ -740,7 +942,7 @@ async function main() {
   await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
   await vocabPage.fill('input[aria-label="搜索词本"]', "");
   await vocabPage.locator(".kn-vocab-book-row", { hasText: "我的自定义词" }).first().click();
-  await waitFor(async () => (await snapshot(vocabPage)).activeBook.startsWith("custom"));
+  await waitFor(async () => (await snapshot(vocabPage)).activeBook.startsWith("custom") || (await snapshot(vocabPage)).activeBook.startsWith("我的"));
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-examples .is-empty", { timeout: 8000 });
   const emptyText = await innerText(vocabPage, ".kn-vocab-examples .is-empty");
@@ -751,6 +953,7 @@ async function main() {
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-empty.png") }).catch(() => undefined);
 
+  await settleImageRequests();
   check("全程没有任何外部网络请求", externalRequests.length === 0, externalRequests.join(" | "));
   check("没有控制台错误", consoleErrors.length === 0, consoleErrors.join(" | "));
   writeFileSync(
