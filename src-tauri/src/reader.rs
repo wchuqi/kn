@@ -22,6 +22,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
+use crate::transcript;
+
 const READER_STATE_FILE: &str = "reader.json";
 const CLIP_DIR: &str = "剪藏";
 const MAX_ITEMS_PER_FEED: usize = 80;
@@ -101,6 +103,19 @@ pub struct ReaderItem {
     pub content: String,
     #[serde(default)]
     pub read: bool,
+    /// 播客 enclosure 音频地址（PLAN §133）；没有音频的普通文章为空。
+    #[serde(default)]
+    pub audio_url: Option<String>,
+    #[serde(default)]
+    pub audio_type: Option<String>,
+    /// 时长（秒），取自 itunes:duration 或 JSON Feed / 小宇宙的 duration；未知为空。
+    #[serde(default)]
+    pub audio_duration: Option<u32>,
+    /// Podcasting 2.0 `<podcast:transcript>` 声明的转写稿地址与类型（vtt / srt / json）。
+    #[serde(default)]
+    pub transcript_url: Option<String>,
+    #[serde(default)]
+    pub transcript_type: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -142,6 +157,19 @@ pub struct SavedClip {
     pub chars: usize,
 }
 
+/// 转写稿存成时间戳笔记的结果（PLAN §133）：比 `SavedClip` 多报告解析到的字幕格式与段数。
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTranscript {
+    pub path: String,
+    pub title: String,
+    pub chars: usize,
+    /// 识别到的格式：`vtt` / `srt` / `podcast-json` / `youtube-json` / `youtube-xml`。
+    pub format: String,
+    /// 清理 / 断句之后的段数。
+    pub segments: usize,
+}
+
 /// 抓取 / 正文抽取 / 图片本地化的进度事件载荷（`reader-clip-progress` / `reader-article-progress`）。
 /// `stage`：`fetch` 抓页面、`extract` 抽正文、`images` 下载图片、`done` 收尾；`token` 供前端按任务过滤。
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -166,6 +194,26 @@ struct ParsedItem {
     published_ms: Option<i64>,
     summary: String,
     content: String,
+    audio_url: Option<String>,
+    audio_type: Option<String>,
+    audio_duration: Option<u32>,
+    transcript_url: Option<String>,
+    transcript_type: Option<String>,
+}
+
+impl ParsedItem {
+    fn with_enclosures(mut self, audio: Option<(String, Option<String>, Option<u32>)>, transcript: Option<(String, Option<String>)>) -> Self {
+        if let Some((url, kind, duration)) = audio {
+            self.audio_url = Some(url);
+            self.audio_type = kind;
+            self.audio_duration = duration;
+        }
+        if let Some((url, kind)) = transcript {
+            self.transcript_url = Some(url);
+            self.transcript_type = kind;
+        }
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -469,6 +517,116 @@ fn atom_link(node: roxmltree::Node<'_, '_>) -> Option<String> {
     fallback
 }
 
+/// itunes:duration：纯秒数或 `h:mm:ss` / `mm:ss`（Sip `feeds.rs parse_duration` 的 KN 适配）。
+fn parse_duration(raw: &str) -> Option<u32> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Ok(secs) = raw.parse::<u32>() {
+        return (secs > 0).then_some(secs);
+    }
+    let mut total: u32 = 0;
+    let mut seen = 0usize;
+    for part in raw.split(':') {
+        let value: u32 = part.trim().parse().ok()?;
+        total = total.saturating_mul(60).saturating_add(value);
+        seen += 1;
+    }
+    (seen >= 2 && total > 0).then_some(total)
+}
+
+/// 从 RSS item 取音频 enclosure（`<enclosure url type length>` 或 `<media:content>`），
+/// 以及 `itunes:duration`。直接改编自 Sip `ext/subcast-core/src/feeds.rs:470-720`。非音频 enclosure 忽略。
+fn rss_audio(item: roxmltree::Node<'_, '_>) -> Option<(String, Option<String>, Option<u32>)> {
+    let mut found: Option<(String, Option<String>)> = None;
+    for node in item.children().filter(|c| {
+        c.is_element() && c.tag_name().name().eq_ignore_ascii_case("enclosure")
+    }) {
+        let Some(url) = node.attribute("url").map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let mime = node.attribute("type").map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        found = Some((url.to_string(), mime));
+        break;
+    }
+    if found.is_none() {
+        for node in item.children().filter(|c| {
+            c.is_element() && c.tag_name().name().eq_ignore_ascii_case("content")
+        }) {
+            let Some(url) = node.attribute("url").map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let mime = node
+                .attribute("type")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            let is_audio = mime.as_deref().map(|m| m.to_ascii_lowercase().starts_with("audio/")).unwrap_or(false);
+            if is_audio {
+                found = Some((url.to_string(), mime));
+                break;
+            }
+        }
+    }
+    // 文章页里指向 mp3 / m4a 的 `<link rel="enclosure" href>`（Atom 常用）。
+    if found.is_none() {
+        for link in item.children().filter(|c| {
+            c.is_element() && c.tag_name().name().eq_ignore_ascii_case("link")
+        }) {
+            let rel = link.attribute("rel").unwrap_or("").trim().to_ascii_lowercase();
+            let mime = link.attribute("type").map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+            let is_audio = rel == "enclosure"
+                && mime.as_deref().map(|m| m.to_ascii_lowercase().starts_with("audio/")).unwrap_or(rel == "enclosure");
+            if is_audio {
+                if let Some(href) = link.attribute("href").map(str::trim).filter(|s| !s.is_empty()) {
+                    found = Some((href.to_string(), mime));
+                    break;
+                }
+            }
+        }
+    }
+    let (url, mime) = found?;
+    let duration = child_text(item, &["duration"]).as_deref().and_then(parse_duration);
+    Some((url, mime, duration))
+}
+
+/// Podcasting 2.0 `<podcast:transcript url type>`（Sip `feeds.rs transcript_rank`：vtt 4 > srt 3 > json 2）。
+fn rss_transcript(item: roxmltree::Node<'_, '_>) -> Option<(String, Option<String>)> {
+    let mut best: Option<(u8, String, Option<String>)> = None;
+    for node in item.children().filter(|c| {
+        c.is_element() && c.tag_name().name().eq_ignore_ascii_case("transcript")
+    }) {
+        let Some(url) = node.attribute("url").map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let kind = node.attribute("type").map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        let lower = kind.clone().unwrap_or_default().to_ascii_lowercase();
+        let rank = if lower.contains("vtt") { 4 } else if lower.contains("srt") || lower.contains("subrip") { 3 } else if lower.contains("json") { 2 } else { 0 };
+        if best.as_ref().is_none_or(|b| rank > b.0) {
+            best = Some((rank, url.to_string(), kind));
+        }
+    }
+    best.map(|(_, url, kind)| (url, kind))
+}
+
+/// Atom `<link rel="enclosure" type="audio/..." href>`（Sip `feeds.rs` 的 Atom entry 不解析 enclosure，KN 补上）。
+fn atom_audio(entry: roxmltree::Node<'_, '_>) -> Option<(String, Option<String>, Option<u32>)> {
+    for link in entry.children().filter(|c| {
+        c.is_element() && c.tag_name().name().eq_ignore_ascii_case("link")
+    }) {
+        let rel = link.attribute("rel").unwrap_or("").trim().to_ascii_lowercase();
+        let mime = link.attribute("type").map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        let is_audio = mime.as_deref().map(|m| m.to_ascii_lowercase().starts_with("audio/")).unwrap_or(false);
+        if rel == "enclosure" && is_audio {
+            if let Some(href) = link.attribute("href").map(str::trim).filter(|s| !s.is_empty()) {
+                return Some((href.to_string(), mime, None));
+            }
+        }
+    }
+    None
+}
+
 fn parse_feed_xml(xml: &str) -> Result<ParsedFeed, String> {
     let cleaned = xml.trim_start_matches('\u{feff}');
     let doc = roxmltree::Document::parse(cleaned)
@@ -518,16 +676,26 @@ fn parse_feed_xml(xml: &str) -> Result<ParsedFeed, String> {
                 } else {
                     format!("{title}\n{published:?}")
                 };
-                items.push(ParsedItem {
-                    id: fnv1a_hex(&seed),
-                    title,
-                    link,
-                    author,
-                    published,
-                    published_ms,
-                    summary,
-                    content,
-                });
+                let audio = rss_audio(item);
+                let transcript = rss_transcript(item);
+                items.push(
+                    ParsedItem {
+                        id: fnv1a_hex(&seed),
+                        title,
+                        link,
+                        author,
+                        published,
+                        published_ms,
+                        summary,
+                        content,
+                        audio_url: None,
+                        audio_type: None,
+                        audio_duration: None,
+                        transcript_url: None,
+                        transcript_type: None,
+                    }
+                    .with_enclosures(audio, transcript),
+                );
             }
             Ok(ParsedFeed { title, site_url, description, icon_url, items })
         }
@@ -566,16 +734,25 @@ fn parse_feed_xml(xml: &str) -> Result<ParsedFeed, String> {
                 } else {
                     title.clone()
                 };
-                items.push(ParsedItem {
-                    id: fnv1a_hex(&seed),
-                    title,
-                    link,
-                    author,
-                    published,
-                    published_ms,
-                    summary,
-                    content,
-                });
+                let audio = atom_audio(entry);
+                items.push(
+                    ParsedItem {
+                        id: fnv1a_hex(&seed),
+                        title,
+                        link,
+                        author,
+                        published,
+                        published_ms,
+                        summary,
+                        content,
+                        audio_url: None,
+                        audio_type: None,
+                        audio_duration: None,
+                        transcript_url: None,
+                        transcript_type: None,
+                    }
+                    .with_enclosures(audio, None),
+                );
             }
             Ok(ParsedFeed { title, site_url, description, icon_url, items })
         }
@@ -631,6 +808,11 @@ fn parse_feed_xml(xml: &str) -> Result<ParsedFeed, String> {
                     published_ms,
                     summary,
                     content,
+                    audio_url: None,
+                    audio_type: None,
+                    audio_duration: None,
+                    transcript_url: None,
+                    transcript_type: None,
                 });
             }
             Ok(ParsedFeed { title, site_url, description, icon_url, items })
@@ -786,6 +968,38 @@ fn parse_json_feed(json_text: &str, fallback_title: &str) -> Result<ParsedFeed, 
             } else {
                 content_text.unwrap_or_default()
             };
+            let audio_url = item
+                .get("attachments")
+                .and_then(|v| v.as_array())
+                .and_then(|list| list.first())
+                .and_then(|a| text_non_empty(a, "url"))
+                .or_else(|| text_non_empty(item, "audio_url"));
+            let audio_type = item
+                .get("attachments")
+                .and_then(|v| v.as_array())
+                .and_then(|list| list.first())
+                .and_then(|a| text_non_empty(a, "mime_type"));
+            let audio_duration = item
+                .get("duration")
+                .and_then(|v| v.as_f64())
+                .filter(|d| *d > 0.0)
+                .map(|d| d.round() as u32);
+            let transcript_url = item
+                .get("transcripts")
+                .and_then(|v| v.as_array())
+                .and_then(|list| list.first())
+                .and_then(|a| text_non_empty(a, "url"));
+            let transcript_type = item
+                .get("transcripts")
+                .and_then(|v| v.as_array())
+                .and_then(|list| list.first())
+                .and_then(|a| text_non_empty(a, "type"))
+                .or_else(|| {
+                    item.get("transcripts")
+                        .and_then(|v| v.as_array())
+                        .and_then(|list| list.first())
+                        .and_then(|a| text_non_empty(a, "mime_type"))
+                });
             items.push(ParsedItem {
                 id: fnv1a_hex(&raw_guid),
                 title,
@@ -795,6 +1009,11 @@ fn parse_json_feed(json_text: &str, fallback_title: &str) -> Result<ParsedFeed, 
                 published_ms,
                 summary,
                 content: truncate_chars(&content, MAX_STORED_CONTENT_CHARS),
+                audio_url,
+                audio_type,
+                audio_duration,
+                transcript_url,
+                transcript_type,
             });
         }
     }
@@ -1254,6 +1473,11 @@ fn merge_feed_items(state: &mut ReaderState, feed_id: &str, items: Vec<ParsedIte
                 parsed.content
             },
             read: existing.map(|item| item.read).unwrap_or(false),
+            audio_url: parsed.audio_url,
+            audio_type: parsed.audio_type,
+            audio_duration: parsed.audio_duration,
+            transcript_url: parsed.transcript_url,
+            transcript_type: parsed.transcript_type,
         });
     }
     next.sort_by(|a, b| {
@@ -2070,6 +2294,53 @@ fn save_snippet_to_vault(vault: &str, text: &str, tags: &[String]) -> Result<Sav
     })
 }
 
+/// 把一份字幕 / 转写稿（SRT / VTT / 播客 JSON / YouTube 字幕）解析成时间戳 Markdown 笔记
+/// 存到 `剪藏/` 目录（PLAN §133）。解析规则直接改编自 Sip `ext/subcast-core/src/transcript.rs`
+/// 与 `subexport.rs`（见 `src-tauri/src/transcript.rs`）。
+fn save_transcript_to_vault(
+    vault: &str,
+    title: &str,
+    source: &str,
+    audio_url: Option<&str>,
+    tags: &[String],
+    content: &str,
+    hint: Option<&str>,
+) -> Result<SavedTranscript, String> {
+    let root = Path::new(vault);
+    if !root.is_dir() {
+        return Err(format!("库目录不存在：{vault}"));
+    }
+    if content.trim().is_empty() {
+        return Err("转写稿内容是空的，没有可保存的字幕".to_string());
+    }
+    let (segments, kind) = transcript::parse_auto(content, hint);
+    if segments.is_empty() {
+        return Err("没有识别到可用的字幕段落（支持 SRT / VTT / 播客转写 JSON / YouTube 字幕）".to_string());
+    }
+    let dir = root.join(CLIP_DIR);
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建「{CLIP_DIR}」目录：{e}"))?;
+    let title_clean = title.trim();
+    let title_clean = if title_clean.is_empty() { "转写稿" } else { title_clean };
+    let path = unique_note_path(&dir, title_clean);
+    let body = transcript::render_markdown(
+        title_clean,
+        source,
+        audio_url,
+        &now_date(),
+        &chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
+        &normalize_clip_tags(tags),
+        &segments,
+    );
+    fs::write(&path, &body).map_err(|e| format!("写入转写稿笔记失败：{e}"))?;
+    Ok(SavedTranscript {
+        path: path.to_string_lossy().into_owned(),
+        title: title_clean.to_string(),
+        chars: body.chars().count(),
+        format: kind.to_string(),
+        segments: segments.len(),
+    })
+}
+
 /* ── Tauri 命令 ─────────────────────────────────────────── */
 
 #[tauri::command]
@@ -2325,6 +2596,47 @@ pub async fn reader_save_snippet(
     let _guard = READER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let tags = tags.unwrap_or_default();
     save_snippet_to_vault(&vault, &text, &tags)
+}
+
+/// 把字幕 / 转写稿存成时间戳笔记（SRT / VTT / 播客转写 JSON / YouTube 字幕），返回保存结果。
+#[tauri::command]
+pub async fn reader_save_transcript(
+    vault: String,
+    title: String,
+    source: String,
+    audio_url: Option<String>,
+    tags: Option<Vec<String>>,
+    content: String,
+    hint: Option<String>,
+) -> Result<SavedTranscript, String> {
+    let _guard = READER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tags = tags.unwrap_or_default();
+    save_transcript_to_vault(
+        &vault,
+        &title,
+        &source,
+        audio_url.as_deref().filter(|s| !s.trim().is_empty()),
+        &tags,
+        &content,
+        hint.as_deref(),
+    )
+}
+
+/// 抓取播客条目 `<podcast:transcript>` 声明的字幕文本；只抓文本，不在这里落盘。
+/// 只接受 http / https，沿用 `fetch_text` 的超时与 8 MB 上限；PDF 转写稿明确拒绝。
+#[tauri::command]
+pub async fn reader_fetch_transcript(url: String, hint: Option<String>) -> Result<String, String> {
+    let hint_lower = hint.unwrap_or_default().to_ascii_lowercase();
+    if hint_lower.contains("pdf") {
+        return Err("暂不支持 PDF 转写稿，请提供 SRT / VTT / JSON 字幕地址".to_string());
+    }
+    let (_final_url, text) = fetch_text(url.trim())
+        .await
+        .map_err(|e| format!("转写稿抓取失败：{e}"))?;
+    if text.trim_start().starts_with("%PDF-") {
+        return Err("暂不支持 PDF 转写稿，请提供 SRT / VTT / JSON 字幕地址".to_string());
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

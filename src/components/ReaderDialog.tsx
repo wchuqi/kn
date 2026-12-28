@@ -43,6 +43,7 @@ import {
 } from "../lib/selectionTranslate";
 import { vocabAddWord, vocabLookup } from "../lib/vocab";
 import {
+  audioEnclosureSummary,
   clipAssetDocPath,
   clipImageSummary,
   cleanReaderUrl,
@@ -55,18 +56,33 @@ import {
   feedsStatusLine,
   filterReaderItems,
   formatReaderDate,
+  hasAudioEnclosure,
+  hasTranscriptLink,
   itemPreview,
   opmlImportMessage,
   parseClipTags,
   readerProgressLabel,
   suggestClipTags,
+  transcriptSavedMessage,
+  transcriptTypeLabel,
   unreadCount,
 } from "../lib/reader";
 import { useStore } from "../lib/store";
+import { pickOpenPath } from "../lib/saveDialog";
 import { Icon } from "./icons";
 import { ReadonlyDoc } from "./memory/ReadonlyDoc";
 
-type ReaderBusy = "feed" | "refresh" | "remove" | "clip" | "article" | "save" | "import" | "export" | null;
+type ReaderBusy =
+  | "feed"
+  | "refresh"
+  | "remove"
+  | "clip"
+  | "article"
+  | "save"
+  | "import"
+  | "export"
+  | "transcript"
+  | null;
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -122,6 +138,7 @@ function ReaderPanel({ vault }: { vault: string }) {
   const [clipUrl, setClipUrl] = useState("");
   const [clipTags, setClipTags] = useState("");
   const [clipError, setClipError] = useState<string | null>(null);
+  const [transcriptError, setTranscriptError] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReaderBusy>(null);
   const [brokenIcons, setBrokenIcons] = useState<Record<string, boolean>>({});
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -214,6 +231,11 @@ function ReaderPanel({ vault }: { vault: string }) {
   const loadingArticle = busy === "article" || busy === "clip";
   const progressText = readerProgressLabel(progress, "正在抽取正文…");
   const imageSummary = article ? clipImageSummary(article.imagesSaved, article.imagesFailed) : "";
+  // 音频 enclosure：条目（中栏选中的那一条）带 enclosure 时在预览头部给一个原生播放条（PLAN §133）。
+  const itemAudio = selectedItem && hasAudioEnclosure(selectedItem) ? (selectedItem.audioUrl ?? "").trim() : "";
+  const audioSummary = selectedItem ? audioEnclosureSummary(selectedItem) : "";
+  const transcriptDeclared =
+    selectedItem && hasTranscriptLink(selectedItem) ? selectedItem.transcriptUrl?.trim() ?? "" : "";
   const activeFeed = scope !== "all" ? (feeds.find((feed) => feed.id === scope) ?? null) : null;
   const existingTagNames = existingTags.map((entry) => entry.tag);
   const tagSuggestions = article ? suggestClipTags(article, existingTagNames, parseClipTags(clipTags)) : [];
@@ -378,6 +400,7 @@ function ReaderPanel({ vault }: { vault: string }) {
     setArticle(null);
     setArticleError(null);
     setClipError(null);
+    setTranscriptError(null);
     setProgress(null);
     setBusy("article");
     if (!item.read) {
@@ -477,6 +500,80 @@ function ReaderPanel({ vault }: { vault: string }) {
     if (current.some((entry) => entry.toLowerCase() === tag.toLowerCase())) return;
     const raw = clipTags.trim();
     setClipTags(raw ? `${raw}, ${tag}` : tag);
+  };
+
+  /** 把一份字幕文本存成「剪藏/」下的时间戳笔记（PLAN §133）。 */
+  const saveTranscriptText = async (
+    title: string,
+    source: string,
+    content: string,
+    hint: string | null,
+    audioUrl: string | null,
+  ) => {
+    if (busy) return;
+    setBusy("transcript");
+    setTranscriptError(null);
+    try {
+      const saved = await bridge.readerSaveTranscript(vault, title, source, content, {
+        audioUrl,
+        tags: parseClipTags(clipTags),
+        hint,
+      });
+      toast(transcriptSavedMessage(saved));
+      await refreshTree();
+    } catch (err) {
+      setTranscriptError(errText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** 本地字幕文件（SRT / VTT / 播客转写 JSON / YouTube 字幕）→ 时间戳笔记。 */
+  const importTranscript = async () => {
+    if (busy) return;
+    let picked: string | string[] | null = null;
+    try {
+      picked = await pickOpenPath({
+        multiple: false,
+        filters: [{ name: "字幕 / 转写稿", extensions: ["srt", "vtt", "json", "xml", "txt"] }],
+      });
+    } catch (err) {
+      setTranscriptError(errText(err));
+      return;
+    }
+    const path = Array.isArray(picked) ? picked[0] : picked;
+    if (!path) return;
+    const baseName = path.split(/[\\/]/).pop() ?? path;
+    const dot = baseName.lastIndexOf(".");
+    const title = dot > 0 ? baseName.slice(0, dot) : baseName;
+    const hint = dot > 0 ? baseName.slice(dot + 1) : null;
+    try {
+      const file = await bridge.readTextFile(path);
+      await saveTranscriptText(title, path, file.content, hint, itemAudio || null);
+    } catch (err) {
+      setTranscriptError(errText(err));
+    }
+  };
+
+  /** 抓播客条目 `<podcast:transcript>` 声明的字幕并直接存成时间戳笔记。 */
+  const fetchTranscript = async () => {
+    if (!selectedItem || !transcriptDeclared || busy) return;
+    setBusy("transcript");
+    setTranscriptError(null);
+    try {
+      const text = await bridge.readerFetchTranscript(transcriptDeclared, selectedItem.transcriptType ?? null);
+      const saved = await bridge.readerSaveTranscript(vault, selectedItem.title, transcriptDeclared, text, {
+        audioUrl: itemAudio || null,
+        tags: parseClipTags(clipTags),
+        hint: selectedItem.transcriptType ?? null,
+      });
+      toast(transcriptSavedMessage(saved));
+      await refreshTree();
+    } catch (err) {
+      setTranscriptError(errText(err));
+    } finally {
+      setBusy(null);
+    }
   };
 
   /**
@@ -1023,6 +1120,40 @@ function ReaderPanel({ vault }: { vault: string }) {
               )}
               <p className="kn-reader-side-hint">把文章正文抽成 Markdown，一键存进「剪藏/」目录。</p>
             </form>
+
+            {/* 播客转写稿（PLAN §133）：本地 SRT / VTT / JSON 导入为时间戳笔记；ASR 引擎不搬进 KN。 */}
+            <div className="kn-reader-transcript-block">
+              <span className="kn-reader-section-title">转写稿</span>
+              <button
+                type="button"
+                className="kn-btn kn-reader-transcript-import"
+                aria-label="导入转写稿"
+                disabled={busy !== null}
+                onClick={() => void importTranscript()}
+              >
+                {busy === "transcript" ? "转写中…" : "导入转写稿…"}
+              </button>
+              {selectedItem && transcriptDeclared && (
+                <button
+                  type="button"
+                  className="kn-btn kn-reader-transcript-fetch"
+                  aria-label="抓取转写稿"
+                  disabled={busy !== null}
+                  onClick={() => void fetchTranscript()}
+                >
+                  <Icon name="link" size={13} />
+                  抓取转写稿（{transcriptTypeLabel(selectedItem.transcriptType)}）
+                </button>
+              )}
+              {transcriptError && (
+                <p className="kn-dialog-error kn-reader-form-error kn-reader-transcript-error" role="alert">
+                  {transcriptError}
+                </p>
+              )}
+              <p className="kn-reader-side-hint">
+                导入 SRT / VTT / 播客转写 JSON，存成带时间戳的「剪藏/」笔记；不内置 ASR 引擎，语音转文字请用外部工具生成字幕后导入。
+              </p>
+            </div>
           </aside>
 
           <section className="kn-reader-items" aria-label="条目列表">
@@ -1110,6 +1241,7 @@ function ReaderPanel({ vault }: { vault: string }) {
                       <span className="kn-reader-item-meta">
                         {feed ? feedDisplayTitle(feed) : "订阅"}
                         {date ? ` · ${date}` : ""}
+                        {hasAudioEnclosure(item) ? ` · 播客${item.audioDuration ? ` ${audioEnclosureSummary(item).split(" · ").pop() ?? ""}` : ""}` : ""}
                       </span>
                       <span className="kn-reader-item-summary">{itemPreview(item)}</span>
                     </button>
@@ -1229,6 +1361,22 @@ function ReaderPanel({ vault }: { vault: string }) {
                   )}
                   {activeFeed && (
                     <div className="kn-reader-article-feed">来自订阅：{feedDisplayTitle(activeFeed)}</div>
+                  )}
+                  {itemAudio && (
+                    <div className="kn-reader-audio-box">
+                      <span className="kn-reader-audio-label">
+                        <Icon name="book" size={13} />
+                        播客音频
+                        {audioSummary ? <span className="kn-reader-audio-meta">{audioSummary}</span> : null}
+                      </span>
+                      <audio
+                        className="kn-reader-audio"
+                        data-testid="kn-reader-audio"
+                        controls
+                        preload="metadata"
+                        src={itemAudio}
+                      />
+                    </div>
                   )}
                   {imageSummary && (
                     <div className="kn-reader-image-summary" role="status">

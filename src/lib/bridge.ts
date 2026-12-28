@@ -5,6 +5,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ReaderProgress } from "./reader";
+import type {
+  BookContent,
+  BookImportResult,
+  BooksState,
+  HighlightRect,
+} from "./books";
+
+export type { BookContent, BookHighlight, BookImportResult, BooksState, HighlightRect } from "./books";
 
 /** 读一个文本文件：正文 + 原有 BOM / 换行风格，保存时原样写回。 */
 export interface TextFile {
@@ -525,6 +533,14 @@ export interface ReaderItem {
   summary: string;
   content: string;
   read: boolean;
+  /** 播客 enclosure 音频地址（PLAN §133）；没有音频的普通文章为 null。 */
+  audioUrl?: string | null;
+  audioType?: string | null;
+  /** 音频时长（秒），来自 itunes:duration / JSON Feed duration；未知为 null。 */
+  audioDuration?: number | null;
+  /** Podcasting 2.0 `<podcast:transcript>` 声明的转写稿地址与类型（vtt / srt / json）。 */
+  transcriptUrl?: string | null;
+  transcriptType?: string | null;
 }
 
 export interface ReaderState {
@@ -551,6 +567,17 @@ export interface SavedClip {
   path: string;
   title: string;
   chars: number;
+}
+
+/** 转写稿存成时间戳笔记的结果（PLAN §133，Rust `SavedTranscript`）。 */
+export interface SavedTranscript {
+  path: string;
+  title: string;
+  chars: number;
+  /** 识别到的格式：`vtt` / `srt` / `podcast-json` / `youtube-json` / `youtube-xml`。 */
+  format: string;
+  /** 清理 / 断句之后的段数。 */
+  segments: number;
 }
 
 export interface OpmlImportResult {
@@ -624,6 +651,30 @@ export function onReaderProgress(
 /** 保存剪藏；`tags` 为可选标签（Rust 侧强制带上「剪藏」并做归一）。 */
 export function readerSaveClip(vault: string, article: ReaderArticle, tags?: string[]): Promise<SavedClip> {
   return invoke<SavedClip>("reader_save_clip", { vault, article, tags: tags ?? null });
+}
+
+/** 把字幕 / 转写稿（SRT / VTT / 播客转写 JSON / YouTube 字幕）解析后存成时间戳笔记（PLAN §133）。 */
+export function readerSaveTranscript(
+  vault: string,
+  title: string,
+  source: string,
+  content: string,
+  options?: { audioUrl?: string | null; tags?: string[]; hint?: string | null },
+): Promise<SavedTranscript> {
+  return invoke<SavedTranscript>("reader_save_transcript", {
+    vault,
+    title,
+    source,
+    audioUrl: options?.audioUrl ?? null,
+    tags: options?.tags ?? null,
+    content,
+    hint: options?.hint ?? null,
+  });
+}
+
+/** 抓取播客条目 `<podcast:transcript>` 声明的字幕文本（只抓文本，不落盘；PDF 转写稿会被拒绝）。 */
+export function readerFetchTranscript(url: string, hint?: string | null): Promise<string> {
+  return invoke<string>("reader_fetch_transcript", { url, hint: hint ?? null });
 }
 
 /** 摸鱼背单词：打开独立的本地小窗（label "vocab"，始终置顶）。 */
@@ -708,4 +759,70 @@ export function globalWindowState(): Promise<GlobalWindowState> {
 /** 把剪贴板里的纯文本存成一篇闪念笔记（`剪藏/` 目录）。 */
 export function readerSaveSnippet(vault: string, text: string, tags?: string[]): Promise<SavedClip> {
   return invoke<SavedClip>("reader_save_snippet", { vault, text, tags: tags ?? null });
+}
+
+/* ── 电子书与 PDF（PLAN §132，src-tauri/src/books.rs） ── */
+
+/** 当前库的书架状态：书列表 + PDF 高亮。 */
+export function booksState(vault: string): Promise<BooksState> {
+  return invoke<BooksState>("books_state", { vault });
+}
+
+/** 导入一本 EPUB / TXT / PDF：Rust 按内容 SHA-256 去重，重复导入保留已有进度与高亮。 */
+export function booksImport(vault: string, path: string): Promise<BookImportResult> {
+  return invoke<BookImportResult>("books_import", { vault, path });
+}
+
+/** 打开一本 EPUB / TXT 取章节 Markdown；PDF 的 chapters 为空，前端直接读 filePath 的字节。 */
+export function booksOpen(vault: string, bookId: string): Promise<BookContent> {
+  return invoke<BookContent>("books_open", { vault, bookId });
+}
+
+/** 写回阅读进度：PDF 带页码，EPUB / TXT 带章节索引与标题；返回最新书架状态。 */
+export function booksProgress(
+  vault: string,
+  bookId: string,
+  fraction: number,
+  options?: {
+    location?: string | null;
+    chapter?: string | null;
+    status?: string | null;
+    page?: number | null;
+    totalPages?: number | null;
+    readingSecondsDelta?: number | null;
+  },
+): Promise<BooksState> {
+  return invoke<BooksState>("books_progress", {
+    vault,
+    bookId,
+    fraction,
+    location: options?.location ?? null,
+    chapter: options?.chapter ?? null,
+    status: options?.status ?? null,
+    page: options?.page ?? null,
+    totalPages: options?.totalPages ?? null,
+    readingSecondsDelta: options?.readingSecondsDelta ?? null,
+  });
+}
+
+/** 给 PDF 某页添一条高亮（归一化矩形 + 文字 + 五色之一）；不写进 PDF 原件。 */
+export function booksAddHighlight(
+  vault: string,
+  bookId: string,
+  page: number,
+  text: string,
+  color: string,
+  rects: HighlightRect[],
+): Promise<BooksState> {
+  return invoke<BooksState>("books_add_highlight", { vault, bookId, page, text, color, rects });
+}
+
+/** 删除一条高亮。 */
+export function booksRemoveHighlight(vault: string, bookId: string, highlightId: string): Promise<BooksState> {
+  return invoke<BooksState>("books_remove_highlight", { vault, bookId, highlightId });
+}
+
+/** 从书架删除一本书：连带删掉库内副本、封面与它的高亮。 */
+export function booksDelete(vault: string, bookId: string): Promise<BooksState> {
+  return invoke<BooksState>("books_delete", { vault, bookId });
 }

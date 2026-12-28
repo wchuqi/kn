@@ -109,9 +109,9 @@ const STEP_HARD_MS: i64 = 6 * 60_000;
 const STEP_GOOD_MS: i64 = 10 * 60_000;
 const STEP_RELEARN_MS: i64 = 5 * 60_000;
 const MASTERED_DAYS: i64 = 21;
-const MAX_IMPORT_WORDS: usize = 20_000;
+pub(crate) const MAX_IMPORT_WORDS: usize = 20_000;
 
-static VOCAB_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static VOCAB_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -395,6 +395,10 @@ pub fn schedule_card(card: &Card, now_ms: i64, grade: i64, target: f64) -> Card 
         .map(|lr| (now_ms - lr).max(0) as f64 / DAY_MS as f64)
         .unwrap_or(0.0);
     let mut next = card.clone();
+    if card.reps == 0 {
+        // 首次评分时间（PLAN §131 TSV 的 Added 列按它导出本地日期）。
+        next.added = now_ms;
+    }
     next.reps += 1;
     next.last_review = Some(now_ms);
     match card.state {
@@ -525,7 +529,7 @@ pub(crate) fn read_state_raw() -> VocabState {
     }
 }
 
-fn write_state_raw(state: &VocabState) -> Result<(), String> {
+pub(crate) fn write_state_raw(state: &VocabState) -> Result<(), String> {
     let dir = state_dir()?;
     let json = serde_json::to_string_pretty(state).map_err(|e| format!("无法编码词库状态：{e}"))?;
     fs::write(dir.join(STATE_FILE), json).map_err(|e| format!("写入词库状态失败：{e}"))
@@ -540,7 +544,7 @@ pub(crate) fn save_anki_config(url: &str, deck: &str) -> Result<(), String> {
     write_state_raw(&state)
 }
 
-fn today_str() -> String {
+pub(crate) fn today_str() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
@@ -800,7 +804,7 @@ fn split_import_line(line: &str) -> (String, String) {
     }
 }
 
-fn safe_book_id(raw: &str) -> String {
+pub(crate) fn safe_book_id(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
         .map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
@@ -920,7 +924,7 @@ fn active_book_id(state: &VocabState) -> String {
     DEFAULT_BOOK.to_string()
 }
 
-fn refresh_day(state: &mut VocabState, now_day: &str) -> bool {
+pub(crate) fn refresh_day(state: &mut VocabState, now_day: &str) -> bool {
     if state.day != now_day {
         state.day = now_day.to_string();
         state.new_today = 0;
@@ -990,7 +994,7 @@ fn stats_for(cards: &[Card], now_ms: i64) -> VocabStats {
     stats
 }
 
-fn snapshot_raw(state: &VocabState, now_ms: i64) -> VocabSnapshot {
+pub(crate) fn snapshot_raw(state: &VocabState, now_ms: i64) -> VocabSnapshot {
     let active_book = active_book_id(state);
     let cards = cards_for_book(state, &active_book);
     let (books, custom) = book_meta(state);
@@ -1307,7 +1311,11 @@ mod tests {
         let good = schedule_card(&c, t0, 3, 0.9);
         assert_eq!(good.due, t0 + 10 * 60_000);
         assert_eq!(good.reps, 1);
+        assert_eq!(good.added, t0, "首次评分要把 Added 记成首次评分时间");
         assert_eq!(good.stability, W[2]);
+        // 再次评分不改首次评分时间。
+        let good_again = schedule_card(&good, t0 + 10 * 60_000, 3, 0.9);
+        assert_eq!(good_again.added, t0);
         let easy = schedule_card(&c, t0, 4, 0.9);
         assert_eq!(easy.state, 2);
         assert!(easy.scheduled_days >= 1);

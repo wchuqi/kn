@@ -86,6 +86,33 @@ export interface AnkiExportResult {
   bytes: number;
 }
 
+/** 从 Anki 反向导入（PLAN §131）：added 新增、updated 释义/音标更新、total 本次读到。 */
+export interface AnkiPullResult {
+  ok: boolean;
+  added: number;
+  updated: number;
+  total: number;
+  deck: string;
+  url: string;
+}
+
+/** 从 .apkg / TSV 文件导入成新词本（PLAN §131）的结果。 */
+export interface AnkiFileImportResult {
+  ok: boolean;
+  path: string;
+  book: string;
+  rows: number;
+  source: string;
+}
+
+/** 导出 TSV 词表（PLAN §131）的结果。 */
+export interface TsvExportResult {
+  ok: boolean;
+  path: string;
+  rows: number;
+  bytes: number;
+}
+
 /** 单词配图：本机缓存路径（前端用 convertFileSrc 显示）与是否命中缓存。 */
 export interface VocabImage {
   path: string;
@@ -230,6 +257,35 @@ export function vocabAnkiExport(path: string, deck?: string | null): Promise<Ank
     path,
     deck: deck ?? null,
   });
+}
+
+/**
+ * 从 Anki 反向导入（PLAN §131）：由 Rust 调本机 AnkiConnect 的 findNotes + notesInfo，
+ * 把牌组里的笔记合并进「Anki 导入」词本；已学词的 FSRS 进度不动。
+ */
+export function vocabAnkiPull(url?: string | null, deck?: string | null): Promise<AnkiPullResult> {
+  return invoke<AnkiPullResult>("vocab_anki_pull", {
+    url: url ?? null,
+    deck: deck ?? null,
+  });
+}
+
+/**
+ * 从本机 .apkg / TSV / CSV 文件导入成新自建词本（PLAN §131）：只读本机文件，不访问网络。
+ */
+export function vocabAnkiImport(path: string, name?: string | null): Promise<AnkiFileImportResult> {
+  return invoke<AnkiFileImportResult>("vocab_anki_import", {
+    path,
+    name: name ?? null,
+  });
+}
+
+/**
+ * 把词库里的已学生词导出成 TSV 词表（PLAN §131）：只写本机文件，不访问网络；
+ * 缺 `.tsv` 后缀时由 Rust 补上。
+ */
+export function vocabAnkiTsvExport(path: string): Promise<TsvExportResult> {
+  return invoke<TsvExportResult>("vocab_anki_tsv_export", { path });
 }
 
 export function vocabOpenWindow(): Promise<void> {

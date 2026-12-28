@@ -292,6 +292,8 @@ export interface AppState {
   gitBusy: boolean;
   /** 「阅读收件箱」（RSS 订阅 + 网页剪藏）对话框是否打开。 */
   readerOpen: boolean;
+  /** 「书架」（电子书与 PDF）对话框是否打开（PLAN §132）。 */
+  booksOpen: boolean;
   /** 剪贴板链接直读：打开阅读收件箱时预填并自动抓取的链接（seq 递增触发）。 */
   readerClipSeed: { url: string; seq: number } | null;
   /** 「在所有文档中查找和替换」对话框是否打开（ArcMD replace.go:32-44 openReplaceAll）。 */
@@ -428,6 +430,7 @@ const initialState: AppState = {
   gitStatus: null,
   gitBusy: false,
   readerOpen: false,
+  booksOpen: false,
   readerClipSeed: null,
   replaceOpen: false,
   replaceSeed: "",

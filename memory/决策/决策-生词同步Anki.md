@@ -12,7 +12,7 @@ updated: 2026-12-28
 - 只做单向、手动的 AnkiConnect 推送：默认 `http://127.0.0.1:8765`、牌组 `KN · 生词本`、模型 `KN Vocabulary`、标签 `kn-vocab`；笔记字段 `Word` / `Meaning`（中文释义，有音标时换行附 `/<ipa>/`）/ `Context`（`vocab::vocab_examples(word)` 首条英文原句）；`allowDuplicate: false`、`duplicateScope: "deck"`；`anki_request` 固定 `version: 6`。
 - 同步链路：`test_only` 只发 `version`（测试连接）；否则 `createDeck → modelNames →（缺模型才）createModel → canAddNotes → addNotes`，成功后把地址 / 牌组写回 `vocab/state.json`，失败路径不覆盖已存配置。没有新增 Cargo 依赖（复用 `reqwest` / `serde_json`）。
 - 前端只有点「测试连接」「同步生词到 Anki」才 invoke；打开管理面板、背词、看卡面不发请求。`#kn-vocab-anki-url` 的 placeholder 不写 `http://`（前端不能出现协议字面量，`vocab-check` 用正则守着「前端无网络请求」）。
-- 不做：Anki → KN 反向导入、FSRS 复习进度回写、自动定时推送（`.apkg` 牌组包离线导出已在 PLAN §125 补做，见 [[决策-生词导出apkg牌组包]]；TSV 导出仍未做）。用 Anki 桌面端而非移动端同步；需要用户装 AnkiConnect 插件 2055492159。
+- 不做：FSRS 复习进度回写、自动定时推送（`.apkg` 牌组包离线导出已在 PLAN §125 补做，见 [[决策-生词导出apkg牌组包]]；Anki → KN 反向导入与 TSV 导出 / 导入已在 PLAN §131 补做，见 [[决策-生词反向导入与TSV]]）。用 Anki 桌面端而非移动端同步；需要用户装 AnkiConnect 插件 2055492159。
 
 ## 为什么
 

@@ -33,6 +33,15 @@ export interface ReaderItem {
   summary: string;
   content: string;
   read: boolean;
+  /** 播客 enclosure 音频地址（PLAN §133）；没有音频的普通文章为 null。 */
+  audioUrl?: string | null;
+  /** enclosure 的 MIME 类型（如 audio/mpeg）。 */
+  audioType?: string | null;
+  /** 音频时长（秒），来自 itunes:duration / JSON Feed duration；未知为 null。 */
+  audioDuration?: number | null;
+  /** Podcasting 2.0 `<podcast:transcript>` 声明的转写稿地址与类型（vtt / srt / json）。 */
+  transcriptUrl?: string | null;
+  transcriptType?: string | null;
 }
 
 export interface ReaderState {
@@ -449,4 +458,73 @@ export function suggestClipTags(
   }
 
   return picked;
+}
+
+/* ── 播客音频 enclosure 与转写稿（PLAN §133） ───────────────── */
+
+/** 是否是可播放的音频地址（http / https 才放给 `<audio>`，其余一律当作没有音频）。 */
+export function hasAudioEnclosure(item: Pick<ReaderItem, "audioUrl"> | null | undefined): boolean {
+  const url = (item?.audioUrl ?? "").trim();
+  return /^https?:\/\//i.test(url);
+}
+
+/** 秒数转 `mm:ss` / `h:mm:ss`（不显示小数；无效或负数返回空串）。 */
+export function formatAudioTime(totalSeconds: number | null | undefined): string {
+  if (totalSeconds === null || totalSeconds === undefined || !Number.isFinite(totalSeconds) || totalSeconds < 0) {
+    return "";
+  }
+  const whole = Math.floor(totalSeconds);
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const seconds = whole % 60;
+  const mm = String(minutes).padStart(2, "0");
+  const ss = String(seconds).padStart(2, "0");
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** 条目详情里的音频摘要：`MP3 · 01:05` 或只有时长 / 只有类型；没有音频返回空串。 */
+export function audioEnclosureSummary(item: Pick<ReaderItem, "audioUrl" | "audioType" | "audioDuration">): string {
+  if (!hasAudioEnclosure(item)) return "";
+  const mime = (item.audioType ?? "").trim().toLowerCase();
+  const parts: string[] = [];
+  if (mime) {
+    const short = mime === "audio/mpeg" || mime === "audio/mp3"
+      ? "MP3"
+      : mime === "audio/mp4" || mime === "audio/x-m4a" || mime === "audio/m4a"
+        ? "M4A"
+        : mime === "audio/ogg"
+          ? "OGG"
+          : mime === "audio/wav" || mime === "audio/x-wav"
+            ? "WAV"
+            : mime.replace(/^audio\//, "").toUpperCase();
+    parts.push(short);
+  }
+  const duration = formatAudioTime(item.audioDuration);
+  if (duration) parts.push(duration);
+  return parts.join(" · ");
+}
+
+/** 条目是否声明了转写稿地址（http / https 才算）。 */
+export function hasTranscriptLink(item: Pick<ReaderItem, "transcriptUrl"> | null | undefined): boolean {
+  const url = (item?.transcriptUrl ?? "").trim();
+  return /^https?:\/\//i.test(url);
+}
+
+/** 转写稿链接的类型标签：`VTT` / `SRT` / `JSON`，未知时用 `type` 原样或「转写稿」。 */
+export function transcriptTypeLabel(type: string | null | undefined): string {
+  const raw = (type ?? "").trim().toLowerCase();
+  if (!raw) return "转写稿";
+  if (raw.includes("vtt")) return "VTT";
+  if (raw.includes("srt") || raw.includes("subrip")) return "SRT";
+  if (raw.includes("json")) return "JSON";
+  if (raw.includes("xml")) return "XML";
+  if (raw.includes("pdf")) return "PDF";
+  return raw.split(";")[0]?.split("/").pop()?.toUpperCase() || "转写稿";
+}
+
+/** 保存转写稿后的回显：`已存为时间戳笔记：剪藏 / 标题（VTT，2 段）`。 */
+export function transcriptSavedMessage(saved: Pick<SavedClip, "title"> & { format?: string; segments?: number }): string {
+  const format = (saved.format ?? "").trim().toUpperCase();
+  const extra = format && saved.segments !== undefined ? `（${format}，${saved.segments} 段）` : "";
+  return `已存为时间戳笔记：剪藏 / ${saved.title}${extra}`;
 }

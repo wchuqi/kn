@@ -11,11 +11,16 @@ mod ai;
 mod translate;
 mod git;
 mod reader;
+mod transcript;
+mod books;
 mod vocab;
 mod vocab_image;
 mod vocab_preset;
 mod vocab_anki;
 mod vocab_apkg;
+mod vocab_apkg_read;
+mod vocab_tsv;
+mod vocab_reverse;
 mod global_shortcuts;
 mod index;
 mod memory;
@@ -930,6 +935,15 @@ pub fn run() {
             reader::reader_article_for_item,
             reader::reader_save_clip,
             reader::reader_save_snippet,
+            reader::reader_save_transcript,
+            reader::reader_fetch_transcript,
+            books::books_state,
+            books::books_import,
+            books::books_open,
+            books::books_progress,
+            books::books_add_highlight,
+            books::books_remove_highlight,
+            books::books_delete,
             vocab::vocab_state,
             vocab::vocab_select_book,
             vocab::vocab_rate,
@@ -947,6 +961,9 @@ pub fn run() {
             vocab_preset::vocab_preset_stats,
             vocab_anki::vocab_anki_sync,
             vocab_apkg::vocab_anki_export,
+            vocab_reverse::vocab_anki_pull,
+            vocab_reverse::vocab_anki_import,
+            vocab_reverse::vocab_anki_tsv_export,
             global_shortcuts::global_shortcuts_sync,
             global_shortcuts::global_shortcuts_registered,
             global_shortcuts::read_clipboard_text,
