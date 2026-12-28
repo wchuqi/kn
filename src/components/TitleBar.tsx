@@ -14,6 +14,7 @@ import {
   openGraph,
   openGitDialog,
   openReaderDialog,
+  openBooksDialog,
   openVocabWindow,
   commitWorkspace,
   revealInExplorer,
@@ -320,6 +321,19 @@ export function TitleBar() {
               >
                 <Icon name="inbox" size={15} />
                 阅读收件箱（订阅 / 剪藏）…
+              </button>
+              <button
+                type="button"
+                className="kn-menu-item"
+                role="menuitem"
+                disabled={!vault}
+                onClick={() => {
+                  setMoreOpen(false);
+                  openBooksDialog();
+                }}
+              >
+                <Icon name="book" size={15} />
+                书架（电子书 / PDF）…
               </button>
               <button
                 type="button"

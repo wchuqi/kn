@@ -12,7 +12,7 @@ updated: 2026-12-28
 - 与 §122 AnkiConnect 同步完全独立：本模块只写本机文件，不访问任何网络、不要求 Anki 运行、不新增 Cargo 依赖（CRC32 / SHA-1 / ZIP 结构写在文件内，SQLite 用既有 `rusqlite`，DEFLATE 用既有 `flate2`）。
 - 固定 `APKG_MODEL_ID = 1_731_900_000_101` / `APKG_DECK_ID = 1_731_900_000_202` / 标签 `kn-vocab`；模型 `KN Vocabulary` 三字段 Word / Meaning / Context、单模板 Recognize（正面 `{{Word}}`，背面 `{{Word}}` + `{{Meaning}}` + `{{Context}}`）；GUID `kn-vocab:<小写词>`，重复导入 Anki 按 GUID 更新已有笔记而不是产生重复卡片；牌组名取管理面板设置（默认 `KN · 生词本`）。
 - `Meaning` 带 `/<ipa>/`、`Context` 取 `vocab_examples(word)` 首条例句（复用 `vocab_anki::build_anki_notes` 的字段来源），只导出小写去重后的已学卡片；空词库直接报错不落盘；保存路径缺 `.apkg` 自动补、空路径提示「请选择 .apkg 的保存位置」。
-- 不做：Anki → KN 反向导入、TSV 导出、同步 FSRS 进度。Sip 的 8 字段（含 IPA / Sentence / Translation / Source / Audio）不照搬，沿用 §122 的三字段。
+- 不做：同步 FSRS 进度（Anki → KN 反向导入与 TSV 导出 / 导入已在 PLAN §131 补做，见 [[决策-生词反向导入与TSV]]）。Sip 的 8 字段（含 IPA / Sentence / Translation / Source / Audio）不照搬，沿用 §122 的三字段。
 
 ## 为什么
 

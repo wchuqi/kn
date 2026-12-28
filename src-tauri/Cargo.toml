@@ -45,6 +45,8 @@ regex = "1"
 markdown = "1.0"
 # 真人例句库（PLAN §118）：解压内嵌的 examples.json.gz（纯本地，不联网）。
 flate2 = "1"
+# 电子书与 PDF（PLAN §131）：TXT 的 BOM / UTF-8 / GB18030 解码（复用 Cargo.lock 已有的 0.8.42）。
+encoding_rs = "0.8"
 # 单词配图（PLAN §120）：解码生图接口返回的 b64_json。
 base64 = "0.21"
 # 单词配图（PLAN §120）：把接口返回的 1024×1024 原图缩成 256×256 JPEG，一张只占十几 KB。

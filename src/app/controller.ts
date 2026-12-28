@@ -1,6 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { pickSavePath, setSaveFile } from "../lib/saveDialog";
+import { pickOpenPath, pickSavePath, setOpenFile, setSaveFile } from "../lib/saveDialog";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { attachAssetResolver, type AssetResolver } from "../editor/assets";
@@ -1564,6 +1564,7 @@ export function closeVault(): void {
       gitOpen: false,
       gitStatus: null,
       readerOpen: false,
+      booksOpen: false,
     });
     setState({
       agentPanelOpen: false,
@@ -1900,6 +1901,19 @@ export async function openVocabWindow(): Promise<void> {
 /** 关掉「阅读收件箱」对话框。 */
 export function closeReaderDialog(): void {
   setState({ readerOpen: false, readerClipSeed: null });
+}
+
+/* ── 书架（电子书与 PDF，PLAN §132） ── */
+
+/** 打开「书架」对话框。 */
+export function openBooksDialog(): void {
+  if (!getState().vault) return;
+  setState({ booksOpen: true });
+}
+
+/** 关掉「书架」对话框。 */
+export function closeBooksDialog(): void {
+  setState({ booksOpen: false });
 }
 
 /** 刷新当前库的 Git 状态（对话框里的仓库 / 分支 / 改动 / 上次提交）。 */
@@ -5364,7 +5378,7 @@ export function setCopyText(fn: ((text: string) => Promise<void>) | null): void 
 }
 
 /** 保存对话框入口（验收可替换，不弹原生对话框）；具体实现与 VocabWindow 共用 lib/saveDialog。 */
-export { setSaveFile, pickSavePath };
+export { setSaveFile, pickSavePath, setOpenFile, pickOpenPath };
 
 /** 复制节点路径（ArcMD copypath.go:15-38 / :94-117 copyEntryPaths）：相对路径按库根、正斜杠；绝对路径用系统路径。 */
 export function copyEntryPath(path: string, absolute: boolean): void {
@@ -6370,6 +6384,9 @@ interface KnDebug {
   /** 阅读收件箱（RSS / Atom 订阅 + 网页剪藏）：打开 / 关闭对话框（验收脚本用）。 */
   openReaderDialog: typeof openReaderDialog;
   closeReaderDialog: typeof closeReaderDialog;
+  /** 书架（电子书与 PDF）：打开 / 关闭对话框（验收脚本用）。 */
+  openBooksDialog: typeof openBooksDialog;
+  closeBooksDialog: typeof closeBooksDialog;
   /** 摸鱼背单词：打开小窗 + 本地词库命令（验收脚本用；界面走 VocabWindow）。 */
   openVocabWindow: typeof openVocabWindow;
   vocab: {
@@ -6402,6 +6419,42 @@ interface KnDebug {
     fetchArticle: (url: string, token?: string | null) => Promise<bridge.ReaderArticle>;
     articleForItem: (itemId: string, token?: string | null) => Promise<bridge.ReaderArticle>;
     saveClip: (article: bridge.ReaderArticle, tags?: string[]) => Promise<bridge.SavedClip>;
+    /** 把字幕 / 转写稿文本存成时间戳笔记（PLAN §133）。 */
+    saveTranscript: (
+      title: string,
+      source: string,
+      content: string,
+      options?: { audioUrl?: string | null; tags?: string[]; hint?: string | null },
+    ) => Promise<bridge.SavedTranscript>;
+    /** 抓取播客条目的 `<podcast:transcript>` 地址（只返回文本，不落盘）。 */
+    fetchTranscript: (url: string, hint?: string | null) => Promise<string>;
+  };
+  /** 书架（电子书与 PDF）的 Rust 命令（验收脚本用；界面走 BooksDialog）。 */
+  books: {
+    state: () => Promise<bridge.BooksState>;
+    import: (path: string) => Promise<bridge.BookImportResult>;
+    open: (bookId: string) => Promise<bridge.BookContent>;
+    progress: (
+      bookId: string,
+      fraction: number,
+      options?: {
+        location?: string | null;
+        chapter?: string | null;
+        status?: string | null;
+        page?: number | null;
+        totalPages?: number | null;
+        readingSecondsDelta?: number | null;
+      },
+    ) => Promise<bridge.BooksState>;
+    addHighlight: (
+      bookId: string,
+      page: number,
+      text: string,
+      color: string,
+      rects: bridge.HighlightRect[],
+    ) => Promise<bridge.BooksState>;
+    removeHighlight: (bookId: string, highlightId: string) => Promise<bridge.BooksState>;
+    delete: (bookId: string) => Promise<bridge.BooksState>;
   };
   setGitConfig: typeof setGitConfig;
   commitWorkspace: typeof commitWorkspace;
@@ -6414,6 +6467,8 @@ interface KnDebug {
   setCopyText: typeof setCopyText;
   /** 把保存对话框换成给定的函数（验收用）；传 null 恢复 tauri 对话框。 */
   setSaveFile: typeof setSaveFile;
+  /** 把打开对话框换成给定的函数（验收用）；传 null 恢复 tauri 对话框。 */
+  setOpenFile: typeof setOpenFile;
   renameNode: typeof renameNode;
   /** 把笔记或文件夹移到另一个文件夹里（拖拽用）。 */
   moveNode: typeof moveNode;
@@ -6595,6 +6650,8 @@ window.__kn = {
   closeGitDialog,
   openReaderDialog,
   closeReaderDialog,
+  openBooksDialog,
+  closeBooksDialog,
   openVocabWindow,
   vocab: {
     state: (offsetMs) => vocab.vocabState(offsetMs),
@@ -6657,6 +6714,50 @@ window.__kn = {
       if (!vault) return Promise.reject(new Error("没有打开的库"));
       return bridge.readerSaveClip(vault, article, tags);
     },
+    saveTranscript: (title, source, content, options) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerSaveTranscript(vault, title, source, content, options);
+    },
+    fetchTranscript: (url, hint) => bridge.readerFetchTranscript(url, hint),
+  },
+  /** 书架（电子书与 PDF）的 Rust 命令（验收脚本用；界面走 BooksDialog）。 */
+  books: {
+    state: () => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.booksState(vault);
+    },
+    import: (path) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.booksImport(vault, path);
+    },
+    open: (bookId) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.booksOpen(vault, bookId);
+    },
+    progress: (bookId, fraction, options) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.booksProgress(vault, bookId, fraction, options);
+    },
+    addHighlight: (bookId, page, text, color, rects) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.booksAddHighlight(vault, bookId, page, text, color, rects);
+    },
+    removeHighlight: (bookId, highlightId) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.booksRemoveHighlight(vault, bookId, highlightId);
+    },
+    delete: (bookId) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.booksDelete(vault, bookId);
+    },
   },
   setGitConfig,
   commitWorkspace,
@@ -6666,6 +6767,7 @@ window.__kn = {
   setRevealFile,
   setCopyText,
   setSaveFile,
+  setOpenFile,
   renameNode,
   moveNode,
   deleteNode,

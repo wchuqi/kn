@@ -188,14 +188,14 @@ pub fn resolve_anki_config(
     (url, deck)
 }
 
-fn anki_client() -> Result<reqwest::Client, String> {
+pub(crate) fn anki_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(ANKI_TIMEOUT_SECS))
         .build()
         .map_err(|e| format!("无法创建 AnkiConnect 客户端：{e}"))
 }
 
-async fn anki_invoke(
+pub(crate) async fn anki_invoke(
     client: &reqwest::Client,
     url: &str,
     action: &str,

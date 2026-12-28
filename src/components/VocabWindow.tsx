@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { pickSavePath, setSaveFile } from "../lib/saveDialog";
+import { pickOpenPath, pickSavePath, setOpenFile, setSaveFile } from "../lib/saveDialog";
 import { Icon } from "./icons";
 import {
   exampleSourceLabel,
   splitHit,
   vocabAnkiExport,
+  vocabAnkiImport,
+  vocabAnkiPull,
   vocabAnkiSync,
+  vocabAnkiTsvExport,
   vocabExamples,
   vocabImage,
   vocabImageConfig,
@@ -22,6 +25,8 @@ import {
   vocabSetSettings,
   vocabState,
   type AnkiExportResult,
+  type AnkiFileImportResult,
+  type TsvExportResult,
   type ImageConfig,
   type PresetImage,
   type PresetStats,
@@ -172,17 +177,28 @@ export default function VocabWindow() {
     const host = window as unknown as {
       __knVocab?: {
         setSaveFile: (path: string | null) => void;
+        setOpenFile: (path: string | null) => void;
         exportApkg: (path: string, deck?: string | null) => Promise<AnkiExportResult>;
+        pullAnki: (url?: string | null, deck?: string | null) => Promise<import("../lib/vocab").AnkiPullResult>;
+        importAnki: (path: string, name?: string | null) => Promise<AnkiFileImportResult>;
+        tsvExport: (path: string) => Promise<TsvExportResult>;
       };
     };
     host.__knVocab = {
       setSaveFile: (path) => {
         setSaveFile(path == null ? null : () => Promise.resolve(path));
       },
+      setOpenFile: (path) => {
+        setOpenFile(path == null ? null : () => Promise.resolve(path));
+      },
       exportApkg: (path, deck) => vocabAnkiExport(path, deck ?? null),
+      pullAnki: (url, deck) => vocabAnkiPull(url, deck ?? null),
+      importAnki: (path, name) => vocabAnkiImport(path, name ?? null),
+      tsvExport: (path) => vocabAnkiTsvExport(path),
     };
     return () => {
       setSaveFile(null);
+      setOpenFile(null);
       delete host.__knVocab;
     };
   }, []);
@@ -997,6 +1013,9 @@ function VocabManager({
   const [ankiBusy, setAnkiBusy] = useState(false);
   const [ankiMessage, setAnkiMessage] = useState<string | null>(null);
   const [ankiExportMessage, setAnkiExportMessage] = useState<AnkiExportResult | null>(null);
+  // 反向导入与 TSV（PLAN §131）：从 Anki 拉取、TSV 导出、.apkg / TSV 文件导入。
+  const [tsvMessage, setTsvMessage] = useState<string | null>(null);
+  const [tsvExportMessage, setTsvExportMessage] = useState<TsvExportResult | null>(null);
   // 离线预置配图库概况（PLAN §124）：多少张 / 多少词 / 库体积，取自内置 SQLite 的 meta。
   const [presetStats, setPresetStats] = useState<PresetStats | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1224,6 +1243,77 @@ function VocabManager({
       setAnkiExportMessage(result);
     } catch (e) {
       setAnkiExportMessage(null);
+      onError(String(e));
+    } finally {
+      setAnkiBusy(false);
+    }
+  };
+
+  // 从 Anki 反向导入（PLAN §131）：把牌组里的笔记拉回「Anki 导入」词本，已学词的 FSRS 进度不变。
+  const pullAnki = async () => {
+    setAnkiBusy(true);
+    onError(null);
+    setAnkiMessage(null);
+    try {
+      const result = await vocabAnkiPull(ankiUrl.trim(), ankiDeck.trim());
+      setAnkiMessage(
+        result.total === 0
+          ? `牌组「${result.deck}」里还没有笔记，先在 Anki 里添加或同步后再导入`
+          : `已从 Anki 导入到「Anki 导入」：新增 ${result.added} 个，更新 ${result.updated} 个（共 ${result.total} 个）`,
+      );
+      onSnap(await vocabState());
+    } catch (e) {
+      setAnkiMessage(null);
+      onError(String(e));
+    } finally {
+      setAnkiBusy(false);
+    }
+  };
+
+  // 导出 TSV 词表（PLAN §131）：只写本机文件，不发网络请求。
+  const exportAnkiTsv = async () => {
+    setAnkiBusy(true);
+    onError(null);
+    setTsvMessage(null);
+    setTsvExportMessage(null);
+    try {
+      const target = await pickSavePath({
+        title: "导出 TSV 词表",
+        defaultPath: "KN-生词表.tsv",
+        filters: [{ name: "TSV 词表", extensions: ["tsv"] }],
+      });
+      if (!target) return;
+      const result = await vocabAnkiTsvExport(target);
+      setTsvExportMessage(result);
+    } catch (e) {
+      setTsvExportMessage(null);
+      onError(String(e));
+    } finally {
+      setAnkiBusy(false);
+    }
+  };
+
+  // 从本机 .apkg / TSV 文件导入成新词本（PLAN §131）：只读文件，不发网络请求。
+  const pickAnkiFile = async () => {
+    setAnkiBusy(true);
+    onError(null);
+    setTsvMessage(null);
+    try {
+      const picked = await pickOpenPath({
+        multiple: false,
+        title: "选择要导入的文件（.apkg / .tsv / .csv）",
+        filters: [
+          { name: "Anki 牌组包或词表", extensions: ["apkg", "tsv", "csv", "txt"] },
+          { name: "所有文件", extensions: ["*"] },
+        ],
+      });
+      if (!picked || Array.isArray(picked)) return;
+      const result = await vocabAnkiImport(picked);
+      onSnap(await vocabState());
+      setTsvMessage(
+        `已从${result.source === "apkg" ? " .apkg 牌组包" : " TSV 词表"}导入「${result.book}」，共 ${result.rows} 个词`,
+      );
+    } catch (e) {
       onError(String(e));
     } finally {
       setAnkiBusy(false);
@@ -1464,6 +1554,14 @@ function VocabManager({
           >
             同步生词到 Anki
           </button>
+          <button
+            type="button"
+            className="kn-vocab-btn"
+            disabled={busy || ankiBusy}
+            onClick={() => void pullAnki()}
+          >
+            从 Anki 导入
+          </button>
         </div>
         {ankiMessage ? (
           <div className="kn-vocab-message" role="status">
@@ -1479,6 +1577,22 @@ function VocabManager({
           >
             导出 .apkg 牌组包
           </button>
+          <button
+            type="button"
+            className="kn-vocab-btn"
+            disabled={busy || ankiBusy}
+            onClick={() => void exportAnkiTsv()}
+          >
+            导出 TSV
+          </button>
+          <button
+            type="button"
+            className="kn-vocab-btn"
+            disabled={busy || ankiBusy}
+            onClick={() => void pickAnkiFile()}
+          >
+            导入 .apkg / TSV
+          </button>
         </div>
         {ankiExportMessage ? (
           <div className="kn-vocab-message" role="status" id="kn-vocab-anki-export-message">
@@ -1486,10 +1600,22 @@ function VocabManager({
             {ankiExportMessage.bytes} 字节）到 {ankiExportMessage.path}
           </div>
         ) : null}
+        {tsvExportMessage ? (
+          <div className="kn-vocab-message" role="status" id="kn-vocab-tsv-message">
+            已导出 TSV 词表（{tsvExportMessage.rows} 个词，{tsvExportMessage.bytes} 字节）到{" "}
+            {tsvExportMessage.path}
+          </div>
+        ) : null}
+        {tsvMessage ? (
+          <div className="kn-vocab-message" role="status" id="kn-vocab-tsv-import-message">
+            {tsvMessage}
+          </div>
+        ) : null}
         <p className="kn-vocab-hint">
           需要 Anki 桌面端已打开并安装 AnkiConnect 插件（2055492159）。同步时会把词库里的全部生词卡片推成 Anki
           笔记（Word / Meaning / Context 三个字段，牌组不存在会自动创建），已存在的卡片会跳过；学习、进度与例句仍然完全离线，只有点「测试连接」或「同步生词到 Anki」才会访问上面的地址。
           也可以不装 AnkiConnect：点「导出 .apkg 牌组包」把全部生词写成本机 Anki 牌组包文件，再在 Anki 里导入（不需要 Anki 桌面端正在运行，也不访问网络）。
+          点「从 Anki 导入」会把牌组里的笔记拉回来合并到「Anki 导入」词本（已学词的 FSRS 进度不变）；「导出 TSV」把已学词写成 10 列词表，「导入 .apkg / TSV」读取本机文件另建词本，这两种都不访问网络。
         </p>
       </section>
 

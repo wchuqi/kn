@@ -1,0 +1,721 @@
+/* ── 书架（电子书与 PDF，PLAN §132） ──
+   外壳沿用 `.kn-dialog` 的 10、按钮 / 输入 6、条目 8、进度条 3；
+   圆角只落在 ArcMD 允许的族里（见 scripts/geometry-accept.mjs RADIUS_FAMILY）。
+   颜色全部走 App.css 的主题变量，浅色 / 深色 / 空间主题自动跟随。 */
+
+.kn-dialog.kn-books {
+  box-sizing: border-box;
+  width: min(1120px, calc(100% - 48px));
+  height: min(780px, calc(100vh - 56px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kn-books-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-books-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kn-books-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.kn-books-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-books-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-books-head-actions .kn-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kn-books-close {
+  flex: none;
+}
+
+.kn-books-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+}
+
+/* ── 左栏：书架列表 ── */
+
+.kn-books-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 10px 14px;
+  border-right: 1px solid var(--kn-border);
+  overflow-y: auto;
+}
+
+.kn-books-error {
+  margin: 0 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.kn-books-empty {
+  margin: 8px 4px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.kn-books-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kn-books-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+}
+
+.kn-books-row:hover {
+  background: var(--kn-hover);
+}
+
+.kn-books-row.is-active {
+  background: var(--kn-accent-soft);
+}
+
+.kn-books-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 6px 9px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-books-row-main:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: -2px;
+}
+
+.kn-books-cover {
+  flex: none;
+  width: 34px;
+  height: 46px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--kn-surface);
+  border: 1px solid var(--kn-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kn-books-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.kn-books-cover-fallback {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--kn-muted);
+}
+
+.kn-books-row-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.kn-books-row-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kn-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-books-row-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--kn-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-books-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--kn-muted);
+}
+
+.kn-books-format {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--kn-active);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.kn-books-status-tag {
+  color: var(--kn-muted);
+}
+
+.kn-books-hl-count {
+  color: var(--kn-accent);
+}
+
+.kn-books-row-delete {
+  flex: none;
+  align-self: flex-start;
+  margin: 6px 4px 0 0;
+  width: 24px;
+  height: 24px;
+}
+
+.kn-books-row-delete:hover {
+  color: var(--kn-danger);
+}
+
+.kn-books-progress-track {
+  position: absolute;
+  left: 52px;
+  right: 34px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--kn-active);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.kn-books-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--kn-accent);
+}
+
+/* ── 右栏：阅读区 ── */
+
+.kn-books-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kn-books-placeholder {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--kn-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.kn-books-placeholder p {
+  margin: 0;
+  max-width: 36ch;
+  line-height: 1.6;
+}
+
+.kn-books-reader {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kn-books-reader-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-books-reader-title {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.kn-books-reader-book {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kn-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-books-reader-chapter {
+  font-size: 12px;
+  color: var(--kn-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-books-reader-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kn-books-reader-nav .kn-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.kn-books-reader-pos {
+  min-width: 84px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--kn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-books-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--kn-border);
+}
+
+.kn-books-zoom-label {
+  min-width: 42px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--kn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-books-reader-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.kn-books-text-body {
+  padding: 4px 20px 24px;
+  background: var(--kn-raised);
+}
+
+.kn-books-text-body .kn-mem-doc .milkdown .ProseMirror {
+  font-size: 14.5px;
+  line-height: 1.72;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.kn-books-reader-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 16px;
+  border-top: 1px solid var(--kn-border);
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+.kn-books-reader-highlights {
+  margin-left: auto;
+  color: var(--kn-accent);
+}
+
+/* ── PDF 阅读区 ── */
+
+.kn-books-pdf-body {
+  display: flex;
+  justify-content: center;
+  padding: 16px 12px 22px;
+  background: var(--kn-surface);
+}
+
+.kn-books-pdf-page {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.kn-books-pdf-canvas {
+  display: block;
+}
+
+/* pdfjs TextLayer：透明文字压在 canvas 上，供用户在页面上划选。
+   规则取自 node_modules/pdfjs-dist/web/pdf_viewer.css:648-705，按项目形式改写。 */
+
+.kn-books-pdf-textlayer.textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.kn-books-pdf-textlayer.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.kn-books-pdf-textlayer.textLayer > :not(.markedContent),
+.kn-books-pdf-textlayer.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.kn-books-pdf-textlayer.textLayer .markedContent {
+  display: contents;
+}
+
+.kn-books-pdf-textlayer.textLayer ::selection {
+  background: var(--kn-accent-soft);
+}
+
+.kn-books-pdf-loading {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 50%;
+  background: var(--kn-raised);
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  box-shadow: var(--kn-shadow);
+}
+
+/* 高亮层：归一化矩形用百分比绝对定位在页框上，层本身不拦鼠标（文本层照常可划选）。 */
+
+.kn-books-hl {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: 2px;
+  mix-blend-mode: multiply;
+}
+
+.kn-books-hl-yellow {
+  background: var(--kn-hl-yellow);
+}
+
+.kn-books-hl-red {
+  background: var(--kn-hl-red);
+}
+
+.kn-books-hl-blue {
+  background: var(--kn-hl-blue);
+}
+
+.kn-books-hl-green {
+  background: var(--kn-hl-green);
+}
+
+.kn-books-hl-purple {
+  background: var(--kn-hl-purple);
+}
+
+.kn-books-pending {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.kn-books-hl-pending {
+  opacity: 0.75;
+}
+
+/* PDF 底部：选区工具条 / 高亮面板 */
+
+.kn-books-pdf-foot {
+  flex: none;
+  max-height: 132px;
+  overflow-y: auto;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--kn-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kn-books-pick,
+.kn-books-hl-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.kn-books-pick-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--kn-text);
+}
+
+.kn-books-hl-hint {
+  flex: 1 1 auto;
+  font-size: 11.5px;
+  color: var(--kn-muted);
+}
+
+.kn-books-hl-summary {
+  font-size: 11.5px;
+  color: var(--kn-accent);
+}
+
+.kn-books-color-row {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kn-books-color {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--kn-border-strong);
+  cursor: pointer;
+}
+
+.kn-books-color.is-active,
+.kn-books-color:focus-visible {
+  outline: 2px solid var(--kn-accent);
+  outline-offset: 1px;
+}
+
+.kn-books-color-yellow {
+  background: #ffd54f;
+}
+
+.kn-books-color-red {
+  background: #ff716a;
+}
+
+.kn-books-color-blue {
+  background: #64b5f6;
+}
+
+.kn-books-color-green {
+  background: #66bb6a;
+}
+
+.kn-books-color-purple {
+  background: #ba68c8;
+}
+
+.kn-books-pick .kn-btn,
+.kn-books-hl-bar .kn-btn {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kn-books-hl-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kn-books-hl-panel-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--kn-muted);
+}
+
+.kn-books-hl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kn-books-hl-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kn-books-hl-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-books-hl-text:hover {
+  background: var(--kn-hover);
+}
+
+.kn-books-hl-item-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kn-text);
+}
+
+.kn-books-hl-page {
+  flex: none;
+  font-size: 11px;
+  color: var(--kn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-books-color-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.kn-books-color-dot-yellow {
+  background: #ffd54f;
+}
+
+.kn-books-color-dot-red {
+  background: #ff716a;
+}
+
+.kn-books-color-dot-blue {
+  background: #64b5f6;
+}
+
+.kn-books-color-dot-green {
+  background: #66bb6a;
+}
+
+.kn-books-color-dot-purple {
+  background: #ba68c8;
+}
+
+.kn-books-hl-remove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.kn-books-hl-remove:hover {
+  color: var(--kn-danger);
+}
