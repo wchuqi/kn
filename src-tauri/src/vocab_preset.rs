@@ -29,6 +29,8 @@ pub struct PresetImage {
     pub example_sense: String,
     pub scene: String,
     pub source: String,
+    /// 这张图逐图设计的场景简述（PLAN §134）：v5-scene 起每张预置图都有自己的简述。
+    pub scene_brief: String,
     pub width: i64,
     pub height: i64,
     pub bytes: i64,
@@ -106,6 +108,7 @@ pub fn vocab_preset_images(word: String) -> Result<Vec<PresetImage>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT id, word, meaning, example_index, example_en, example_zh, example_sense, scene, source, \
+             scene_brief, \
              width, height, length(bytes), bytes FROM images WHERE word = ?1 ORDER BY example_index, id",
         )
         .map_err(|e| format!("查询预置配图失败：{e}"))?;
@@ -121,16 +124,17 @@ pub fn vocab_preset_images(word: String) -> Result<Vec<PresetImage>, String> {
                 row.get::<_, String>(6)?,
                 row.get::<_, String>(7)?,
                 row.get::<_, String>(8)?,
-                row.get::<_, i64>(9)?,
+                row.get::<_, String>(9)?,
                 row.get::<_, i64>(10)?,
                 row.get::<_, i64>(11)?,
-                row.get::<_, Vec<u8>>(12)?,
+                row.get::<_, i64>(12)?,
+                row.get::<_, Vec<u8>>(13)?,
             ))
         })
         .map_err(|e| format!("查询预置配图失败：{e}"))?;
     let mut out = Vec::new();
     for row in rows {
-        let (id, word, meaning, index, en, zh, sense, scene, source, width, height, bytes, blob) =
+        let (id, word, meaning, index, en, zh, sense, scene, source, scene_brief, width, height, bytes, blob) =
             row.map_err(|e| format!("读取预置配图失败：{e}"))?;
         if blob.is_empty() {
             continue;
@@ -152,6 +156,7 @@ pub fn vocab_preset_images(word: String) -> Result<Vec<PresetImage>, String> {
             example_sense: sense,
             scene,
             source,
+            scene_brief,
             width,
             height,
             bytes,
@@ -213,7 +218,16 @@ mod tests {
         let version: String = conn
             .query_row("SELECT value FROM meta WHERE key = 'prompt_version'", [], |r| r.get(0))
             .unwrap_or_default();
-        assert_eq!(version, "v4-multisense");
+        assert_eq!(version, "v5-scene");
+        // v5-scene：每张预置图都有自己的场景简述，而且这份图的 prompt 里带的就是它（不是通用模板）。
+        let missing: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM images WHERE trim(scene_brief) = '' OR instr(prompt, scene_brief) = 0",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(missing, 0, "还有 {missing} 张图没有逐图场景简述或 prompt 没带上它");
         let jpeg: Vec<u8> = conn
             .query_row("SELECT bytes FROM images ORDER BY id LIMIT 1", [], |r| r.get(0))
             .unwrap();

@@ -213,7 +213,7 @@ const vocabAccept = read("scripts/vocab-accept.mjs");
 check("vocab_image.rs 存在并接入 ai::image / ai::ai_download", exists("src-tauri/src/vocab_image.rs") && vocabImageRs.includes("ai::image(") && vocabImageRs.includes("ai::ai_download(") && !/reqwest::|ureq::|TcpStream|UdpSocket/.test(vocabImageRs));
 check("vocab_image.rs 默认生图接口与模型", vocabImageRs.includes('DEFAULT_IMAGE_BASE_URL: &str = "https://ai01.teleapi.top/draw-api/v1"') && vocabImageRs.includes('DEFAULT_IMAGE_MODEL: &str = "xiadeng-image-1"') && vocabImageRs.includes('DEFAULT_IMAGE_SIZE: &str = "1*1"'));
 check("vocab_image.rs 有英文提示词、按单词归一化的键与 256×256 JPEG 缩图", vocabImageRs.includes("fn build_prompt(") && vocabImageRs.includes("fn word_key(") && vocabImageRs.includes("struct ImageEntry") && vocabImageRs.includes("fn shrink_image(") && vocabImageRs.includes("const THUMB_SIZE: u32 = 256") && vocabImageRs.includes("const THUMB_QUALITY: u8 = 78") && vocabImageRs.includes("fn fnv1a64(") && vocabImageRs.includes("fn decode_b64_payload(") && !vocabImageRs.includes("fn cache_key("));
-check("vocab_image.rs 提示词结合主例句与使用场景（释义 + 义项 + 例句 + 场景）", vocabImageRs.includes("pub fn build_prompt(\n    word: &str,\n    meaning: &str,\n    example: Option<&str>,\n    scene: Option<&str>,\n    sense: Option<&str>,\n)") && vocabImageRs.includes("fn scene_hint(") && vocabImageRs.includes("Real-life example sentence: {example}") && vocabImageRs.includes("Usage scene: {scene}.") && vocabImageRs.includes("Sense: {sense}.") && vocabImageRs.includes("Draw the concrete situation described by this example sentence") && vocabImageRs.includes('"对话" => "a dialogue / conversation"') && vocabImageRs.includes('"影视台词" => "a movie or TV dialogue"') && vocabImageRs.includes("if example.is_empty()"));
+check("vocab_image.rs 提示词结合主例句与使用场景（释义 + 义项 + 例句 + 场景），带逐图场景简述时以简述为画面主体（PLAN §134）", vocabImageRs.includes("pub fn build_prompt(\n    word: &str,\n    meaning: &str,\n    example: Option<&str>,\n    scene: Option<&str>,\n    sense: Option<&str>,\n    scene_brief: Option<&str>,\n) -> String {") && vocabImageRs.includes("const SCENE_BRIEF_MAX_CHARS: usize = 900") && vocabImageRs.includes("fn sentence_end(") && vocabImageRs.includes("fn scene_hint(") && vocabImageRs.includes("Real-life example sentence: {example}") && vocabImageRs.includes("Usage scene: {scene}.") && vocabImageRs.includes("Sense: {sense}.") && vocabImageRs.includes("Draw the concrete situation described by this example sentence") && vocabImageRs.includes('"对话" => "a dialogue / conversation"') && vocabImageRs.includes('"影视台词" => "a movie or TV dialogue"') && vocabImageRs.includes("if example.is_empty()") && vocabImageRs.includes("Scene to draw — {brief}") && vocabImageRs.includes("Example sentence: {example}{}") && vocabImageRs.includes("if !brief.is_empty()") && vocabImageRs.includes("prompt_uses_scene_brief_for_this_example_instead_of_generic_template") && vocabImageRs.includes('assert!(fallback.contains("Draw the concrete situation described by this example sentence"))') && vocabImageRs.includes('assert!(prompt.chars().count() < 1500)'));
 check("vocab_image.rs 提示词版本写入索引并使旧版只按释义生成的图失效", vocabImageRs.includes('const PROMPT_VERSION: &str = "v3-sense"') && vocabImageRs.includes("prompt_version: String") && vocabImageRs.includes("prompt_version: PROMPT_VERSION.to_string()") && vocabImageRs.includes("if entry.prompt_version != PROMPT_VERSION") && vocabImageRs.includes("example: example_text") && vocabImageRs.includes("scene: scene_text") && vocabImageRs.includes("sense: sense_text"));
 check("vocab_image.rs 一个单词一张图：索引按 word_key 存、不区分词本与释义", vocabImageRs.includes("let key = word_key(&word)") && vocabImageRs.includes("index.insert(key.clone(), entry)") && vocabImageRs.includes("HashMap<String, ImageEntry>") && vocabImageRs.includes("旧版索引是「哈希 → 文件名」的字符串"));
 check("vocab_image.rs 有 4 个命令与 10 条以上单测", ["pub fn vocab_image_key_get(", "pub fn vocab_image_key_set(", "pub fn vocab_image_config(", "pub async fn vocab_image("].every((s) => vocabImageRs.includes(s)) && (vocabImageRs.match(/#\[test\]/g) ?? []).length >= 10 && vocabImageRs.includes("fn prompt_uses_example_and_scene_to_describe_the_situation()") && vocabImageRs.includes("fn scene_hint_maps_common_scenes_and_keeps_unknown()"));
@@ -235,50 +235,73 @@ const presetDbBytes = exists("src-tauri/assets/vocab/images.db") ? fs.readFileSy
 const db = new DatabaseSync(presetDbPath, { readOnly: true });
 const dbObjects = db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all();
 const imagesSql = String(dbObjects.find((r) => r.type === "table" && r.name === "images")?.sql ?? "");
-const imagesColumns = ["id", "word", "word_raw", "book", "meaning", "example_index", "example_en", "example_zh", "example_sense", "scene", "source", "prompt", "prompt_version", "model", "size", "mime", "width", "height", "bytes", "created_at"];
+const imagesColumns = ["id", "word", "word_raw", "book", "meaning", "example_index", "example_en", "example_zh", "example_sense", "scene", "source", "scene_brief", "prompt", "prompt_version", "model", "size", "mime", "width", "height", "bytes", "created_at"];
 const hasIndex = dbObjects.some((r) => r.type === "index" && r.name === "idx_images_word" && /ON\s+images\(word\)/.test(String(r.sql ?? "")));
 const hasUnique = /UNIQUE\s*\(\s*word\s*,\s*example_en\s*,\s*prompt_version\s*\)/i.test(imagesSql);
 const metaMap = Object.fromEntries(db.prepare("SELECT key, value FROM meta").all().map((r) => [r.key, r.value]));
 const dbStats = db.prepare("SELECT COUNT(*) AS images, COUNT(DISTINCT word) AS words, COUNT(DISTINCT book) AS books, MIN(length(bytes)) AS minBytes, MAX(length(bytes)) AS maxBytes, SUM(length(bytes)) AS sumBytes, MIN(width) AS minW, MAX(width) AS maxW, MIN(height) AS minH, MAX(height) AS maxH FROM images").get();
 const jpegRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE substr(bytes, 1, 2) = X'FFD8'").get().n;
-const versionRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE prompt_version = 'v4-multisense'").get().n;
+const versionRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE prompt_version = 'v5-scene'").get().n;
+const briefRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE trim(scene_brief) <> '' AND instr(prompt, scene_brief) > 0").get().n;
+const distinctPrompts = db.prepare("SELECT COUNT(DISTINCT prompt) AS n FROM images").get().n;
+const distinctBriefs = db.prepare("SELECT COUNT(DISTINCT scene_brief) AS n FROM images").get().n;
+const briefSamples = db.prepare("SELECT word, example_en, scene_brief FROM images WHERE word IN ('aged', 'attend') ORDER BY word, id").all();
 const bookRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE book = 'Oxford3000'").get().n;
 db.close();
 check(
-  "images.db 内嵌 6,672,384 字节，images 表 20 列 + idx_images_word + UNIQUE(word, example_en, prompt_version)，meta 齐全",
-  presetDbBytes.length === 6_672_384 &&
+  "images.db 内嵌 7,331,840 字节，images 表 21 列（含 scene_brief）+ idx_images_word + UNIQUE(word, example_en, prompt_version)，meta 齐全",
+  presetDbBytes.length === 7331840 &&
     imagesColumns.every((c) => new RegExp(`^\\s*${c}\\s+(INTEGER|TEXT|BLOB)`, "m").test(imagesSql)) &&
     hasIndex &&
     hasUnique &&
     metaMap.schema_version === "1" &&
-    metaMap.prompt_version === "v4-multisense" &&
+    metaMap.prompt_version === "v5-scene" &&
     metaMap.generator === "tools/gen-vocab-images.py" &&
     metaMap.model === "xiadeng-image-1" &&
     metaMap.size === "1*1",
   `${presetDbBytes.length} 字节 · meta ${JSON.stringify(metaMap)}`,
 );
 check(
-  "images.db 399 张 / 100 词 / 1 套词本（Oxford3000）、全部 v4-multisense JPEG 256×256，单张 7,506–25,902 字节合计 5,987,895",
+  "images.db 399 张 / 100 词 / 1 套词本（Oxford3000）、全部 v5-scene JPEG 256×256，399 条逐图场景简述各不相同且都写进各自的 prompt",
   dbStats.images === 399 &&
     dbStats.words === 100 &&
     dbStats.books === 1 &&
     versionRows === 399 &&
     bookRows === 399 &&
     jpegRows === 399 &&
-    dbStats.minBytes === 7_506 &&
-    dbStats.maxBytes === 25_902 &&
-    dbStats.sumBytes === 5_987_895 &&
+    briefRows === 399 &&
+    distinctPrompts === 399 &&
+    distinctBriefs === 399 &&
     dbStats.minW === 256 &&
     dbStats.maxW === 256 &&
     dbStats.minH === 256 &&
     dbStats.maxH === 256,
   JSON.stringify(dbStats),
 );
+check(
+  "逐图场景简述按例句设计：aged 四张图分别写游戏垫上的父亲与两个孩子 / 厨房里的中年女人 / 门口的一对夫妻与学龄孩子 / 扶着年迈父母散步；attend 四张图分别写东京出差 / 礼堂听众 / 送孩子上学 / 护士处理绷带",
+  briefSamples.length === 8 &&
+    briefSamples.filter((r) => r.word === "aged").every((r, i, a) => r.scene_brief.length > 40 && (i === 0 || r.scene_brief !== a[i - 1].scene_brief)) &&
+    briefSamples.some((r) => r.word === "aged" && r.example_en.includes("aged 4 and 1") && r.scene_brief.startsWith("A smiling father kneels on a play mat") && r.scene_brief.includes("toddler")) &&
+    briefSamples.some((r) => r.word === "aged" && r.example_en === "She's a middle-aged fat woman." && r.scene_brief.includes("kitchen") && r.scene_brief.includes("heavyset middle-aged woman")) &&
+    briefSamples.some((r) => r.word === "aged" && r.example_en === "She looks after her aged parents." && r.scene_brief.includes("aged parents")) &&
+    briefSamples.some((r) => r.word === "attend" && r.scene_brief.includes("Tokyo conference") && r.scene_brief.includes("conference center") && r.scene_brief.includes("suitcase")) &&
+    briefSamples.some((r) => r.word === "attend" && r.scene_brief.includes("auditorium") && r.scene_brief.includes("hundred")) &&
+    briefSamples.some((r) => r.word === "attend" && r.scene_brief.includes("school gate")) &&
+    briefSamples.some((r) => r.word === "attend" && r.scene_brief.includes("nurse") && r.scene_brief.includes("bandaging")),
+  briefSamples.map((r) => `${r.word}: ${r.scene_brief.slice(0, 48)}…`).join(" | "),
+);
 const genPy = read("tools/gen-vocab-images.py");
 check(
-  "tools/gen-vocab-images.py 存在：v4-multisense 提示词、256×256 质量 78、pick_examples 与限速重试",
+  "tools/gen-vocab-images.py 存在：v5-scene 逐图简述提示词、256×256 质量 78、pick_examples 与限速重试",
   exists("tools/gen-vocab-images.py") &&
-    genPy.includes('PROMPT_VERSION = "v4-multisense"') &&
+    genPy.includes('PROMPT_VERSION = "v5-scene"') &&
+    genPy.includes("DEFAULT_BRIEFS = os.path.join(ROOT, \"tools\", \"vocab-scene-briefs.json\")") &&
+    genPy.includes("def load_briefs(") &&
+    genPy.includes("scene_brief TEXT NOT NULL DEFAULT ''") &&
+    genPy.includes("ALTER TABLE images ADD COLUMN scene_brief") &&
+    genPy.includes("--allow-missing-briefs") &&
+    genPy.includes("--prune-old-versions") &&
     genPy.includes("THUMB_SIZE = 256") &&
     genPy.includes("THUMB_QUALITY = 78") &&
     genPy.includes("def pick_examples(") &&
@@ -290,6 +313,30 @@ check(
     genPy.includes("e.code in (401, 403)") &&
     genPy.includes("e.code == 429 or 500 <= e.code < 600") &&
     genPy.includes("UNIQUE(word, example_en, prompt_version)"),
+);
+check(
+  "tools/vocab-scene-briefs.json 有 399 条逐图简述（word + example_en + sense + scene_brief），覆盖库内每一张图",
+  !(() => {
+    const p = path.join(root, "tools", "vocab-scene-briefs.json");
+    if (!exists("tools/vocab-scene-briefs.json")) return true;
+    const list = JSON.parse(fs.readFileSync(p, "utf8"));
+    const keys = new Set();
+    for (const b of list) {
+      if (!b || !b.word || !b.example_en || typeof b.scene_brief !== "string") return true;
+      if (b.scene_brief.split(/\s+/).length < 30) return true;
+      const k = `${String(b.word).trim().toLowerCase()}||${String(b.example_en).replace(/\s+/g, " ").trim()}`;
+      if (keys.has(k)) return true;
+      keys.add(k);
+    }
+    return list.length !== 399 || keys.size !== 399;
+  })(),
+  (() => {
+    try {
+      return `${JSON.parse(fs.readFileSync(path.join(root, "tools", "vocab-scene-briefs.json"), "utf8")).length} 条`;
+    } catch {
+      return "读不到";
+    }
+  })(),
 );
 const presetRs = read("src-tauri/src/vocab_preset.rs");
 check(
@@ -309,7 +356,9 @@ check(
   presetRs.includes("pub fn vocab_preset_images(word: String) -> Result<Vec<PresetImage>, String>") &&
     presetRs.includes("pub fn vocab_preset_stats() -> Result<PresetStats, String>") &&
     (presetRs.match(/#\[test\]/g) ?? []).length === 3 &&
-    presetRs.includes('assert_eq!(version, "v4-multisense")') &&
+    presetRs.includes('assert_eq!(version, "v5-scene")') &&
+    presetRs.includes("pub scene_brief: String") &&
+    presetRs.includes("SELECT COUNT(*) FROM images WHERE trim(scene_brief) = '' OR instr(prompt, scene_brief) = 0") &&
     presetRs.includes("assert!(jpeg.len() > 2 && jpeg[0] == 0xff && jpeg[1] == 0xd8") &&
     libRs.includes("mod vocab_preset;") &&
     libRs.includes("vocab_preset::vocab_preset_images") &&
@@ -353,16 +402,19 @@ check(
     vocabCss.includes(".kn-vocab-idea"),
 );
 check(
-  "README 与 PLAN 有 §124 离线预置配图库说明（399 张 / v4-multisense / gen-vocab-images.py）",
+  "README 与 PLAN 有 §124 离线预置配图库与 §134 逐图场景简述说明（399 张 / v5-scene / gen-vocab-images.py）",
   readme.includes("离线预置配图库") &&
     readme.includes("images.db") &&
     readme.includes("399 张") &&
-    readme.includes("v4-multisense") &&
+    readme.includes("v5-scene") &&
+    readme.includes("逐图场景简述") &&
     readme.includes("gen-vocab-images.py") &&
     /^## 124\./m.test(plan) &&
     plan.includes("离线预置配图库") &&
     plan.includes("399 张") &&
-    plan.includes("v4-multisense") &&
+    plan.includes("v5-scene") &&
+    /^## 134\./m.test(plan) &&
+    plan.includes("vocab-scene-briefs.json") &&
     plan.includes("vocab_preset.rs"),
 );
 check(

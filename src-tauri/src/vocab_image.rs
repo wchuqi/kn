@@ -1,6 +1,7 @@
 //! 摸鱼背单词的单词配图（PLAN §120）。
 //!
-//! - 按单词、中文释义与当前例句/使用场景拼一段英文提示词，调用 OpenAI 兼容的 `/images/generations`
+//! - 按单词、中文释义与当前例句/使用场景拼一段英文提示词（预置库的每个例句另带一份人工/离线设计的
+//!   场景简述 `scene_brief`，见 PLAN §134），调用 OpenAI 兼容的 `/images/generations`
 //!   （默认 image2.5 flash：`xiadeng-image-1`，接口最小尺寸 `1*1`），把返回的图片缩成
 //!   256×256 JPEG 小图只缓存在本机 `vocab/images/`。
 //! - **一个单词对应一张图**：`vocab/images/index.json` 单独存「归一化单词 → 图片文件」的
@@ -35,7 +36,9 @@ const IMAGE_MAX_BYTES: usize = 20 * 1024 * 1024;
 const INDEX_FILE: &str = "index.json";
 const KEY_FILE: &str = "image.json";
 /// 提示词版本：旧版只按释义 / 只按例句生成的图不再命中缓存，会自动重生成。
-/// v3-sense：释义 + 义项（sense）+ 例句 + 场景。
+/// v3-sense：释义 + 义项（sense）+ 例句 + 场景（在线回退生图没有逐图场景简述，仍用通用模板，
+/// 所以版本保持 v3-sense；预置配图库的 v5-scene 版本号在 `tools/gen-vocab-images.py` 与
+/// `vocab_preset.rs` 里各自独立）。
 const PROMPT_VERSION: &str = "v3-sense";
 static IMAGE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -221,14 +224,31 @@ fn scene_hint(scene: &str) -> String {
     mapped.to_string()
 }
 
+/// 场景简述的最大长度：一条简述 50–95 个英文词（约 300–650 字符），900 足够且防止提示词无限膨胀。
+const SCENE_BRIEF_MAX_CHARS: usize = 900;
+
+/// 句末补不补句点：已经有句末标点（含引号）就不再追加。
+fn sentence_end(sentence: &str) -> &'static str {
+    if sentence.ends_with('.') || sentence.ends_with('!') || sentence.ends_with('?') || sentence.ends_with('"') {
+        ""
+    } else {
+        "."
+    }
+}
+
 /// 按单词、中文释义、义项与当前例句/场景拼提示词：要具体、生动、像闪卡配图，
 /// 并明确不要文字/水印。没有例句时退回只按释义/义项生成。
+///
+/// `scene_brief` 是每个例句单独设计的场景简述（预置配图库的每张图各有一份）：有简述时以它作为
+/// 画面主体，单词/释义/义项/例句只作补充，不再套「Draw the concrete situation described by this
+/// example sentence…」那套通用模板；没有简述（自定义词条的在线生图回退）时才走通用模板。
 pub fn build_prompt(
     word: &str,
     meaning: &str,
     example: Option<&str>,
     scene: Option<&str>,
     sense: Option<&str>,
+    scene_brief: Option<&str>,
 ) -> String {
     let word = word.trim();
     let meaning: String = meaning.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -257,6 +277,23 @@ pub fn build_prompt(
     } else {
         format!(" Sense: {sense}.")
     };
+    let brief: String = scene_brief
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let brief: String = brief.chars().take(SCENE_BRIEF_MAX_CHARS).collect();
+    if !brief.is_empty() {
+        // 每个例句单独设计的画面：直述要画什么，不用「比喻 / 闪卡 / 教育插图」这类抽象模板词。
+        let example_part = if example.is_empty() {
+            String::new()
+        } else {
+            format!(" Example sentence: {example}{}", sentence_end(&example))
+        };
+        return format!(
+            "A bright, clear illustration for the English word \"{word}\" in a square picture. The word here means: {meaning}.{sense_part}{example_part} Scene to draw — {brief} Style: colorful digital illustration, clean shapes, expressive faces, the main subjects fill the square frame, soft natural lighting. Strictly no text, no letters, no numbers, no logos, no captions, no speech bubbles, no watermark."
+        );
+    }
     if example.is_empty() {
         return format!(
             "A vivid, memorable educational illustration for the English word \"{word}\". Meaning: {meaning}.{sense_part} Show a single clear, concrete scene that directly depicts this meaning in an obvious and memorable way, like a flashcard picture. Bright colors, simple composition, strong visual metaphor, no text, no letters, no watermark."
@@ -267,11 +304,7 @@ pub fn build_prompt(
     } else {
         format!(" Usage scene: {scene}.")
     };
-    let example_end = if example.ends_with('.') || example.ends_with('!') || example.ends_with('?') || example.ends_with('"') {
-        ""
-    } else {
-        "."
-    };
+    let example_end = sentence_end(&example);
     format!(
         "A vivid, memorable educational illustration for the English word \"{word}\". Meaning: {meaning}.{sense_part} Real-life example sentence: {example}{example_end}{scene_part} Draw the concrete situation described by this example sentence — the people, actions, objects and setting that make the word's usage in this scene obvious and memorable, like a flashcard picture. Bright colors, simple composition, strong visual metaphor, no text, no letters, no watermark."
     )
@@ -391,6 +424,7 @@ async fn generate_image(
     example: Option<&str>,
     scene: Option<&str>,
     sense: Option<&str>,
+    scene_brief: Option<&str>,
     settings: &vocab::VocabSettings,
     key: &str,
 ) -> Result<Vec<u8>, String> {
@@ -400,7 +434,7 @@ async fn generate_image(
             api_key: key.to_string(),
         },
         model: settings.image_model.clone(),
-        prompt: build_prompt(word, meaning, example, scene, sense),
+        prompt: build_prompt(word, meaning, example, scene, sense, scene_brief),
         size: Some(settings.image_size.clone()),
     };
     let result = ai::image(request, &AiCancel::default()).await?;
@@ -461,12 +495,14 @@ pub async fn vocab_image(
     let example_text = example.as_deref().unwrap_or("").trim().to_string();
     let scene_text = scene.as_deref().unwrap_or("").trim().to_string();
     let sense_text = sense.as_deref().unwrap_or("").trim().to_string();
+    let scene_brief = None;
     let raw = generate_image(
         &word,
         &meaning,
         example.as_deref(),
         scene.as_deref(),
         sense.as_deref(),
+        scene_brief,
         &settings,
         &api_key,
     )
@@ -516,7 +552,7 @@ mod tests {
 
     #[test]
     fn prompt_mentions_word_meaning_and_no_text() {
-        let prompt = build_prompt("attend", "出席；参加；到场", None, None, None);
+        let prompt = build_prompt("attend", "出席；参加；到场", None, None, None, None);
         assert!(prompt.contains("\"attend\""));
         assert!(prompt.contains("出席；参加；到场"));
         assert!(prompt.contains("no text"));
@@ -524,7 +560,7 @@ mod tests {
         assert!(!prompt.contains("Real-life example sentence"));
         // 释义太长时截断，避免提示词无限膨胀。
         let long = "很长的释义".repeat(100);
-        let prompt = build_prompt("word", &long, None, None, None);
+        let prompt = build_prompt("word", &long, None, None, None, None);
         assert!(prompt.chars().count() < 700);
         assert!(prompt.matches("很长的释义").count() <= 48);
     }
@@ -532,7 +568,7 @@ mod tests {
     #[test]
     fn prompt_uses_example_and_scene_to_describe_the_situation() {
         let example = "\"Why are you going to Japan?\" \"To attend a conference in Tokyo.\"";
-        let prompt = build_prompt("attend", "出席；参加；到场", Some(example), Some("对话"), Some("v. 参加, 出席"));
+        let prompt = build_prompt("attend", "出席；参加；到场", Some(example), Some("对话"), Some("v. 参加, 出席"), None);
         assert!(prompt.contains("\"attend\""));
         assert!(prompt.contains("出席；参加；到场"));
         assert!(prompt.contains("To attend a conference in Tokyo."));
@@ -543,14 +579,38 @@ mod tests {
         assert!(prompt.contains("no watermark"));
         // 电影台词场景与作者/作品名由例句本身带出。
         let movie = "Louis, I think this is the beginning of a beautiful friendship.";
-        let prompt = build_prompt("beginning", "开始", Some(movie), Some("影视台词"), None);
+        let prompt = build_prompt("beginning", "开始", Some(movie), Some("影视台词"), None, None);
         assert!(prompt.contains("a movie or TV dialogue"));
         assert!(prompt.contains("beautiful friendship"));
         // 例句太长时截断，避免提示词无限膨胀。
         let long = "word ".repeat(200);
-        let prompt = build_prompt("word", "释义", Some(&long), Some("日常"), None);
+        let prompt = build_prompt("word", "释义", Some(&long), Some("日常"), None, None);
         assert!(prompt.chars().count() < 900);
         assert!(prompt.matches("word ").count() <= 46);
+    }
+
+    #[test]
+    fn prompt_uses_scene_brief_for_this_example_instead_of_generic_template() {
+        let example = "It was raining, but we went out anyway.";
+        let brief = "Two friends walk down a rain-soaked street, sharing one small red umbrella. The woman on the left wears a bright yellow raincoat and steps firmly forward with a determined smile, while her companion shrugs with an open palm; puddles splash under their boots and a grey sky hangs over the storefronts. Medium shot, warm light from a café window.";
+        let prompt = build_prompt("anyway", "adv. 无论如何，至少", Some(example), Some("词典例句"), Some("adv. 无论如何, 不管怎样"), Some(brief));
+        assert!(prompt.contains("\"anyway\""));
+        assert!(prompt.contains("Scene to draw — Two friends walk down a rain-soaked street"));
+        assert!(prompt.contains("It was raining, but we went out anyway."));
+        assert!(prompt.contains("Sense: adv. 无论如何, 不管怎样."));
+        assert!(prompt.contains("no text"));
+        assert!(prompt.contains("no watermark"));
+        // 有场景简述时不再套通用模板。
+        assert!(!prompt.contains("Draw the concrete situation described by this example sentence"));
+        assert!(!prompt.contains("Real-life example sentence"));
+        assert!(!prompt.contains("strong visual metaphor"));
+        // 空白简述视同没有：退回通用模板。
+        let fallback = build_prompt("anyway", "adv. 无论如何，至少", Some(example), Some("词典例句"), Some("adv. 无论如何, 不管怎样"), Some("   "));
+        assert!(fallback.contains("Draw the concrete situation described by this example sentence"));
+        // 超长简述截断，提示词保持有界。
+        let huge = "rainy street ".repeat(200);
+        let prompt = build_prompt("anyway", "释义", Some(example), Some("日常"), None, Some(&huge));
+        assert!(prompt.chars().count() < 1500);
     }
 
     #[test]
@@ -601,6 +661,8 @@ mod tests {
         fs::write(dir.join("abc-1.jpg"), b"x").unwrap();
         assert_eq!(cached_path(&dir, "attend"), Some(dir.join("abc-1.jpg")));
         assert_eq!(cached_path(&dir, "missing"), None);
+        // 预置配图库 v5-scene 生成的图不进这个索引；这里的 PROMPT_VERSION 只管在线回退生图。
+        assert_eq!(PROMPT_VERSION, "v3-sense");
         // 旧版只按释义生成的图（没有当前提示词版本）不再命中，会自动重生成。
         let mut old = index.clone();
         old.get_mut("attend").unwrap().prompt_version = "v1".to_string();
