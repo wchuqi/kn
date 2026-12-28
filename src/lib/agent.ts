@@ -22,6 +22,18 @@ export function parseAgentSettings(value: unknown): AgentSettings {
   return { command };
 }
 
+/**
+ * 判断错误是不是 DeepSeek Harness ACP 桥已经关闭（disposed）。
+ *
+ * 对端在关闭 stdio 连接或插件上下文销毁后会把桥置为 closed（见 dsh-acp 的
+ * `quiesce()`），之后这条连接上的 ACP 会话永久失效；只重发请求不会好，
+ * 必须停掉旧进程、重新拉起并建立新会话。大小写和多余空白不敏感。
+ */
+export function isAcpBridgeDisposedError(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : typeof err === "string" ? err : String(err ?? "");
+  return /acp\s+bridge\b.*\bdispos/i.test(text);
+}
+
 /** `agent_status` / `agent_start` 的返回（Rust 侧 camelCase）。 */
 export interface AgentStatus {
   runId: number;

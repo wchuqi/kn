@@ -6,6 +6,7 @@ import {
   agentChatKey,
   applyAgentEvent,
   dropAgentChat,
+  isAcpBridgeDisposedError,
   loadAgentChat,
   parseAgentSettings,
   saveAgentChat,
@@ -41,6 +42,16 @@ check("解析空值退回默认", same(parseAgentSettings(undefined), DEFAULT_AG
 check("解析时去掉首尾空白", same(parseAgentSettings({ command: "  pi --mode rpc  " }), { command: "pi --mode rpc" }));
 check("空白命令退回默认", same(parseAgentSettings({ command: "   " }), DEFAULT_AGENT));
 check("非字符串命令退回默认", same(parseAgentSettings({ command: 42 }), DEFAULT_AGENT));
+
+/* ── ACP 桥 disposed 错误识别 ── */
+check("识别标准 disposed 错误", isAcpBridgeDisposedError(new Error("the ACP bridge has been disposed")));
+check(
+  "识别安装版报错里的多余空白与大小写（the  acp bridge  has been dispose）",
+  isAcpBridgeDisposedError(new Error("the  acp bridge  has been dispose")),
+);
+check("识别大小写变体", isAcpBridgeDisposedError("ACP bridge disposed"));
+check("普通错误不算 disposed", !isAcpBridgeDisposedError(new Error("Agent 进程已退出")));
+check("空错误不算 disposed", !isAcpBridgeDisposedError("") && !isAcpBridgeDisposedError(null));
 
 /* ── 存储 key ── */
 const vault = "D:\\kn\\vault";
