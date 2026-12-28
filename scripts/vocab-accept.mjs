@@ -6,6 +6,12 @@
  * 检查全程没有外部网络请求、状态只落在本机配置目录。
  * 真人例句库（PLAN §118）：首词 aged 显示 Tatoeba 真人例句与高亮、换一句、
  * 导入 beginning / kubernetes 抽检《Casablanca》电影台词与「暂无真人例句」空态。
+ * 可用性修复（PLAN §130）：真人例句按相似度去重（aged 4 句，近重复的
+ * 「They have two children aged five and seven.」被合并、义项并入保留句）；
+ * 点缩略图 / 「换一张」切预置图时例句与义项跟着图走（配图、例句、义项 / 释义联动）；
+ * 上一个 / 下一个单词按词本顺序浏览、不改学习队列与进度；
+ * 小窗可调大小（Rust 窗口 resizable(true)、卡面 8 向缩放手柄、收起再展开保留用户尺寸）；
+ * 收起态的 44×44 图标按住拖动（位移 ≥4px）不会误触展开。
  * 离线预置配图库（PLAN §124）：不配生图 Key 时，预置库里的词（aged / attend）直接显示
  * 256×256 离线预置图，带 4 张缩略图条、预置配图 i/N 标注，点缩略图 / 「换一张」离线切换，
  * 点图放大、Esc 关闭；管理面板显示 399 张 / 100 词 / v4-multisense / 6.4 MB 并把内嵌库
@@ -369,16 +375,39 @@ async function main() {
   const exSource1 = await innerText(vocabPage, ".kn-vocab-ex-source");
   const exIndex1 = await innerText(vocabPage, ".kn-vocab-ex-index");
   check(
-    "首词 aged 显示 Tatoeba 真人例句与中文译文",
+    "首词 aged 显示 Tatoeba 真人例句与中文译文（去重后 4 句，计数 1/4）",
     firstWord === "aged" &&
       exEn1 === "He has two children, aged 4 and 1." &&
       exZh1.includes("他有") &&
       exScene1 === "日常" &&
       exSource1 === "Tatoeba 语料" &&
-      exIndex1 === "1/5",
+      exIndex1 === "1/4",
     `${firstWord} · ${exEn1} · ${exZh1} · ${exScene1} · ${exSource1} · ${exIndex1}`,
   );
   check("例句里标出高亮词形", exHit1.toLowerCase() === "aged", exHit1);
+
+  // 例句去重（PLAN §130）：真人库读取时按归一化 LCS 相似度去掉近重复句，
+  // aged 只剩 4 句；Tatoeba 的「They have two children aged five and seven.」被合并，
+  // 它的词典义项挂到保留句上（保留句仍是先出现的那句原文）。
+  const agedExamplesRaw = await vocabPage.evaluate(async () => {
+    try {
+      return await window.__TAURI_INTERNALS__.invoke("vocab_examples", { word: "aged" });
+    } catch {
+      return null;
+    }
+  });
+  check(
+    "aged 的真人例句按相似度去重：4 句、无「five and seven」近重复、义项并入保留句",
+    Array.isArray(agedExamplesRaw) &&
+      agedExamplesRaw.length === 4 &&
+      agedExamplesRaw[0].en === "He has two children, aged 4 and 1." &&
+      agedExamplesRaw[0].sense.includes("年龄为") &&
+      agedExamplesRaw.every((e) => !String(e.en).includes("five and seven")) &&
+      agedExamplesRaw[1].en === "She's a middle-aged fat woman." &&
+      agedExamplesRaw[2].en === "My father aged a lot since last year." &&
+      agedExamplesRaw[3].en === "She looks after her aged parents.",
+    Array.isArray(agedExamplesRaw) ? `${agedExamplesRaw.length} 句：${agedExamplesRaw.map((e) => e.en).join(" | ")}` : "读不到例句",
+  );
 
   // 离线预置配图库（PLAN §124）：还没配置任何生图 Key，aged 直接显示库里的 4 张离线图。
   const agedPreset = await waitPresetCard(vocabPage);
@@ -399,7 +428,24 @@ async function main() {
       (await vocabPage.locator(".kn-vocab-body > .kn-vocab-examples").count()) === 1,
   );
 
-  // 预置图交互：点缩略图选第 3 张 → 「换一张」离线切到第 4 张 → 放大预览 → Esc → 换一句让图跟随。
+  // 「换一句」先切到第 2 句（middle-aged，2/4），配图按例句跟着切到第 2 张。
+  await vocabPage.click(".kn-vocab-ex-next");
+  const agedEx2 = await waitFor(async () => {
+    const t = await innerText(vocabPage, ".kn-vocab-ex-en");
+    const note = await innerText(vocabPage, ".kn-vocab-idea");
+    return t === "She's a middle-aged fat woman." ? { t, note } : null;
+  }, 4000);
+  check(
+    "「换一句」切到该词下一条例句（2/4）并让预置图跟随例句切到第 2 张",
+    Boolean(agedEx2) &&
+      (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/4" &&
+      agedEx2.note.includes("预置配图 2/4 · 日常"),
+    agedEx2 ? `${agedEx2.t} · ${agedEx2.note}` : "没换到第 2 句",
+  );
+
+  // 配图 / 例句 / 义项 / 释义联动（PLAN §130）：当前例句是第 2 句时，
+  // 点第 3 张缩略图（原词典例句已被去重合并，按义项「adj. 年龄为, 时年」反查）→
+  // 例句跟着回到第 1 句（1/4）、图注是第 3 张的义项。
   await vocabPage.locator(".kn-vocab-preset-thumb").nth(2).click();
   const afterThumb = await waitFor(async () => {
     const note = await innerText(vocabPage, ".kn-vocab-idea");
@@ -407,23 +453,43 @@ async function main() {
       .locator(".kn-vocab-preset-thumb.is-active")
       .getAttribute("aria-label")
       .catch(() => "");
-    return note.includes("预置配图 3/4") && active.includes("第 3 张") ? { note, active } : null;
-  }, 4000);
+    const ex = await innerText(vocabPage, ".kn-vocab-ex-en");
+    const index = await innerText(vocabPage, ".kn-vocab-ex-index");
+    const sense = await innerText(vocabPage, ".kn-vocab-ex-sense");
+    return note.includes("预置配图 3/4") && active.includes("第 3 张") ? { note, active, ex, index, sense } : null;
+  }, 5000);
   check(
-    "点选第 3 张预置缩略图切换配图并更新标注",
-    Boolean(afterThumb) && afterThumb.note.includes("adj. 年龄为, 时年") && imageRequests.length === 0,
-    afterThumb ? `${afterThumb.note} · ${afterThumb.active}` : "没切到第 3 张",
+    "点选第 3 张预置缩略图：配图切到第 3 张、例句跟着回到第 1 句（1/4）并显示该义项",
+    Boolean(afterThumb) &&
+      afterThumb.note.includes("adj. 年龄为, 时年") &&
+      afterThumb.ex === "He has two children, aged 4 and 1." &&
+      afterThumb.index === "1/4" &&
+      afterThumb.sense === "adj. 年龄为, 时年" &&
+      imageRequests.length === 0,
+    afterThumb ? `${afterThumb.note} · ${afterThumb.active} · ${afterThumb.ex} (${afterThumb.index}) · ${afterThumb.sense}` : "没切到第 3 张",
   );
+
+  // 「换一张」离线轮换到第 4 张（例句「She looks after her aged parents.」），
+  // 例句跟着切到 4/4、义项标签是「年老的」；不请求生图接口。
   await vocabPage.click(".kn-vocab-image-refresh");
   const afterRotate = await waitFor(async () => {
     const note = await innerText(vocabPage, ".kn-vocab-idea");
-    return note.includes("预置配图 4/4") ? note : null;
-  }, 4000);
+    if (!note.includes("预置配图 4/4")) return null;
+    const ex = await innerText(vocabPage, ".kn-vocab-ex-en");
+    const index = await innerText(vocabPage, ".kn-vocab-ex-index");
+    const sense = await innerText(vocabPage, ".kn-vocab-ex-sense");
+    return ex === "She looks after her aged parents." ? { note, ex, index, sense } : null;
+  }, 5000);
   const rotateTitle = await vocabPage.locator(".kn-vocab-image-refresh").getAttribute("title").catch(() => "");
   check(
-    "多张预置图时「换一张」离线切到下一张（不请求生图接口）",
-    Boolean(afterRotate) && afterRotate.includes("adj. 年老的, 年迈的, 高龄的") && String(rotateTitle).includes("离线预置 4 张") && imageRequests.length === 0,
-    afterRotate ? `${afterRotate} · ${rotateTitle}` : "没切到第 4 张",
+    "多张预置图时「换一张」离线切到下一张：例句同步到 4/4，标注「预置配图 4/4 · adj. 年老的, 年迈的, 高龄的」（不请求生图接口）",
+    Boolean(afterRotate) &&
+      afterRotate.note.includes("adj. 年老的, 年迈的, 高龄的") &&
+      afterRotate.index === "4/4" &&
+      afterRotate.sense === "adj. 年老的, 年迈的, 高龄的" &&
+      String(rotateTitle).includes("离线预置 4 张") &&
+      imageRequests.length === 0,
+    afterRotate ? `${afterRotate.note} · ${afterRotate.ex} (${afterRotate.index}) · ${rotateTitle}` : "没切到第 4 张",
   );
   await vocabPage.click(".kn-vocab-image-open");
   await vocabPage.waitForSelector(".kn-vocab-lightbox", { timeout: 5000 });
@@ -438,23 +504,46 @@ async function main() {
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
   check("Esc 关闭配图预览（不收起小窗）", (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0 && (await vocabPage.locator(".kn-vocab.is-collapsed").count()) === 0);
 
-  await vocabPage.click(".kn-vocab-ex-next");
-  const agedEx2 = await waitFor(async () => {
-    const t = await innerText(vocabPage, ".kn-vocab-ex-en");
-    const note = await innerText(vocabPage, ".kn-vocab-idea");
-    return t === "She's a middle-aged fat woman." ? { t, note } : null;
-  }, 4000);
-  check(
-    "「换一句」切到该词下一条例句（2/5）并让预置图跟随例句切到第 2 张",
-    Boolean(agedEx2) &&
-      (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/5" &&
-      agedEx2.note.includes("预置配图 2/4 · 日常"),
-    agedEx2 ? `${agedEx2.t} · ${agedEx2.note}` : "没换到第 2 句",
-  );
-
+  // 释义区显示当前例句的义项（配图、例句、义项 / 释义联动）：当前是第 4 句「年老的」，
+  // 点开释义后先显示该义项，再显示完整中文释义。
   await vocabPage.click(".kn-vocab-meaning");
   const meaningOpen = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
-  check("点击释义区显示中文释义", meaningOpen === 1, await vocabPage.locator(".kn-vocab-meaning").innerText());
+  const meaningSense = await innerText(vocabPage, ".kn-vocab-meaning-sense");
+  const meaningFull = await innerText(vocabPage, ".kn-vocab-meaning-full");
+  check(
+    "点击释义区显示中文释义，义项区先显示当前例句的义项“adj. 年老的, 年迈的, 高龄的”",
+    meaningOpen === 1 && meaningSense === "adj. 年老的, 年迈的, 高龄的" && meaningFull.includes("年老的"),
+    `${meaningSense || "（没显示义项）"} · ${meaningFull.slice(0, 40)}`,
+  );
+
+  // 「换一句」回到第 1 句（1/4）：图跟随回第 1 张（日常），义项区跟着变成合并后的义项。
+  await vocabPage.click(".kn-vocab-ex-next");
+  const agedBackTo1 = await waitFor(async () => {
+    const ex = await innerText(vocabPage, ".kn-vocab-ex-en");
+    return ex === "He has two children, aged 4 and 1." ? ex : null;
+  }, 4000);
+  const backTo1Index = await innerText(vocabPage, ".kn-vocab-ex-index");
+  const backTo1Note = await innerText(vocabPage, ".kn-vocab-idea");
+  const backTo1Sense = await innerText(vocabPage, ".kn-vocab-meaning-sense");
+  check(
+    "「换一句」从第 4 句绕回第 1 句：例句 1/4、配图跟回第 1 张（日常）、释义区义项跟着变",
+    Boolean(agedBackTo1) &&
+      backTo1Index === "1/4" &&
+      backTo1Note.includes("预置配图 1/4 · 日常") &&
+      backTo1Sense === "adj. 年龄为, 时年",
+    `${backTo1Index} · ${backTo1Note} · ${backTo1Sense}`,
+  );
+  // 第 2 句（middle-aged）没有义项：释义区虽已展开，义项区不再显示上一条的义项。
+  await vocabPage.click(".kn-vocab-ex-next");
+  await waitFor(async () => (await innerText(vocabPage, ".kn-vocab-ex-en")) === "She's a middle-aged fat woman.", 4000);
+  check(
+    "例句没有义项时释义区不残留上一条的义项（.kn-vocab-meaning-sense 消失）",
+    (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 1 &&
+      (await vocabPage.locator(".kn-vocab-meaning-sense").count()) === 0 &&
+      (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/4",
+    `义项节点 ${await vocabPage.locator(".kn-vocab-meaning-sense").count()} 个`,
+  );
+
   const beforeRate = await snapshot(vocabPage);
   await vocabPage.click(".kn-vocab-grade.grade-3");
   const afterRate = await waitFor(async () => {
@@ -486,6 +575,29 @@ async function main() {
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-collapsed.png") }).catch(() => undefined);
 
+  // 可选性修复⑤（PLAN §130）：收起态小图标按住拖动 4px 就进入窗口拖动、不误触展开。
+  // 用 DOM 指针事件验证：拖动后仍收起，再单击才展开。（真实窗口拖动依赖 OS 鼠标）
+  const dotBox = await vocabPage.locator(".kn-vocab-dot").boundingBox();
+  if (dotBox) {
+    await vocabPage.mouse.move(dotBox.x + dotBox.width / 2, dotBox.y + dotBox.height / 2);
+    await vocabPage.mouse.down();
+    await vocabPage.mouse.move(dotBox.x + dotBox.width / 2 + 10, dotBox.y + dotBox.height / 2 + 8, { steps: 4 });
+    await sleep(150);
+    await vocabPage.mouse.up();
+    await sleep(250);
+  }
+  const afterDrag = await vocabPage.evaluate(() => ({
+    collapsed: Boolean(document.querySelector(".kn-vocab.is-collapsed")),
+    notice: document.querySelector(".kn-vocab-window-notice")?.textContent ?? "",
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
+  check(
+    "收起小图标可按住拖动位置：位移 ≥4px 不误触展开，窗口保持 44×44 无提示",
+    Boolean(dotBox) && afterDrag.collapsed && afterDrag.w <= 46 && afterDrag.h <= 46 && afterDrag.notice === "",
+    dotBox ? `${afterDrag.w}×${afterDrag.h} collapsed=${afterDrag.collapsed} notice=${afterDrag.notice || "无"}` : "没有小图标",
+  );
+
   await vocabPage.click(".kn-vocab-dot");
   await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 8000 });
   const expandedSize = await waitFor(async () => {
@@ -493,6 +605,109 @@ async function main() {
     return Math.abs(s.w - 380) <= 2 && Math.abs(s.h - 560) <= 2 ? s : null;
   }, 5000);
   check("点小图标恢复 380×560 单词卡", Boolean(expandedSize), expandedSize ? `${expandedSize.w}×${expandedSize.h}` : "没恢复");
+
+  // 可选性修复④（PLAN §130）：小窗可以手动调整大小。
+  // 先核对 8 个方向的缩放手柄都在、位置贴着窗口四边/四角；原生窗口可缩放；拖角后尺寸保住。
+  const resizeHandles = await vocabPage.evaluate(() => {
+    const dirs = ["North", "East", "South", "West", "NorthEast", "SouthEast", "SouthWest", "NorthWest"];
+    return dirs.map((d) => {
+      const el = document.querySelector(`.kn-vocab-resize-${d}`);
+      if (!el) return { d, found: false };
+      const r = el.getBoundingClientRect();
+      return {
+        d,
+        found: true,
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        cursor: getComputedStyle(el).cursor,
+        pe: getComputedStyle(el).pointerEvents,
+      };
+    });
+  });
+  const handlesOk =
+    resizeHandles.every((h) => h.found && h.w >= 4 && h.h >= 4 && h.pe !== "none") &&
+    resizeHandles.find((h) => h.d === "North").y <= 2 &&
+    resizeHandles.find((h) => h.d === "South").y + resizeHandles.find((h) => h.d === "South").h >= 556 &&
+    resizeHandles.find((h) => h.d === "West").x <= 2 &&
+    resizeHandles.find((h) => h.d === "East").x + resizeHandles.find((h) => h.d === "East").w >= 376 &&
+    resizeHandles.find((h) => h.d === "North").cursor.includes("ns-resize") &&
+    resizeHandles.find((h) => h.d === "East").cursor.includes("ew-resize") &&
+    resizeHandles.find((h) => h.d === "NorthWest").cursor.includes("nwse-resize") &&
+    resizeHandles.find((h) => h.d === "NorthEast").cursor.includes("nesw-resize");
+  check(
+    "小窗四边与四角共 8 个缩放手柄：贴边、可点、光标方向正确（N/S 为 ns-resize、E/W 为 ew-resize、对角为 nwse/nesw）",
+    handlesOk,
+    resizeHandles.map((h) => `${h.d}:${h.found ? `${h.w}×${h.h}@${h.x},${h.y} ${h.cursor}` : "缺"}`).join(" | "),
+  );
+  const resizable = await vocabPage.evaluate(async () => {
+    try {
+      return await window.__TAURI_INTERNALS__.invoke("plugin:window|is_resizable", { label: "vocab" });
+    } catch {
+      return null;
+    }
+  });
+  check("原生小窗是 resizable（Rust 侧 .resizable(true)）", resizable === true, String(resizable));
+
+  // 合成 DOM mousedown 调 startResizeDragging：不报错、不出窗口提示；合成事件不会改变尺寸。
+  const eastHandle = await vocabPage.locator(".kn-vocab-resize-East").boundingBox();
+  if (eastHandle) {
+    await vocabPage.mouse.move(eastHandle.x + eastHandle.width / 2, eastHandle.y + eastHandle.height / 2);
+    await vocabPage.mouse.down();
+    await sleep(120);
+    await vocabPage.mouse.up();
+  }
+  const afterHandleDown = await vocabPage.evaluate(() => ({
+    notice: document.querySelector(".kn-vocab-window-notice")?.textContent ?? "",
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
+  check("按住缩放手柄拖动不报错（startResizeDragging 正常调用、无窗口提示）", afterHandleDown.notice === "", afterHandleDown.notice || "无提示");
+
+  // 用户把窗口拉成 460×640：Esc 收起成 44×44 后再点小图标，恢复的是 460×640（不是默认 380×560）。
+  const userResize = await vocabPage.evaluate(async () => {
+    try {
+      await window.__TAURI_INTERNALS__.invoke("plugin:window|set_size", {
+        label: "vocab",
+        value: { Logical: { width: 460, height: 640 } },
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      return { ok: true, w: window.innerWidth, h: window.innerHeight };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  });
+  await vocabPage.keyboard.press("Escape");
+  await vocabPage.waitForSelector(".kn-vocab.is-collapsed", { timeout: 5000 });
+  const collapsedAgain = await waitFor(async () => {
+    const s = await innerSize(vocabPage);
+    return s.w <= 46 && s.h <= 46 ? s : null;
+  }, 5000);
+  await vocabPage.click(".kn-vocab-dot");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 8000 });
+  const restoredUser = await waitFor(async () => {
+    const s = await innerSize(vocabPage);
+    return Math.abs(s.w - 460) <= 2 && Math.abs(s.h - 640) <= 2 ? s : null;
+  }, 5000);
+  check(
+    "拖大后的窗口（460×640）：Esc 收起 44×44 → 再点小图标恢复 460×640（保留用户尺寸，不是 380×560）",
+    userResize.ok && Boolean(collapsedAgain) && Boolean(restoredUser),
+    userResize.ok
+      ? `收起 ${collapsedAgain ? `${collapsedAgain.w}×${collapsedAgain.h}` : "未收起"} → 恢复 ${restoredUser ? `${restoredUser.w}×${restoredUser.h}` : "不是 460×640"}`
+      : `set_size 失败：${userResize.error}`,
+  );
+  // 还原到默认 380×560，后面的验收步骤按默认尺寸布局。
+  await vocabPage.evaluate(async () => {
+    await window.__TAURI_INTERNALS__.invoke("plugin:window|set_size", {
+      label: "vocab",
+      value: { Logical: { width: 380, height: 560 } },
+    });
+  });
+  await waitFor(async () => {
+    const s = await innerSize(vocabPage);
+    return Math.abs(s.w - 380) <= 2 && Math.abs(s.h - 560) <= 2 ? s : null;
+  }, 5000);
 
   // 键盘背词：空格翻释义，数字 3 评分下一张。
   const secondWord = (await currentWord(vocabPage)).trim();
@@ -507,6 +722,33 @@ async function main() {
     return c && c.reps > 0 ? s : null;
   });
   check("数字键 3 评分下一张", Boolean(afterKey) && afterKey?.newToday === 2, `newToday=${afterKey?.newToday}`);
+
+  // 可选性修复③（PLAN §130）：上一个 / 下一个单词按词本卡片顺序浏览，不改学习进度与队列。
+  const browseBefore = await snapshot(vocabPage);
+  const browseStartWord = (await currentWord(vocabPage)).trim();
+  await vocabPage.click('.kn-vocab-step[aria-label="下一个单词"]');
+  const steppedNext = await waitFor(async () => {
+    const w = (await currentWord(vocabPage)).trim();
+    return w && w !== browseStartWord ? w : null;
+  }, 4000);
+  const snapAfterNext = await snapshot(vocabPage);
+  await vocabPage.click('.kn-vocab-step[aria-label="上一个单词"]');
+  const steppedBack = await waitFor(async () => {
+    const w = (await currentWord(vocabPage)).trim();
+    return w === browseStartWord ? w : null;
+  }, 4000);
+  const snapAfterBack = await snapshot(vocabPage);
+  const intact = (a, b) =>
+    JSON.stringify(a.cards.map((c) => [c.word, c.reps, c.state, c.due])) ===
+    JSON.stringify(b.cards.map((c) => [c.word, c.reps, c.state, c.due]));
+  check(
+    "「下一个单词」切到本词本的下一个词，「上一个单词」回到原词（不评分、不改状态）",
+    Boolean(steppedNext) && Boolean(steppedBack) && intact(browseBefore, snapAfterNext) && intact(browseBefore, snapAfterBack) &&
+      browseBefore.newToday === snapAfterNext.newToday && snapAfterNext.newToday === snapAfterBack.newToday,
+    `${browseStartWord} → ${steppedNext ?? "没切"} → ${steppedBack ?? "没回来"}`,
+  );
+  const noticeAfterBrowse = await vocabPage.locator(".kn-vocab-window-notice").count();
+  check("切换单词不出窗口提示", noticeAfterBrowse === 0, `${noticeAfterBrowse} 条提示`);
 
   // 更多 → 摸鱼背单词 再次触发不重复开窗，只把已有小窗显示出来。
   await mainPage.evaluate(() => window.__kn.openVocabWindow());
