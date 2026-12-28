@@ -2781,6 +2781,10 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
   - 真实 Harness 的 `tool_call_update` 不带 `title`（原始 ACP 探针：`tool_call` 带 `title:"read" status:"in_progress"`，随后 `tool_call_update` 只有 `toolCallId/status:"completed"/content`）。Rust 转发一旦用 `unwrap_or("工具调用")` 兜底、前端再整体覆盖，chip 标题就丢了（探针实测 4 个工具全显示「工具调用」）。现在 Rust `tool_fields` 只取非空字段（缺的为 null），前端 `applyAgentEvent` 无新 title/status 时沿用旧值，只有第一次出现且没有标题才兜底；状态文案在前端映射成中文。
   - 停止的真实行为：`session/cancel` 后 Harness 很快回 `stopReason:"cancelled"`，此时正文可能还是空的（`contentLen 0`），界面仍标「已停止」；后端 `alive:true busy:false`，紧接着可再发。探针里真实 DSH 的回复耗时 0.4–5.3 s（R3 带工具最慢，5.3 s，含 1592 字思考）。
 - **边界（没做）**：不做 MCP 接入 / 模型选择器 / 自动把当前笔记塞进提示词 / Agent 工具写笔记的审批 UI；ACP 协议暂不提供逐字 delta 与工具参数。
+- **修复：ACP 桥 disposed 后自愈（2026-12-28）**：用户遇到 `the ACP bridge has been disposed` 后每次发送都失败。根因是 Harness 的 `dsh-acp` 在连接关闭或插件上下文销毁时调用 `quiesce()` 把桥置为 closed（`assertOpen()` 抛该错），桥一旦 disposed，旧进程/旧会话永久失效，复用旧连接只会继续报错。
+  - Rust `src-tauri/src/agent.rs`：新增 `is_bridge_disposed`（空白归一 + 忽略大小写，要求同时含 `acp bridge` 与 `dispos` 前缀，兼容安装版报错的 `the  acp bridge  has been dispose`）；`stop_process` 增加 `expected_run_id: Option<u64>`，给出时只清理这个 runId 的进程，避免与另一条已拉起新进程的命令竞争；`agent_prompt` 遇到 disposed 错误时静默停掉本 runId 的旧进程（`announce=false`，不向当前回答发 exit 污染状态）并在清掉 busy 后把错误交还前端；新增单测 `bridge_disposed_message_is_recognized_with_case_and_spacing_variants`。
+  - 前端 `src/lib/agent.ts` 新增 `isAcpBridgeDisposedError`（正则 `/acp\s+bridge\b.*\bdispos/i`）；`src/app/controller.ts` 的 `agentSend` 在 `agentPrompt` 抛此错时 toast「Agent 的 ACP 会话已失效，正在重启后重试」→ `ensureAgent(true)` 重开进程/会话 → 重发同一 prompt 一次；沿用同一 replyId、不重复插用户消息，旧 runId 的事件仍按 runId 过滤。
+  - 验收：`scripts/agent-check.mjs` 43/43（新增 5 条 disposed 识别）；`cargo test --lib agent` 6/6（需 `CARGO_BUILD_JOBS=1`，并行构建曾因内存触发 rustc 0xc0000409）；`scripts/agent-accept-fake.mjs` 首次 DISPOSED 写一次性 marker 并回 disposed 错，新进程清掉 marker 回正常 PONG；`scripts/agent-accept.mjs` 增至 29 项，断言 post-exit 先重启一次、disposed 再重启一次（runId 至少 +2）、会话 id 改变、消息只多 2 条（不重复用户消息）、回答 PONG 且无 error。
 
 ## 127. 多分支 PR 流程与 GitHub Actions Windows AMD64 自动出包（2026-12-27）
 

@@ -172,6 +172,26 @@ try {
   check("退出后状态为未连接", statusAfterExit?.alive === false);
   check("面板状态行显示未连接而非正在回复", !(await page.locator(".kn-agent-panel").getAttribute("data-busy")) && (await page.locator(".kn-agent-status").innerText()).includes("未连接"));
 
+  /* ── ACP 桥 disposed：自动重启并重试一次 ── */
+  const beforeDisposed = await page.evaluate(() => window.__kn.agent.messages().length);
+  const oldRunId = (await page.evaluate(() => window.__kn.agent.status()))?.runId;
+  const sessionBeforeDisposed = (await page.evaluate(() => window.__kn.agent.status()))?.sessionId;
+  await sendAndWait(page, "DISPOSED：测试 ACP 桥失效后自动恢复", 20000);
+  const afterDisposed = await page.evaluate(() => window.__kn.agent.messages());
+  const disposedUser = afterDisposed[afterDisposed.length - 2];
+  const disposedReply = afterDisposed[afterDisposed.length - 1];
+  const disposedStatus = await page.evaluate(() => window.__kn.agent.status());
+  check(
+    "桥 disposed 后自动重开新会话（退出后先重启一次、disposed 再重启一次：runId 至少 +2，会话 id 变了）",
+    disposedStatus?.alive && disposedStatus.runId >= oldRunId + 2 && disposedStatus.sessionId && disposedStatus.sessionId !== sessionBeforeDisposed,
+    JSON.stringify({ oldRunId, oldSession: sessionBeforeDisposed, disposedStatus }),
+  );
+  check(
+    "桥 disposed 后自动重试成功，不重复插入用户消息、回答是 PONG",
+    afterDisposed.length === beforeDisposed + 2 && disposedUser?.role === "user" && disposedUser.content === "DISPOSED：测试 ACP 桥失效后自动恢复" && !disposedReply?.error && disposedReply?.content === "PONG" && !disposedReply.streaming,
+    JSON.stringify({ beforeDisposed, length: afterDisposed.length, user: disposedUser?.content, reply: disposedReply }),
+  );
+
   /* ── 重新启动：新进程、新会话，接着聊 ── */
   await sendAndWait(page, "PING");
   const restarted = await page.evaluate(() => window.__kn.agent.status());

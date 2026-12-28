@@ -341,7 +341,7 @@ opt-level = 3
 除了上面这套自带的写作对话，KN 右侧还有一列 **Agent 面板**（快捷键 `Ctrl+Shift+A`，标题栏「更多」→「Agent 对话」，命令面板搜「Agent」也能开）。它不自己实现对话循环，而是把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 当子进程拉起来，通过 **Agent Client Protocol（ACP）** 的标准输入输出跟它说话：KN 负责界面、会话记录和把回答写进笔记，推理、工具、权限、模型路由都交给 Harness 自己的 profile 决定。默认命令是 `dsh --profile acp`，在 **更多菜单 → Agent 设置…** 里可以改成别的可执行程序与参数（进程以当前库根目录为工作目录启动）。
 
 - 面板里每一轮按「问—答」排：回答正文流式拼出来，模型的思考过程收在可展开的「思考过程」里，工具调用列成一排状态 chip（标题取自 Agent 的工具名如 `read`，状态显示「进行中 / 已完成 / 失败」；后续更新只带状态、不带标题时沿用原名，不会被覆盖成兜底文案）；`Esc` 收起，`Control+Enter` 发送。回复下面可以直接「插入到光标处」或「存为笔记」。
-- 生成中「发送」变成**停止**：点一下先发 `session/cancel`，不等就绪再直接收掉子进程，半截回答留在面板里标「已停止」；Agent 进程自己崩了就标「Agent 进程已退出」并回到「未连接」，下一条消息会自动重新拉起进程、开新会话。
+- 生成中「发送」变成**停止**：点一下先发 `session/cancel`，不等就绪再直接收掉子进程，半截回答留在面板里标「已停止」；Agent 进程自己崩了就标「Agent 进程已退出」并回到「未连接」，下一条消息会自动重新拉起进程、开新会话。如果 DeepSeek Harness 的 ACP 桥被关闭（报错 `the ACP bridge has been disposed`，安装版也可能带大小写或空白差异），KN 会停掉旧进程、重新拉起并自动重试这次发送一次，不重复插入用户消息；重试仍失败才显示错误。
 - 对话按库存在本地（`kn.agent-chat.v1:` 前缀的 key，最多 80 条、单条 2 万字符），关掉面板、切库、重启应用后再打开还在；「清空对话」会删掉记录并重开会话。面板顶部状态行显示「已连接 · agentName agentVersion」或「未连接」。
 - Agent 的模型、密钥、沙箱都沿用 Harness 的 profile（默认 `~/.dsh/profiles/acp`），**KN 的设置文件不存模型密钥**，只存启动命令 `agent.command`。权限请求由 KN 自动应答「允许一次」（profile 里没配到对应选项时答取消）。
 - 协议细节：`initialize`（protocolVersion 1，声明不支持 fs / terminal）→ `session/new` → `session/prompt`，`session/update` 的 `agent_message_chunk` / `agent_thought_chunk` / `tool_call(_update)` / `usage_update` 转成前端事件；Rust 侧在 `src-tauri/src/agent.rs`，前端在 `src/lib/agent.ts` 与 `src/components/AgentPanel.tsx`。
@@ -371,7 +371,7 @@ node scripts/m4-accept.mjs
 node scripts/m5-accept.mjs
 node scripts/ai-accept.mjs     # 起一个本机假接口扮模型，不用真的密钥
 node scripts/agent-check.mjs   # Agent 事件的纯函数自检（消息归并、思考、工具、中断与退出标记、本地存储）
-node scripts/agent-accept.mjs  # Agent 面板真窗口验收（假 ACP 起停 / 流式 / 工具 / 停止 / 退出重启 / 设置落盘 / 对话持久化，27 项；加 KN_AGENT_ACCEPT_REAL=1 再跑真实 dsh --profile acp：回「好」、多轮记忆、工具读工作目录里的笔记、标题保留、生成中停止后再发）
+node scripts/agent-accept.mjs  # Agent 面板真窗口验收（假 ACP 起停 / 流式 / 工具 / 停止 / 退出重启 / ACP 桥 disposed 自动重启重试 / 设置落盘 / 对话持久化，29 项；加 KN_AGENT_ACCEPT_REAL=1 再跑真实 dsh --profile acp：回「好」、多轮记忆、工具读工作目录里的笔记、标题保留、生成中停止后再发）
 node scripts/organize-check.mjs   # 「整理笔记」的纯函数自检（解析、frontmatter 读写），不用起窗口
 node scripts/workspaces-accept.mjs
 node scripts/git-check.mjs         # 版本管理（Git）纯函数自检：配置校验 / 归一 / 按库存取 / 已有仓库推断默认（5 分钟、origin、分支）、自动提交计时、提交说明与前后端接线（102 项）

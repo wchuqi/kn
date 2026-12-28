@@ -206,6 +206,18 @@ fn pick_allow_option(params: &Value) -> Option<String> {
         .find_map(id_of)
 }
 
+/// 识别 ACP 桥已经关闭的错误（DeepSeek Harness `dsh-acp` 的 `assertOpen()` 在
+/// `quiesce()` 之后抛出 `the ACP bridge has been disposed`）。桥一旦 disposed，这条
+/// JSON-RPC 连接与 ACP 会话就永久失效；进程不能复用，必须停掉重新拉起。
+fn is_bridge_disposed(message: &str) -> bool {
+    let normalized = message
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    normalized.contains("acp bridge") && normalized.contains("dispos")
+}
+
 fn forward_update(app: &AppHandle, run_id: u64, params: Value) {
     let session = params.get("sessionId").cloned().unwrap_or(Value::Null);
     let Some(update) = params.get("update") else {
@@ -439,9 +451,20 @@ fn spawn_process(command: &str, cwd: &str) -> Result<(Child, ChildStdin, ChildSt
 
 /// 停掉当前进程：先关 stdin（ACP 进程看到通道关闭会自行取消进行中的 prompt 并退出），
 /// 最多等 3 秒，还活着就强杀。返回是否确实有过活着的/残留的进程。
-async fn stop_process(app: &AppHandle, state: &AgentState, announce: bool) -> bool {
+///
+/// `expected_run_id` 给出时只清理这个 runId 的进程：ACP 桥 disposed 的处理期间，
+/// 另一条命令可能已经拉起新进程，不能把新会话误停掉。
+async fn stop_process(
+    app: &AppHandle,
+    state: &AgentState,
+    announce: bool,
+    expected_run_id: Option<u64>,
+) -> bool {
     let (conn, child, run_id, existed) = {
         let mut inner = state.inner.lock().unwrap();
+        if expected_run_id.is_some_and(|expected| inner.run_id != expected) {
+            return false;
+        }
         let existed = inner.alive || inner.conn.is_some() || inner.child.is_some();
         let conn = inner.conn.take();
         let child = inner.child.take();
@@ -537,7 +560,7 @@ pub async fn agent_start(
         }
     }
 
-    stop_process(&app, &state, false).await;
+    stop_process(&app, &state, false, None).await;
 
     let (child, stdin, stdout, stderr) = spawn_process(&command, &cwd)?;
     let run_id = {
@@ -586,7 +609,7 @@ pub async fn agent_start(
         Ok(value) => value,
         Err(err) => {
             let hint = stderr_hint(&app);
-            stop_process(&app, &state, false).await;
+            stop_process(&app, &state, false, None).await;
             return Err(format!("{err}{hint}"));
         }
     };
@@ -615,7 +638,7 @@ pub async fn agent_start(
         Ok(value) => value,
         Err(err) => {
             let hint = stderr_hint(&app);
-            stop_process(&app, &state, false).await;
+            stop_process(&app, &state, false, None).await;
             return Err(format!("{err}{hint}"));
         }
     };
@@ -638,7 +661,7 @@ pub async fn agent_start(
         }
     };
     let Some(status) = ready else {
-        stop_process(&app, &state, false).await;
+        stop_process(&app, &state, false, None).await;
         return Err("Agent 在建立会话期间退出了".to_string());
     };
     Ok(status)
@@ -653,6 +676,7 @@ pub fn agent_status(state: State<'_, AgentState>) -> AgentStatus {
 /// `stopReason` 才返回；期间用户点「停止」会调 `agent_cancel`。
 #[tauri::command]
 pub async fn agent_prompt(
+    app: AppHandle,
     state: State<'_, AgentState>,
     text: String,
 ) -> Result<AgentPromptResult, String> {
@@ -685,7 +709,18 @@ pub async fn agent_prompt(
             inner.busy = false;
         }
     }
-    let result = result?;
+    let result = match result {
+        Ok(value) => value,
+        Err(err) if is_bridge_disposed(&err) => {
+            // ACP 桥已 disposed：旧进程/旧会话永久失效，留着只会让后续每次发送都复用死进程。
+            // 先停掉残留进程（announce=false，避免给当前这一轮发 exit 把界面标成「已停止」），
+            // 再把错误交还前端；前端据此重启并重试一次。若停进程期间已经换了新 runId，
+            // 就不要误清掉新会话。
+            stop_process(&app, &state, false, Some(run_id)).await;
+            return Err(err);
+        }
+        Err(err) => return Err(err),
+    };
     let stop_reason = result
         .get("stopReason")
         .and_then(Value::as_str)
@@ -708,7 +743,7 @@ pub async fn agent_cancel(state: State<'_, AgentState>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn agent_stop(app: AppHandle, state: State<'_, AgentState>) -> Result<(), String> {
-    stop_process(&app, &state, true).await;
+    stop_process(&app, &state, true, None).await;
     Ok(())
 }
 
@@ -776,5 +811,15 @@ mod tests {
         assert_eq!(tool_fields(&created), (Some("read".to_string()), Some("in_progress".to_string())));
         let empty = json!({"title": "", "status": ""});
         assert_eq!(tool_fields(&empty), (None, None));
+    }
+
+    #[test]
+    fn bridge_disposed_message_is_recognized_with_case_and_spacing_variants() {
+        assert!(is_bridge_disposed("the ACP bridge has been disposed"));
+        assert!(is_bridge_disposed("Error: the  acp bridge  has been dispose"));
+        assert!(is_bridge_disposed("the  acp   bridge  has been disposed"));
+        assert!(is_bridge_disposed("ACP bridge disposed"));
+        assert!(!is_bridge_disposed("Agent 进程已退出"));
+        assert!(!is_bridge_disposed(""));
     }
 }

@@ -51,9 +51,11 @@ import {
   applyAgentEvent,
   DEFAULT_AGENT,
   dropAgentChat,
+  isAcpBridgeDisposedError,
   loadAgentChat,
   parseAgentSettings,
   saveAgentChat,
+  type AgentPromptResult,
   type AgentEvent,
   type AgentMessage,
   type AgentSettings,
@@ -3925,6 +3927,8 @@ export async function agentSend(text: string): Promise<void> {
     toast("Agent 正在回复，等它说完或先点停止");
     return;
   }
+  // 同一个 prompt 想换进程重试，必须把同一条回复的 id、忙碌态和旧 runId 都保持住：
+  // 新进程的 runId 由 ensureAgent 更新，旧进程的事件在前端已按 runId 过滤掉。
   const { agentMessages } = getState();
   const base = agentMessages.reduce((max, item) => Math.max(max, item.id), 0);
   const userId = base + 1;
@@ -3941,8 +3945,18 @@ export async function agentSend(text: string): Promise<void> {
   agentReplyId = replyId;
   persistAgentChat();
   try {
-    const status = await ensureAgent();
-    const result = await bridge.agentPrompt(ask);
+    let status = await ensureAgent();
+    let result: AgentPromptResult;
+    try {
+      result = await bridge.agentPrompt(ask);
+    } catch (err) {
+      if (!isAcpBridgeDisposedError(err)) throw err;
+      // ACP 桥已经 disposed：旧进程的会话永久失效（Rust 侧在 agent_prompt 出错时
+      // 已顺手停掉旧进程）。自动重开一个会话并重试一次，不重复插入用户消息。
+      toast("Agent 的 ACP 会话已失效，正在重启后重试");
+      status = await ensureAgent(true);
+      result = await bridge.agentPrompt(ask);
+    }
     if (result.runId) agentRunId = result.runId;
     if (getState().agentRunMessage === replyId) {
       const current = getState().agentMessages.find((item) => item.id === replyId);
