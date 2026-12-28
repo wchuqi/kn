@@ -603,8 +603,9 @@ try {
 
   /* 标签 */
   await openBySwitch(page, "首页", "首页.md");
-  const chip = page.locator(".kn-tag-chip", { hasText: "#测试" }).first();
+  const chip = page.locator(".kn-tag-chip", { hasText: "测试" }).first();
   const chipText = flat(await chip.innerText());
+  const chipName = flat(await chip.locator(".kn-tag-name").innerText());
   await chip.click();
   await page.waitForSelector(".kn-palette-input input", { timeout: 5000 });
   await page
@@ -617,9 +618,9 @@ try {
     .sort();
   const tagQuery = await page.locator(".kn-palette-input input").inputValue();
   check(
-    "点击标签 #测试 列出这 2 篇笔记",
-    chipText.includes("2") && tagTitles.join("|") === "带标签的笔记|首页" && tagQuery === "tag:测试",
-    `${chipText} → 查询「${tagQuery}」：${tagTitles.join("、")}`,
+    "右栏标签 chip：显示标签名（不带 # 前缀）与篇数；点击标签「测试」列出这 2 篇笔记",
+    chipName === "测试" && chipText.includes("2") && tagTitles.join("|") === "带标签的笔记|首页" && tagQuery === "tag:测试",
+    `${chipText}（名称=${chipName}）→ 查询「${tagQuery}」：${tagTitles.join("、")}`,
   );
   await page.keyboard.press("Escape");
 
@@ -913,7 +914,7 @@ try {
     `missing=${missingRenamed} / toast=${JSON.stringify(missingToast)} / bad=${badRenamed}`,
   );
 
-  const archiveChip = page.locator(".kn-tag-chip", { hasText: "#归档" }).first();
+  const archiveChip = page.locator(".kn-tag-chip", { hasText: "归档" }).first();
   await archiveChip.click({ button: "right" });
   await page.waitForSelector(".kn-tag-menu", { timeout: 3000 }).catch(() => {});
   const tagMenuItems = (await page.locator(".kn-tag-menu .kn-menu-item").allInnerTexts()).map(flat);

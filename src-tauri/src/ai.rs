@@ -51,10 +51,10 @@ async fn wait_stopped(cancel: &AiCancel) {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiConfig {
-    base_url: String,
+    pub(crate) base_url: String,
     /// 本地服务（Ollama 之类）允许空着。
     #[serde(default)]
-    api_key: String,
+    pub(crate) api_key: String,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -81,20 +81,20 @@ pub struct ChatRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageRequest {
-    config: AiConfig,
-    model: String,
-    prompt: String,
+    pub(crate) config: AiConfig,
+    pub(crate) model: String,
+    pub(crate) prompt: String,
     #[serde(default)]
-    size: Option<String>,
+    pub(crate) size: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageResult {
     /// base64（不含 `data:` 前缀）；服务只给 URL 时为空。
-    b64: String,
+    pub(crate) b64: String,
     /// 有的服务（比如部分兼容实现）只返回图片地址。
-    url: Option<String>,
+    pub(crate) url: Option<String>,
 }
 
 /// 服务自己列的模型行。`display_name` 没给时回落成 id，前端好显示。

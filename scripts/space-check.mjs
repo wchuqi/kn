@@ -392,8 +392,10 @@ check(
   /html\[data-space\]:not\(\[data-space="none"\]\) \.kn-main \{\s*border-radius: 10px;/.test(spaceCssSrc),
 );
 check(
-  "space.css：深色骨架阶段的文件夹四档色板（spacehome.go 对应 theme.go:2421-2457）",
-  ["h0", "h1", "h2", "h3"].every((hue) => spaceCssSrc.includes(`html[data-space-dark="1"] .kn-folder-${hue} {`)),
+  "space.css：首页玻璃卡片保留、旧文件夹卡与半透明记一笔菜单不再残留",
+  spaceCssSrc.includes("html[data-space]:not([data-space=\"none\"]) .kn-main.is-home .kn-home-card {") &&
+    !spaceCssSrc.includes(".kn-home-primary") &&
+    !spaceCssSrc.includes(".kn-folder-h0"),
 );
 
 const { readFileSync: readSrc } = await import("node:fs");
@@ -402,15 +404,29 @@ const sidebarSrc = readSrc(new URL("../src/components/Sidebar.tsx", import.meta.
 const homeSrc = readSrc(new URL("../src/components/Home.tsx", import.meta.url), "utf8");
 const titlebarSrc = readSrc(new URL("../src/components/TitleBar.tsx", import.meta.url), "utf8");
 const appTsxSrc = readSrc(new URL("../src/App.tsx", import.meta.url), "utf8");
+const quickCaptureSrc = readSrc(new URL("../src/components/QuickCapture.tsx", import.meta.url), "utf8");
 check(
   "细节：新骨架与首页都进了按压反馈名单（ArcMD Scale(.92)）",
-  [".kn-sidebar-new:active,", ".kn-dock-dot:active,", ".kn-home-card:active,", ".kn-home-search:active,", ".kn-home-primary:active,"].every(
+  [".kn-sidebar-new:active,", ".kn-dock-dot:active,", ".kn-home-card:active,", ".kn-home-search:active,", ".kn-quick-fab:active"].every(
     (line) => appCssLocal.includes(line),
   ),
 );
 check(
   "细节：新骨架与首页有 110ms 的底色/边框/缩放过渡",
   /\.kn-sidebar-new,\s*\n\s*\.kn-dock-dot,[\s\S]*?transition:[\s\S]*?background-color var\(--kn-dur-fast\) var\(--kn-ease-out\),/.test(appCssLocal),
+);
+check(
+  "记一笔：放在写作区悬浮按钮（不在首页），菜单不透明且 3 个入口齐全",
+  appTsxSrc.includes("workspace && !inMemory && !homeOpen && <QuickCapture />") &&
+    !homeSrc.includes("kn-home-record") &&
+    quickCaptureSrc.includes("kn-quick-fab") &&
+    quickCaptureSrc.includes("createDailyNote") &&
+    quickCaptureSrc.includes("newNote") &&
+    quickCaptureSrc.includes("openAiPanel") &&
+    /\.kn-quick-menu \{[\s\S]*?background: var\(--kn-raised\);/.test(appCssLocal) &&
+    quickCaptureSrc.includes("随手速记") &&
+    quickCaptureSrc.includes("新建文档") &&
+    quickCaptureSrc.includes("问问 AI"),
 );
 check(
   "细节：图标分三档（主控 16 / 行内 15 / 小控 14）；空间坞选中 17 照 ArcMD spaceBarGlyph",
@@ -464,45 +480,26 @@ check(
     homeSrc.includes("kn-home-meta-date"),
 );
 check(
-  "首页统计：文件夹卡副行「N 篇文稿 · X 字」，日期行与 pulse 同排 gap 10",
-  homeSrc.includes("{folder.docs} 篇文稿 · {formatWords(folder.words)}") &&
-    homeSrc.includes("card.words += note.words ?? 0;") &&
-    /\.kn-home-meta \{[\s\S]*?display: flex;[\s\S]*?gap: 4px 10px;/.test(spaceCssSrc),
-);
-
-// ── 首页「文件夹近况」卡（出处 internal/app/spacehome.go:1739-1951、theme.go:2415-2522，见 PLAN.md §54）──
-check(
-  "文件夹卡：4 列栅格 + 16 px 间距，窄了降 2 列 / 1 列",
-  /\.kn-folder-grid \{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);[\s\S]*?gap: 16px;/.test(appCssLocal) &&
-    appCssLocal.includes("@container (max-width: 860px)") &&
-    appCssLocal.includes("@container (max-width: 480px)"),
+  "首页「探索」：关系图谱与标签入口可操作，替代无用的文件夹近况",
+  homeSrc.includes("kn-explore-grid") &&
+    homeSrc.includes("kn-explore-card kn-explore-graph") &&
+    homeSrc.includes("openGraph()") &&
+    homeSrc.includes('openPalette("search", `tag:${entry.tag}`)') &&
+    homeSrc.includes("kn-explore-tag-list") &&
+    !homeSrc.includes("kn-folder-card") &&
+    !homeSrc.includes("buildFolders("),
 );
 check(
-  "文件夹卡：卡体 r16 / 1px 边 / 0 4 14 阴影 / 170° 渐变",
-  /\.kn-folder-body \{[\s\S]*?border-radius: 16px;[\s\S]*?border: 1px solid var\(--kn-fc-edge\);[\s\S]*?linear-gradient\(170deg, var\(--kn-fc-plate-top\), var\(--kn-fc-plate-bot\)\)[\s\S]*?box-shadow: 0 4px 14px/.test(appCssLocal),
+  "首页「探索」：两列栅格 + 16 px 间距、窄屏降一列；卡片 r16 / 阴影 / 图标块",
+  /\.kn-explore-grid \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[\s\S]*?gap: 16px;/.test(appCssLocal) &&
+    appCssLocal.includes("@media (max-width: 860px)") &&
+    /\.kn-explore-card \{[\s\S]*?min-height: 104px;[\s\S]*?border-radius: 16px;/.test(appCssLocal) &&
+    /\.kn-explore-icon \{[\s\S]*?width: 36px;[\s\S]*?height: 36px;[\s\S]*?border-radius: 10px;/.test(appCssLocal) &&
+    /\.kn-explore-tag \{[\s\S]*?height: 24px;/.test(appCssLocal),
 );
 check(
-  "文件夹卡：舌片 64×20 r8、两张纸 34×20 与 34×22 r5",
-  /\.kn-folder-tab \{[\s\S]*?width: 64px;[\s\S]*?height: 20px;[\s\S]*?border-radius: 8px;/.test(appCssLocal) &&
-    /\.kn-folder-sheet \{[\s\S]*?width: 34px;[\s\S]*?height: 20px;[\s\S]*?border-radius: 5px;/.test(appCssLocal) &&
-    /\.kn-folder-sheet2 \{[\s\S]*?width: 34px;[\s\S]*?height: 22px;/.test(appCssLocal),
-);
-check(
-  "文件夹卡：柱状图 28 高 / gap 3 / r2，状态点 6×6 r3",
-  /\.kn-folder-bars \{[\s\S]*?gap: 3px;[\s\S]*?height: 28px;/.test(appCssLocal) &&
-    /\.kn-folder-bar \{[\s\S]*?border-radius: 2px;/.test(appCssLocal) &&
-    /\.kn-folder-dot \{[\s\S]*?width: 6px;[\s\S]*?height: 6px;[\s\S]*?border-radius: 3px;/.test(appCssLocal),
-);
-check(
-  "文件夹卡：四档色板在浅色与深色里都齐全",
-  [0, 1, 2, 3].every((i) => appCssLocal.includes(`.kn-folder-h${i} {`) && appCssLocal.includes(`html.dark .kn-folder-h${i} {`)),
-);
-check(
-  "文件夹卡：首页按顶层目录分组、柱状图取近 14 天、点击打开最近一篇",
-  homeSrc.includes("function buildFolders(") &&
-    homeSrc.includes("FOLDER_DAYS - 1 - dayIndex") &&
-    homeSrc.includes('openPalette("all")') &&
-    homeSrc.includes("kn-folder-card kn-folder-h${folder.hue}"),
+  "首页统计：日期行与 pulse 同排 gap 10（ArcMD spacehome.go:871-998）",
+  /\.kn-home-meta \{[\s\S]*?display: flex;[\s\S]*?gap: 4px 10px;/.test(spaceCssSrc),
 );
 
 /* 命令面板：分组 / 行高 / 页脚对齐 ArcMD（internal/app/palette.go） */
@@ -740,7 +737,7 @@ check(
     controllerFreshSrc.includes("if (icon) spaceIcons[path] = icon;") &&
     controllerFreshSrc.includes("else delete spaceIcons[path];") &&
     controllerFreshSrc.includes("settings = { ...settings, spaceIcons };") &&
-    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, pageZoom: settings.pageZoom, docZooms: settings.docZooms, ai: settings.ai, aiSecrets });") &&
+    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, translateEngine: settings.translateEngine, ai: settings.ai, aiSecrets });") &&
     controllerFreshSrc.includes("setSpaceIcon: typeof setSpaceIcon;"),
 );
 check(
@@ -750,7 +747,7 @@ check(
     controllerFreshSrc.includes("export function setSpaceName(path: string, name: string): void {") &&
     controllerFreshSrc.includes("if (trimmed) spaceNames[path] = trimmed;") &&
     controllerFreshSrc.includes("else delete spaceNames[path];") &&
-    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, pageZoom: settings.pageZoom, docZooms: settings.docZooms, ai: settings.ai, aiSecrets });") &&
+    controllerFreshSrc.includes("setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, translateEngine: settings.translateEngine, ai: settings.ai, aiSecrets });") &&
     controllerFreshSrc.includes("setSpaceName: typeof setSpaceName;") &&
     controllerFreshSrc.includes("[active ? basename(active) : null, spaceDisplayName(vault, getState().spaceNames)]"),
 );
@@ -1146,7 +1143,7 @@ const cleanupDialogSrc = readSrc(new URL("../src/components/AttachmentCleanupDia
 check(
   "清理未引用附件（ArcMD attachments_cleanup.go:334-384 scanUnusedAttachments / :386-508 openAttachmentCleanup·runAttachmentCleanup / :510-600 attachmentCleanupView）：Rust unused_attachments 只扫 assets/ 与 *.assets/ 下没被任何 .md 提到（含 %20）的文件、按相对路径排序并注册进 handler；bridge.unusedAttachments → controller 没条目 toast「没有未引用的附件」、trashUnusedAttachments 走 trashDelete 并报释放大小；520 宽对话框（全选 indeterminate、已选 N / M 项、在文件夹中显示、移至废纸篓 (N)）；store cleanupOpen / cleanupItems、App 挂载、空间菜单入口、space.css",
   libAttachSrc.includes("pub struct UnusedAttachment {") &&
-    libAttachSrc.includes("fn is_asset_dir_name(seg: &str) -> bool {") &&
+    libAttachSrc.includes("fn is_asset_dir_name(seg: &str, asset_name: &str) -> bool {") &&
     libAttachSrc.includes("fn attachment_referenced(name: &str, corpus: &str) -> bool {") &&
     libAttachSrc.includes('corpus.contains(name) || corpus.contains(&name.replace(\' \', "%20"))') &&
     libAttachSrc.includes("fn unused_attachments(vault: String, asset_name: String) -> Result<Vec<UnusedAttachment>, String> {") &&
@@ -1312,7 +1309,8 @@ check(
     attachLibRsSrc.includes("    let (assets, prefix) = asset_dir_for(doc, &mode, &assets_name);") &&
     attachLibRsSrc.includes("fn unused_attachments(vault: String, asset_name: String) -> Result<Vec<UnusedAttachment>, String> {") &&
     attachLibRsSrc.includes("walk_unused_attachments(root, root, &corpus, &asset_name, &mut out);") &&
-    attachLibRsSrc.includes("seg.eq_ignore_ascii_case(asset_name)") &&
+    attachLibRsSrc.includes("let expected = if asset_name.trim().is_empty() {") &&
+    attachLibRsSrc.includes("seg.eq_ignore_ascii_case(expected)") &&
     attachLibRsSrc.includes('assert_eq!(clean_assets_dir_name(" 图片 "), "图片");') &&
     attachLibRsSrc.includes('(PathBuf::from("D:/vault/notes/图片"), "图片".to_string())') &&
     attachLibRsSrc.includes('assert_eq!(asset_dir_for(doc, "per-doc", "图片").1, "Plan.assets");') &&
@@ -1436,6 +1434,21 @@ check(
     spaceCssSrc.includes(".kn-dialog.kn-tagrename { box-sizing: border-box; width: min(380px, calc(100% - 48px)); }") &&
     spaceCssSrc.includes(".kn-tagrename-warn { margin: 0; font-size: 12px; line-height: 1.5; color: var(--kn-danger); }"),
 );
+const tagGraphSrc = readSrc(new URL("../src/components/GraphView.tsx", import.meta.url), "utf8");
+const organizeSrc = readSrc(new URL("../src/components/AiOrganizeCard.tsx", import.meta.url), "utf8");
+check(
+  "右栏标签 chip：去掉 # 前缀（纯标签名 + 计数徽标），标签区标题改用 bookmark 图标；26 高 r6 柔和底片、悬停切强调色浅底；首页探索、图谱详情与 AI 整理卡片的标签 chip 同样不带 #",
+  tagRightSrc.includes('<Section title="标签" icon="bookmark"') &&
+    tagRightSrc.includes('<span className="kn-tag-name">{tag}</span>') &&
+    !tagRightSrc.includes('kn-tag-name">#') &&
+    !tagRightSrc.includes("查看 #") &&
+    !homeSrc.includes("#{entry.tag}") &&
+    !tagGraphSrc.includes("#{tag}") &&
+    !organizeSrc.includes("#{item.text}") &&
+    /\.kn-tag-chip \{[\s\S]*?height: 26px;[\s\S]*?border-radius: 6px;[\s\S]*?background: color-mix\(in srgb, var\(--kn-text\) 5%, transparent\);/.test(appCssLocal) &&
+    /\.kn-tag-count \{[\s\S]*?font-variant-numeric: tabular-nums;/.test(appCssLocal) &&
+    /\.kn-tag-chip:hover \{[\s\S]*?background: var\(--kn-accent-soft\);[\s\S]*?color: var\(--kn-accent\);/.test(appCssLocal),
+);
 check(
   "清理未引用附件后收掉变空的附件祖先目录（ArcMD attachments_cleanup.go:418-445 addCleanableAttachmentAncestors、:485-497）：bridge pruneEmptyAttachmentDirs；controller 把成功进回收站的 rel 收集起来、剪掉空的附件祖先目录；Rust cleanable_attachment_ancestors / prune_empty_attachment_dirs 与单测",
   bridgeSrc.includes("export function pruneEmptyAttachmentDirs(vault: string, rels: string[], assetName: string): Promise<string[]> {") &&
@@ -1445,7 +1458,7 @@ check(
     controllerFreshSrc.includes(".pruneEmptyAttachmentDirs(vault, trashedRels, assetsNameFor(getState().attachmentNames, vault))") &&
     attachLibRsSrc.includes("fn cleanable_attachment_ancestors(file_rel: &str, asset_name: &str, out: &mut Vec<String>) {") &&
     attachLibRsSrc.includes("fn prune_empty_attachment_dirs(") && attachLibRsSrc.includes("asset_name: String,") &&
-    attachLibRsSrc.includes("is_asset_dir_name(seg) || (!asset_name.is_empty() && seg.eq_ignore_ascii_case(asset_name))") &&
+    attachLibRsSrc.includes("is_asset_dir_name(seg, asset_name)") &&
     attachLibRsSrc.includes("if empty && fs::remove_dir(&full).is_ok()") &&
     attachLibRsSrc.includes("prune_empty_attachment_dirs_follows_arcmd") &&
     attachLibRsSrc.includes("  prune_empty_attachment_dirs,"),
@@ -1555,7 +1568,7 @@ check(
     /^  \| "face-slightly-smiling"$/m.test(iconTsxSrc) &&
     /^  \| "coffee"$/m.test(iconTsxSrc) &&
     /^  \| "trophy"$/m.test(iconTsxSrc) &&
-    /^  \| "truck";$/m.test(iconTsxSrc) &&
+    /^  \| "truck"$/m.test(iconTsxSrc) &&
     iconPathsBlock.includes('  "face-slightly-smiling": (') &&
     iconPathsBlock.includes("  coffee: (") &&
     iconPathsBlock.includes("  trophy: (") &&

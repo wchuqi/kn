@@ -26,6 +26,7 @@ import {
   openFileAndFocus,
   openAttachmentCleanup,
   openAssetsNameDialog,
+  openGitDialog,
   openTrash,
   pickAndCreateVault,
   pickAndOpenVault,
@@ -565,6 +566,7 @@ export function Sidebar() {
                 label="更换文件夹…"
                 onClick={() => run(() => void relocateSpaceFolder())}
               />
+              <MenuItem icon="git" label="版本管理…" onClick={() => run(openGitDialog)} />
               <MenuItem
                 icon="folder-open"
                 label="在资源管理器中显示"

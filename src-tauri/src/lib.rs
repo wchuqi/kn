@@ -8,6 +8,15 @@ use tauri::Manager;
 
 mod agent;
 mod ai;
+mod translate;
+mod git;
+mod reader;
+mod vocab;
+mod vocab_image;
+mod vocab_preset;
+mod vocab_anki;
+mod vocab_apkg;
+mod global_shortcuts;
 mod index;
 mod memory;
 mod watcher;
@@ -35,6 +44,42 @@ pub struct DirEntry {
 
 pub(crate) fn is_hidden(name: &str) -> bool {
     name.starts_with('.')
+}
+
+/// 依赖与构建产物目录：指向代码仓库时，这些目录里的 README / 文档不是知识库笔记。
+const IGNORED_DIRS: &[&str] = &[
+    "node_modules",
+    "dist",
+    "build",
+    "target",
+    "coverage",
+    "vendor",
+    "__pycache__",
+];
+
+/// 目录段名是否属于依赖 / 构建目录（大小写不敏感，PLAN §105）。
+pub(crate) fn is_ignored_dir_name(name: &str) -> bool {
+    IGNORED_DIRS
+        .iter()
+        .any(|ignored| name.eq_ignore_ascii_case(ignored))
+}
+
+/// 一个路径段是否应该跳过：隐藏项与依赖 / 构建目录共用这条规则。
+pub(crate) fn is_ignored_segment(name: &str) -> bool {
+    is_hidden(name) || is_ignored_dir_name(name)
+}
+
+/// 库内相对路径是否应该跳过：任一路径段是隐藏项或依赖 / 构建目录；
+/// 以及库根自己的 README（Git 仓库的说明，不是知识库笔记；子目录里的 README 照常收）。
+pub(crate) fn is_ignored_rel(rel: &str) -> bool {
+    let rel = rel.replace('\\', "/");
+    let rel = rel.trim_start_matches("./");
+    if !rel.contains('/')
+        && (rel.eq_ignore_ascii_case("README.md") || rel.eq_ignore_ascii_case("README.markdown"))
+    {
+        return true;
+    }
+    rel.split('/').any(is_ignored_segment)
 }
 
 pub(crate) fn is_markdown(path: &Path) -> bool {
@@ -108,7 +153,7 @@ fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
     for entry in entries {
         let entry = entry.map_err(|e| format!("无法读取目录项 {path}: {e}"))?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if is_hidden(&name) {
+        if is_ignored_segment(&name) {
             continue;
         }
         let file_type = entry
@@ -395,9 +440,14 @@ pub struct UnusedAttachment {
     size: i64,
 }
 
-/// 附件目录名：assets 或 *.assets（ArcMD vault.go IsAssetsDirName / AssetsSuffix）。
-fn is_asset_dir_name(seg: &str) -> bool {
-    if seg.eq_ignore_ascii_case("assets") {
+/// 附件目录名：默认 assets（或自定义默认名）或 *.assets（ArcMD vault.go IsAssetsDirName / AssetsSuffix）。
+fn is_asset_dir_name(seg: &str, asset_name: &str) -> bool {
+    let expected = if asset_name.trim().is_empty() {
+        "assets"
+    } else {
+        asset_name.trim()
+    };
+    if seg.eq_ignore_ascii_case(expected) {
         return true;
     }
     let lower = seg.to_ascii_lowercase();
@@ -405,17 +455,23 @@ fn is_asset_dir_name(seg: &str) -> bool {
 }
 
 /// 库里所有 .md / .markdown 的正文拼在一起（清理扫描判断「有没有被提到」用的语料）。
-fn collect_markdown_text(dir: &Path, corpus: &mut String) {
+fn collect_markdown_text(dir: &Path, root: &Path, corpus: &mut String) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name == "node_modules" {
+        if is_ignored_segment(&name) {
             continue;
         }
         let Ok(ft) = entry.file_type() else { continue };
         if ft.is_dir() {
-            collect_markdown_text(&entry.path(), corpus);
+            collect_markdown_text(&entry.path(), root, corpus);
         } else if ft.is_file() && (name.ends_with(".md") || name.ends_with(".markdown")) {
+            if dir == root
+                && (name.eq_ignore_ascii_case("README.md")
+                    || name.eq_ignore_ascii_case("README.markdown"))
+            {
+                continue;
+            }
             if let Ok(text) = fs::read_to_string(entry.path()) {
                 corpus.push_str(&text);
                 corpus.push('\n');
@@ -434,7 +490,7 @@ fn walk_unused_attachments(dir: &Path, root: &Path, corpus: &str, asset_name: &s
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name == "node_modules" {
+        if is_ignored_segment(&name) {
             continue;
         }
         let Ok(ft) = entry.file_type() else { continue };
@@ -448,7 +504,7 @@ fn walk_unused_attachments(dir: &Path, root: &Path, corpus: &str, asset_name: &s
         let path = entry.path();
         let rel = trash_relative(root, &path);
         // 只有 assets/ 或 *.assets/ 目录里的文件才是附件候选。
-        if !rel.split('/').rev().skip(1).any(|seg| is_asset_dir_name(seg) || seg.eq_ignore_ascii_case(asset_name)) {
+        if !rel.split('/').rev().skip(1).any(|seg| is_asset_dir_name(seg, asset_name)) {
             continue;
         }
         if attachment_referenced(&name, corpus) {
@@ -468,7 +524,7 @@ fn unused_attachments(vault: String, asset_name: String) -> Result<Vec<UnusedAtt
         return Err(format!("无法打开库目录 {vault}"));
     }
     let mut corpus = String::new();
-    collect_markdown_text(root, &mut corpus);
+    collect_markdown_text(root, root, &mut corpus);
     let mut out = Vec::new();
     walk_unused_attachments(root, root, &corpus, &asset_name, &mut out);
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
@@ -489,9 +545,7 @@ fn cleanable_attachment_ancestors(file_rel: &str, asset_name: &str, out: &mut Ve
         if cur == "." || cur == ".." {
             break;
         }
-        let cleanable = cur.split('/').any(|seg| {
-            is_asset_dir_name(seg) || (!asset_name.is_empty() && seg.eq_ignore_ascii_case(asset_name))
-        });
+        let cleanable = cur.split('/').any(|seg| is_asset_dir_name(seg, asset_name));
         if !cleanable {
             break;
         }
@@ -793,9 +847,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(index::IndexState::new())
         .manage(memory::MemoryState::new())
         .manage(ai::AiCancel::default())
+        .manage(global_shortcuts::GlobalShortcutsState::default())
         .manage(agent::AgentState::default())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
@@ -860,6 +916,44 @@ pub fn run() {
             ai::ai_download,
             ai::ai_test,
             ai::ai_list_models,
+            translate::free_translate,
+            git::git_probe,
+            git::git_commit,
+            reader::reader_state,
+            reader::reader_add_feed,
+            reader::reader_refresh_feeds,
+            reader::reader_remove_feed,
+            reader::reader_set_read,
+            reader::reader_import_opml,
+            reader::reader_export_opml,
+            reader::reader_fetch_article,
+            reader::reader_article_for_item,
+            reader::reader_save_clip,
+            reader::reader_save_snippet,
+            vocab::vocab_state,
+            vocab::vocab_select_book,
+            vocab::vocab_rate,
+            vocab::vocab_import,
+            vocab::vocab_set_settings,
+            vocab::vocab_examples,
+            vocab::vocab_lookup,
+            vocab::vocab_add_word,
+            vocab::vocab_open_window,
+            vocab_image::vocab_image,
+            vocab_image::vocab_image_config,
+            vocab_image::vocab_image_key_get,
+            vocab_image::vocab_image_key_set,
+            vocab_preset::vocab_preset_images,
+            vocab_preset::vocab_preset_stats,
+            vocab_anki::vocab_anki_sync,
+            vocab_apkg::vocab_anki_export,
+            global_shortcuts::global_shortcuts_sync,
+            global_shortcuts::global_shortcuts_registered,
+            global_shortcuts::read_clipboard_text,
+            global_shortcuts::global_show_main_window,
+            global_shortcuts::global_toggle_main_window,
+            global_shortcuts::global_toggle_vocab_window,
+            global_shortcuts::global_window_state,
             agent::agent_start,
             agent::agent_status,
             agent::agent_prompt,

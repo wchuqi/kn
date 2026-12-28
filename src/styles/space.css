@@ -197,65 +197,12 @@ html[data-space]:not([data-space="none"]) .kn-main.is-home {
     linear-gradient(162deg, var(--kn-space-desk-glass-top, rgba(255, 255, 255, 0.48)), var(--kn-space-desk-glass-bottom, rgba(255, 255, 255, 0.34)));
 }
 
-html[data-space]:not([data-space="none"]) .kn-main.is-home .kn-home-primary {
-  color: var(--kn-space-desk-accent-text, #fff);
-}
-
 html[data-space]:not([data-space="none"]) .kn-main.is-home .kn-home-card {
   background: var(--kn-space-desk-card, rgba(255, 255, 255, 0.62));
 }
 
 html[data-space]:not([data-space="none"]) .kn-main.is-home .kn-home-card:hover {
   background: var(--kn-space-desk-card-hover, rgba(255, 255, 255, 0.82));
-}
-
-/* 文件夹近况卡的四档色板在深色骨架阶段换深色一套（与 html.dark 同一组值，theme.go:2421-2457）。 */
-html[data-space-dark="1"] .kn-folder-h0 {
-  --kn-fc-tab: #6c4a2a;
-  --kn-fc-plate-top: rgba(74, 52, 34, 0.88);
-  --kn-fc-plate-bot: rgba(46, 36, 30, 0.84);
-  --kn-fc-edge: rgba(186, 128, 72, 0.24);
-  --kn-fc-edge-active: rgba(214, 152, 92, 0.72);
-  --kn-fc-bar: #c98648;
-  --kn-fc-dot: #da9a56;
-  --kn-fc-paper: rgba(46, 50, 62, 0.94);
-  --kn-fc-rule: rgba(255, 255, 255, 0.14);
-}
-
-html[data-space-dark="1"] .kn-folder-h1 {
-  --kn-fc-tab: #3e6042;
-  --kn-fc-plate-top: rgba(42, 66, 48, 0.88);
-  --kn-fc-plate-bot: rgba(32, 44, 38, 0.84);
-  --kn-fc-edge: rgba(112, 174, 124, 0.24);
-  --kn-fc-edge-active: rgba(136, 198, 148, 0.72);
-  --kn-fc-bar: #74b280;
-  --kn-fc-dot: #80c48c;
-  --kn-fc-paper: rgba(46, 50, 62, 0.94);
-  --kn-fc-rule: rgba(255, 255, 255, 0.14);
-}
-
-html[data-space-dark="1"] .kn-folder-h2 {
-  --kn-fc-tab: #70403e;
-  --kn-fc-plate-top: rgba(76, 46, 48, 0.88);
-  --kn-fc-plate-bot: rgba(46, 34, 38, 0.84);
-  --kn-fc-edge: rgba(198, 114, 110, 0.24);
-  --kn-fc-edge-active: rgba(224, 138, 134, 0.72);
-  --kn-fc-bar: #c46c68;
-  --kn-fc-dot: #d87c76;
-  --kn-fc-paper: rgba(46, 50, 62, 0.94);
-  --kn-fc-rule: rgba(255, 255, 255, 0.14);
-}
-
-html[data-space-dark="1"] .kn-folder-h3 {
-  --kn-fc-tab: #484c74;
-  --kn-fc-plate-top: rgba(50, 54, 82, 0.88);
-  --kn-fc-plate-bot: rgba(34, 38, 56, 0.84);
-  --kn-fc-edge: rgba(132, 142, 206, 0.24);
-  --kn-fc-edge-active: rgba(162, 172, 232, 0.72);
-  --kn-fc-bar: #8894d6;
-  --kn-fc-dot: #9aa6e8;
-  --kn-fc-paper: rgba(46, 50, 62, 0.94);
-  --kn-fc-rule: rgba(255, 255, 255, 0.14);
 }
 
 /* ── 外观对话框里的空间主题控件 ─────────────────────────── */

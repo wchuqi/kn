@@ -1,0 +1,888 @@
+/* ── 摸鱼背单词（PLAN §114）：独立小窗，无边框、透明、始终置顶。
+   圆角沿用全应用的 8 / 10，颜色全部走 :root 的 --kn-* 变量。 */
+
+html.kn-vocab-window,
+html.kn-vocab-window body,
+html.kn-vocab-window #root {
+  background: transparent;
+}
+
+.kn-vocab {
+  position: relative;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--kn-border);
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font-family: var(--kn-font-ui);
+  font-size: 13px;
+  box-shadow: var(--kn-shadow);
+}
+
+html.dark .kn-vocab {
+  background: #202020;
+}
+
+.kn-vocab-loading {
+  align-items: center;
+  justify-content: center;
+  color: var(--kn-muted);
+}
+
+.kn-vocab-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--kn-border);
+  background: var(--kn-chrome);
+  cursor: grab;
+  user-select: none;
+}
+
+.kn-vocab-head:active {
+  cursor: grabbing;
+}
+
+.kn-vocab-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kn-vocab-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kn-vocab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: pointer;
+}
+
+.kn-vocab-icon:hover,
+.kn-vocab-icon.is-on {
+  background: var(--kn-hover);
+  color: var(--kn-text);
+}
+
+/* 一键隐藏后的小圆点（44×44 窗口）：看起来只是桌面上一枚不起眼的小圆点。 */
+.kn-vocab.is-collapsed {
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.kn-vocab-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--kn-border);
+  border-radius: 50%;
+  background: var(--kn-raised);
+  cursor: pointer;
+  box-shadow: var(--kn-shadow);
+}
+
+.kn-vocab-dot:hover {
+  border-color: var(--kn-border-strong);
+}
+
+.kn-vocab-dot-core {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--kn-muted);
+  opacity: 0.55;
+}
+
+.kn-vocab-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 0;
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-vocab-book {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.kn-vocab-progress {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-vocab-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 16px;
+}
+
+.kn-vocab-word-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.kn-vocab-word {
+  margin: 0;
+  font-family: var(--kn-font-mono);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.kn-vocab-ipa {
+  color: var(--kn-muted);
+  font-size: 12px;
+  font-family: var(--kn-font-mono);
+}
+
+.kn-vocab-meaning {
+  width: 100%;
+  min-height: 68px;
+  max-height: 104px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px dashed var(--kn-border-strong);
+  border-radius: 8px;
+  background: var(--kn-hover);
+  color: var(--kn-text);
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
+  cursor: pointer;
+}
+
+.kn-vocab-meaning.is-open {
+  border-style: solid;
+  border-color: var(--kn-border);
+  cursor: default;
+}
+
+.kn-vocab-meaning-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-vocab-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--kn-muted);
+  text-align: center;
+}
+
+.kn-vocab-empty strong {
+  color: var(--kn-text);
+  font-size: 15px;
+}
+
+.kn-vocab-grades {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  padding: 6px 10px 10px;
+}
+
+.kn-vocab-grade {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kn-accent-text);
+  cursor: pointer;
+  transition: filter var(--kn-dur-fast) var(--kn-ease-out);
+}
+
+.kn-vocab-grade:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.kn-vocab-grade:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.kn-vocab-grade kbd {
+  font-family: var(--kn-font-mono);
+  font-size: 10px;
+  opacity: 0.75;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+.kn-vocab-grade.grade-1 {
+  background: var(--kn-danger);
+  color: var(--kn-accent-text);
+}
+
+.kn-vocab-grade.grade-2 {
+  background: #c2500a;
+}
+
+.kn-vocab-grade.grade-3 {
+  background: #107c41;
+}
+
+.kn-vocab-grade.grade-4 {
+  background: var(--kn-accent);
+}
+
+.kn-vocab-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px 10px;
+  font-size: 11px;
+}
+
+.kn-vocab-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--kn-accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.kn-vocab-offline {
+  color: var(--kn-muted);
+}
+
+.kn-vocab-error {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--kn-danger);
+  color: var(--kn-accent-text);
+  font-size: 11px;
+  z-index: 2;
+}
+
+.kn-vocab-toast {
+  position: absolute;
+  left: 50%;
+  top: 34px;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: var(--kn-text);
+  color: var(--kn-raised);
+  font-size: 11px;
+  z-index: 3;
+}
+
+/* ── 词本与设置面板（覆盖在小窗主体上，不换窗） ── */
+
+.kn-vocab-manager {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kn-vocab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kn-vocab-section h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kn-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.kn-vocab-books {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 41 套词本按分组折叠成标题 + 行；组标题用 11px 弱化小字，与 section h2（12px 大写）拉开层级。 */
+.kn-vocab-book-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kn-vocab-book-group-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 4px 6px 2px;
+  color: var(--kn-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.kn-vocab-book-group-title span:last-child {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-vocab-book-group + .kn-vocab-book-group {
+  border-top: 1px solid var(--kn-border);
+  padding-top: 6px;
+}
+
+.kn-vocab-book-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-vocab-book-row:hover {
+  background: var(--kn-hover);
+}
+
+.kn-vocab-book-row.is-active {
+  background: var(--kn-active);
+  font-weight: 600;
+}
+
+.kn-vocab-book-check {
+  flex: none;
+  width: 12px;
+  color: var(--kn-accent);
+}
+
+.kn-vocab-book-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-vocab-book-count {
+  flex: none;
+  color: var(--kn-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-vocab-import-row {
+  display: flex;
+  gap: 6px;
+}
+
+.kn-vocab-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.kn-vocab-input.is-number {
+  flex: none;
+  width: 76px;
+}
+
+.kn-vocab-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  padding: 6px 7px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.kn-vocab-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kn-vocab-btn:hover:not(:disabled) {
+  background: var(--kn-hover);
+}
+
+.kn-vocab-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.kn-vocab-btn.is-primary {
+  border-color: transparent;
+  background: var(--kn-accent);
+  color: var(--kn-accent-text);
+  font-weight: 600;
+}
+
+.kn-vocab-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.kn-vocab-hint {
+  margin: 0;
+  color: var(--kn-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.kn-vocab-message {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-size: 11px;
+}
+
+/* ── 真人例句库（PLAN §118）：当前卡的例句、译文、场景与出处；只读内嵌例句库。 ── */
+
+.kn-vocab-examples {
+  flex: none;
+  width: 100%;
+  min-height: 92px;
+  max-height: 112px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+  text-align: left;
+}
+
+.kn-vocab-examples-state {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-vocab-ex-sample {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kn-vocab-ex-en {
+  margin: 0;
+  color: var(--kn-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.kn-vocab-ex-hit {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-vocab-ex-zh {
+  margin: 0;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ── 离线预置配图（PLAN §124）：一个词 N 张图，主图 + 缩略图条 + 义项说明。 ── */
+
+.kn-vocab-image.is-preset {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+  height: auto;
+}
+
+.kn-vocab-image.is-preset .kn-vocab-image-frame {
+  flex: none;
+}
+
+.kn-vocab-preset-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 22px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.kn-vocab-preset-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.kn-vocab-preset-thumb {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  overflow: hidden;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity var(--kn-dur-fast) var(--kn-ease-out);
+}
+
+.kn-vocab-preset-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.kn-vocab-preset-thumb:hover,
+.kn-vocab-preset-thumb.is-active {
+  opacity: 1;
+}
+
+.kn-vocab-preset-thumb.is-active {
+  border-color: var(--kn-accent);
+  box-shadow: 0 0 0 1px var(--kn-accent-soft);
+}
+
+.kn-vocab-idea {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kn-muted);
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.kn-vocab-ex-sense {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 500;
+}
+
+.kn-vocab-ex-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: auto;
+  color: var(--kn-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.kn-vocab-ex-scene {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--kn-hover);
+  color: var(--kn-text);
+  font-weight: 500;
+}
+
+.kn-vocab-ex-by {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 60%;
+}
+
+.kn-vocab-ex-source {
+  flex: none;
+}
+
+.kn-vocab-ex-index {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-vocab-ex-next {
+  flex: none;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--kn-accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── 单词配图（PLAN §120）：150×150 缩略图、加载 / 错误 / 未配置状态与放大预览。 ── */
+
+.kn-vocab-image {
+  flex: none;
+  width: 100%;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kn-vocab-image-frame {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--kn-border);
+  background: var(--kn-surface);
+  box-shadow: var(--kn-shadow);
+}
+
+.kn-vocab-image-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.kn-vocab-image-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.kn-vocab-image-refresh {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  cursor: pointer;
+  opacity: 0.9;
+}
+
+.kn-vocab-image-refresh:hover:not(:disabled) {
+  background: var(--kn-hover);
+  opacity: 1;
+}
+
+.kn-vocab-image-refresh:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.kn-vocab-image-state {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px dashed var(--kn-border-strong);
+  border-radius: 10px;
+  background: var(--kn-hover);
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.kn-vocab-image-state.is-error {
+  border-color: var(--kn-danger);
+  color: var(--kn-text);
+}
+
+.kn-vocab-image-msg {
+  max-height: 56px;
+  overflow-y: auto;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.kn-vocab-image-action {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: var(--kn-raised);
+  color: var(--kn-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.kn-vocab-image-action:hover {
+  background: var(--kn-hover);
+}
+
+.kn-vocab-image-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--kn-border-strong);
+  border-top-color: var(--kn-accent);
+  border-radius: 50%;
+  animation: kn-vocab-spin 0.9s linear infinite;
+}
+
+@keyframes kn-vocab-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kn-vocab-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.82);
+  cursor: zoom-out;
+}
+
+.kn-vocab-lightbox-img {
+  max-width: 100%;
+  max-height: calc(100% - 26px);
+  border-radius: 8px;
+  object-fit: contain;
+  box-shadow: var(--kn-shadow);
+}
+
+.kn-vocab-lightbox-hint {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11px;
+}
+
+.kn-vocab-check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kn-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-vocab-check-row input {
+  margin: 0;
+  accent-color: var(--kn-accent);
+}

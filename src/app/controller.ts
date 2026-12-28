@@ -1,6 +1,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { pickSavePath, setSaveFile } from "../lib/saveDialog";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { attachAssetResolver, type AssetResolver } from "../editor/assets";
 import {
@@ -13,12 +14,14 @@ import { attachEditorSuggest, type EditorSuggest } from "../editor/suggest";
 import {
   base64ToBytes,
   DEFAULT_AI,
+  DEFAULT_TRANSLATE_ENGINE,
   AI_HISTORY_TURNS,
   answerTitle,
   buildImagePrompt,
   buildMessages,
   citationsToLinks,
   parseAiSettings,
+  parseTranslateEngine,
   parseAiSecrets,
   serializeAiSecrets,
   EMPTY_AI_SECRETS,
@@ -30,6 +33,7 @@ import {
   type AiSecrets,
   type AiSettings,
   type AiTurn,
+  type TranslateEngineId,
 } from "../lib/ai";
 import {
   aiChatKey,
@@ -66,7 +70,18 @@ import {
   type OrganizePick,
 } from "../lib/organize";
 import * as bridge from "../lib/bridge";
+import { buildBilingualMessages, parseTranslationResponse } from "../lib/bilingual";
+import {
+  buildSelectionPrompt,
+  clampSelection,
+  englishTerm,
+  normalizeSelection,
+  parseSelectionTranslation,
+  selectionTarget,
+  type TranslateTarget,
+} from "../lib/selectionTranslate";
 import * as memory from "../lib/memory";
+import * as vocab from "../lib/vocab";
 import {
   changedChars,
   titleFromRel,
@@ -101,6 +116,15 @@ import {
   withAttachmentName,
 } from "../lib/attachmentDir";
 import { normalizeTagInput, renameTags, validTagName } from "../lib/tags";
+import {
+  autoCommitDue,
+  cleanGitConfig,
+  gitCommitMessage,
+  effectiveGitConfig,
+  parseGitConfigs,
+  withGitConfig,
+  type GitConfig,
+} from "../lib/git";
 import { replaceFold } from "../lib/replace";
 import {
   findNode,
@@ -151,6 +175,18 @@ import {
   type KeymapOverrides,
   type ResolvedKeymap,
 } from "../lib/keymap";
+import {
+  activeGlobalShortcutBindings,
+  buildGlobalShortcutsPatch,
+  classifyClipboardText,
+  findGlobalShortcutConflict,
+  normalizeGlobalShortcut,
+  parseGlobalShortcutOverrides,
+  resolveGlobalShortcuts,
+  type GlobalShortcutActionId,
+  type GlobalShortcutOverrides,
+  type ResolvedGlobalShortcuts,
+} from "../lib/globalShortcuts";
 
 /**
  * 应用的全部行为都在这个模块里：界面组件只读 store、调用这里导出的函数。
@@ -205,6 +241,8 @@ interface Settings {
   attachmentDirs: Record<string, string>;
   /** 每个库自定义的默认附件目录名（ArcMD attachmentdir.go:458-522）：库路径 → 名字；没记 = assets。 */
   attachmentNames: Record<string, string>;
+  /** 每个库的版本管理（Git）配置：库路径 → 远程、分支、自动提交间隔、是否推送。 */
+  gitConfigs: Record<string, GitConfig>;
   theme: ThemeMode;
   accent: Accent;
   /** 空间主题（窗口底色洗染）。跟库无关，存在设置文件里。 */
@@ -214,6 +252,12 @@ interface Settings {
   glass: boolean;
   /** 可改快捷键：每个动作的覆盖（改过的键位；null = 把默认绑定清掉）。 */
   keymap: KeymapOverrides;
+  /** 全局快捷键总开关（PLAN §119）；缺省 true。 */
+  globalShortcutsEnabled: boolean;
+  /** 全局快捷键覆盖（只存与默认不同的项）。 */
+  globalShortcuts: GlobalShortcutOverrides;
+  /** 翻译引擎覆盖（PLAN §126）：写作模型 = `ai`，其余是 Rust 侧的免费引擎。 */
+  translateEngine: TranslateEngineId;
   /** AI 助手的接口配置，跟库无关。 */
   ai: AiSettings;
   /** Agent（ACP 子进程）的启动命令，跟库无关。 */
@@ -279,12 +323,16 @@ let settings: Settings = {
   treeSorts: {},
   attachmentDirs: {},
   attachmentNames: {},
+  gitConfigs: {},
   theme: "system",
   accent: "blue",
   space: { ...DEFAULT_SPACE },
   docStyle: { ...DEFAULT_DOC_STYLE },
   glass: true,
   keymap: {},
+  globalShortcutsEnabled: true,
+  globalShortcuts: {},
+  translateEngine: DEFAULT_TRANSLATE_ENGINE,
   ai: { ...DEFAULT_AI },
   agent: { ...DEFAULT_AGENT },
   focusMode: false,
@@ -468,12 +516,16 @@ function parseSettings(raw: string | null): Settings {
     treeSorts: {},
   attachmentDirs: {},
   attachmentNames: {},
+    gitConfigs: {},
     theme: "system",
     accent: "blue",
     space: { ...DEFAULT_SPACE },
     docStyle: { ...DEFAULT_DOC_STYLE },
     glass: true,
     keymap: {},
+    globalShortcutsEnabled: true,
+    globalShortcuts: {},
+    translateEngine: DEFAULT_TRANSLATE_ENGINE,
     ai: { ...DEFAULT_AI },
     agent: { ...DEFAULT_AGENT },
     focusMode: false,
@@ -485,6 +537,11 @@ function parseSettings(raw: string | null): Settings {
   if (!raw) return fallback;
   try {
     const data = JSON.parse(raw) as Partial<Settings>;
+    const ai = parseAiSettings(data.ai);
+    const translateEngine = data.translateEngine !== undefined
+      ? parseTranslateEngine(data.translateEngine)
+      : ai.translateEngine;
+    ai.translateEngine = translateEngine;
     return {
       lastVault: typeof data.lastVault === "string" ? data.lastVault : null,
       recent: Array.isArray(data.recent)
@@ -511,6 +568,7 @@ function parseSettings(raw: string | null): Settings {
       treeSorts: parseTreeSorts(data.treeSorts),
       attachmentDirs: parseAttachmentDirs(data.attachmentDirs),
       attachmentNames: parseAttachmentNames(data.attachmentNames),
+      gitConfigs: parseGitConfigs(data.gitConfigs),
       theme: isThemeMode(data.theme) ? data.theme : "system",
       accent: isAccent(data.accent) ? data.accent : "blue",
       space: isSpaceTheme(data.space) ? clampSpaceTheme(data.space) : { ...DEFAULT_SPACE },
@@ -519,7 +577,10 @@ function parseSettings(raw: string | null): Settings {
         : { ...DEFAULT_DOC_STYLE },
       glass: data.glass !== false,
       keymap: parseKeymapOverrides(data.keymap),
-      ai: parseAiSettings(data.ai),
+      globalShortcutsEnabled: data.globalShortcutsEnabled !== false,
+      globalShortcuts: parseGlobalShortcutOverrides(data.globalShortcuts),
+      translateEngine,
+      ai,
       agent: parseAgentSettings(data.agent),
       focusMode: data.focusMode === true,
       typewriter: data.typewriter === true,
@@ -1279,6 +1340,11 @@ export async function openVault(
   setState({ recent: settings.recent });
   void saveSettings();
 
+  // 换库后自动提交的计时从头算，别在上一个库刚提交完立刻替新库提交。
+  gitAutoAt = Date.now();
+  setState({ gitStatus: null });
+  // 立即探测已有仓库：没保存过配置时，远程地址、分支和默认提交间隔都靠它推断。
+  void refreshGitStatus(vault);
   for (const dir of expanded) await loadDir(dir);
   void startVaultIndex(vault);
 }
@@ -1404,6 +1470,7 @@ export async function relocateSpaceTo(dir: string): Promise<boolean> {
     treeSorts: moveTreeSorts(settings.treeSorts, from, to),
     attachmentDirs: moveVaultPath(settings.attachmentDirs, from, to),
     attachmentNames: moveVaultPath(settings.attachmentNames, from, to),
+    gitConfigs: moveVaultPath(settings.gitConfigs, from, to),
     docZooms: moveVaultPath(settings.docZooms, from, to),
     favorites: settings.favorites.map((p) => replacePrefix(p, from, to) ?? p),
     recent: settings.recent.map((p) => (samePath(p, from) ? to : p)),
@@ -1414,6 +1481,7 @@ export async function relocateSpaceTo(dir: string): Promise<boolean> {
     treeSorts: settings.treeSorts,
     attachmentDirs: settings.attachmentDirs,
     attachmentNames: settings.attachmentNames,
+    gitConfigs: settings.gitConfigs,
     docZooms: settings.docZooms,
     favorites: settings.favorites,
     recent: settings.recent,
@@ -1491,6 +1559,9 @@ export function closeVault(): void {
       notes: [],
       palette: null,
       suggest: null,
+      gitOpen: false,
+      gitStatus: null,
+      readerOpen: false,
     });
     setState({
       agentPanelOpen: false,
@@ -1786,6 +1857,169 @@ export function setAttachmentDir(vaultPath: string, mode: string): void {
 /** 打开「自定义默认附件目录名」对话框（ArcMD attachmentdir.go:458-474 openAssetsDirNameModal）。 */
 export function openAssetsNameDialog(): void {
   setState({ assetsNameOpen: true });
+}
+
+/* ── 工作空间版本管理（Git） ─────────────────────────────── */
+
+/** 自动提交计时：距上一次检查 / 尝试的时间（换库、保存配置、每次触发后重置）。 */
+let gitAutoAt = Date.now();
+let gitAutoTimer: number | undefined;
+
+/** 打开「版本管理」对话框并读一次仓库状态。 */
+export function openGitDialog(): void {
+  const vault = getState().vault;
+  if (!vault) return;
+  setState({ gitOpen: true, gitStatus: null });
+  void refreshGitStatus();
+}
+
+/** 关掉「版本管理」对话框。 */
+export function closeGitDialog(): void {
+  setState({ gitOpen: false });
+}
+
+/* ── 阅读收件箱（RSS / Atom 订阅 + 网页剪藏，PLAN §110） ── */
+
+/** 打开「阅读收件箱」对话框。 */
+export function openReaderDialog(): void {
+  if (!getState().vault) return;
+  setState({ readerOpen: true, readerClipSeed: null });
+}
+
+/** 打开「摸鱼背单词」小窗（独立 Webview 窗口，PLAN §113）。 */
+export async function openVocabWindow(): Promise<void> {
+  try {
+    await bridge.vocabOpenWindow();
+  } catch (e) {
+    toast(`无法打开背单词小窗：${e}`);
+  }
+}
+
+/** 关掉「阅读收件箱」对话框。 */
+export function closeReaderDialog(): void {
+  setState({ readerOpen: false, readerClipSeed: null });
+}
+
+/** 刷新当前库的 Git 状态（对话框里的仓库 / 分支 / 改动 / 上次提交）。 */
+export async function refreshGitStatus(vault = getState().vault): Promise<void> {
+  if (!vault) return;
+  try {
+    const status = await bridge.gitProbe(vault);
+    if (getState().vault === vault) setState({ gitStatus: status });
+  } catch (err) {
+    if (getState().vault === vault) {
+      setState({
+        gitStatus: {
+          available: false,
+          is_repo: false,
+          remote: null,
+          branch: null,
+          dirty: false,
+          changed: 0,
+          last_hash: null,
+          last_subject: null,
+          last_time: null,
+          unpushed: null,
+          error: errorMessage(err),
+        },
+      });
+    }
+  }
+}
+
+/** 保存一个库的版本管理配置：写进设置文件、重置自动提交计时；返回是否保存。 */
+export function setGitConfig(vaultPath: string, raw: GitConfig, options: { quiet?: boolean } = {}): boolean {
+  const config = cleanGitConfig(raw);
+  const gitConfigs = withGitConfig(settings.gitConfigs, vaultPath, config);
+  settings = { ...settings, gitConfigs };
+  setState({ gitConfigs });
+  void saveSettings();
+  gitAutoAt = Date.now();
+  if (getState().vault === vaultPath) {
+    setState({ gitStatus: null });
+    void refreshGitStatus(vaultPath);
+  }
+  if (!options.quiet) {
+    const timer = config.autoMinutes > 0 ? `每 ${config.autoMinutes} 分钟自动提交` : "自动提交已关闭";
+    toast(`版本管理设置已保存（分支 ${config.branch}，${timer}）。`);
+  }
+  debug("git-config", { vault: vaultPath, config });
+  return true;
+}
+
+/**
+ * 提交当前工作空间：先把正在编辑的文档落盘，再让 Rust 侧提交（首次会自动 init / 设远程 / 切分支）。
+ * auto=true 表示定时触发，不看按钮。
+ */
+export async function commitWorkspace(auto = false): Promise<boolean> {
+  const state = getState();
+  const vault = state.vault;
+  if (!vault || state.phase !== "ready") return false;
+  if (state.gitBusy) return false;
+  // 还没保存过配置、也还没来得及探测仓库时，先探一次，免得第一次「立即提交」丢掉已有的 origin。
+  let status = state.gitStatus;
+  if (!settings.gitConfigs[vault] && !status) {
+    try {
+      status = await bridge.gitProbe(vault);
+      if (getState().vault === vault) setState({ gitStatus: status });
+    } catch {
+      /* 探测失败就按默认配置提交 */
+    }
+  }
+  const config = effectiveGitConfig(settings.gitConfigs, vault, status);
+  setState({ gitBusy: true });
+  try {
+    await flush();
+    const result = await bridge.gitCommit(
+      vault,
+      config.remote,
+      config.branch,
+      gitCommitMessage(Date.now(), auto),
+      config.push,
+    );
+    debug("git-commit", { auto, vault, result });
+    if (result.committed && result.push_attempted) {
+      if (result.pushed) {
+        toast(`已提交并推送 ${result.hash ?? ""}（${result.branch}）`);
+      } else {
+        toast(`已提交 ${result.hash ?? ""}，但推送失败：${result.push_error ?? "未知错误"}`);
+      }
+    } else if (result.committed) {
+      toast(`已提交 ${result.hash ?? ""}（${result.branch}）`);
+    } else if (result.push_attempted) {
+      if (result.pushed) toast("没有新改动，已推送到远程仓库。");
+      else toast(`没有新改动；推送失败：${result.push_error ?? "未知错误"}`);
+    } else {
+      toast("没有可提交的改动。");
+    }
+    await refreshGitStatus(vault);
+    return result.committed || result.pushed;
+  } catch (err) {
+    const message = errorMessage(err);
+    debug("git-commit-error", { auto, vault, message });
+    toast(`提交失败：${message}`);
+    return false;
+  } finally {
+    setState({ gitBusy: false });
+    gitAutoAt = Date.now();
+  }
+}
+
+/** 定时器每次触发时看一眼：当前库开了自动提交、并且距上次尝试已到间隔就提交。 */
+export function checkAutoCommit(now = Date.now()): boolean {
+  const state = getState();
+  if (state.phase !== "ready" || !state.vault || state.gitBusy) return false;
+  const config = effectiveGitConfig(settings.gitConfigs, state.vault, state.gitStatus);
+  if (!autoCommitDue(gitAutoAt, now, config.autoMinutes)) return false;
+  gitAutoAt = now;
+  void commitWorkspace(true);
+  return true;
+}
+
+/** 启动自动提交的检查定时器（每 15 秒看一次；间隔按分钟配置，误差最多十几秒）。 */
+function startGitAutoTimer(): void {
+  if (gitAutoTimer !== undefined) return;
+  gitAutoTimer = window.setInterval(() => checkAutoCommit(), 15_000);
 }
 
 /** 关掉「自定义默认附件目录名」对话框。 */
@@ -2506,7 +2740,7 @@ export async function exportCurrentNote(format: "html" | "pdf"): Promise<void> {
     return;
   }
   if (format === "html") {
-    const output = await saveDialog({
+    const output = await pickSavePath({
       title: "导出 HTML",
       defaultPath: path.replace(/\.(md|markdown)$/i, ".html"),
       filters: [{ name: "HTML", extensions: ["html"] }],
@@ -2928,6 +3162,279 @@ export function keyHint(actionId: string): string | undefined {
   return key ? formatKey(key) : undefined;
 }
 
+/* ── 全局快捷键（PLAN §119） ─────────────────────────────── */
+
+let globalShortcutSyncSeq = 0;
+let globalShortcutUnlisten: (() => void) | null = null;
+let lastClipboardClip: { text: string; at: number } | null = null;
+let clipboardClipBusy = false;
+let readerClipSeq = 0;
+
+/** 生效表进 store（界面读它）。 */
+function applyGlobalShortcuts(): void {
+  setState({ globalShortcuts: resolveGlobalShortcuts(settings) });
+}
+
+/**
+ * 把生效表里启用且非空的热键整体同步给 Rust 重新注册。
+ * 每次同步带序号：快速连改时只认最后一次的结果，旧结果不覆盖新状态。
+ */
+export async function syncGlobalShortcuts(): Promise<void> {
+  const seq = ++globalShortcutSyncSeq;
+  const active = activeGlobalShortcutBindings(resolveGlobalShortcuts(settings));
+  try {
+    const result = await bridge.globalShortcutsSync(active);
+    if (seq !== globalShortcutSyncSeq) return;
+    const failures: Partial<Record<GlobalShortcutActionId, string>> = {};
+    for (const failure of result.failed) {
+      failures[failure.action as GlobalShortcutActionId] = failure.reason;
+    }
+    setState({ globalShortcutFailures: failures });
+  } catch (err) {
+    if (seq !== globalShortcutSyncSeq) return;
+    const failures: Partial<Record<GlobalShortcutActionId, string>> = {};
+    for (const item of active) failures[item.action] = errorMessage(err);
+    setState({ globalShortcutFailures: failures });
+  }
+}
+
+export interface GlobalShortcutBindResult {
+  ok: boolean;
+  /** 被交换掉键位的另一个动作标题（没有冲突就没有）。 */
+  swapped?: string;
+  reason?: string;
+}
+
+/**
+ * 改一个全局动作的键位（key 传 null 表示清除）。
+ * 撞上别的动作时互换键位（Sip 的「交换」语义），不把对方悄悄清空。
+ */
+export function setGlobalShortcutBinding(
+  actionId: string,
+  key: string | null,
+): GlobalShortcutBindResult {
+  const id = actionId as GlobalShortcutActionId;
+  const resolved = resolveGlobalShortcuts(settings);
+  if (!resolved.bindings[id]) return { ok: false, reason: "没有这个全局动作" };
+  let nextKey: string | null = null;
+  if (key !== null) {
+    nextKey = normalizeGlobalShortcut(key);
+    if (!nextKey) {
+      return { ok: false, reason: "请至少配合 Ctrl / Alt 之一使用（或单独用 F1–F24）" };
+    }
+  }
+  const conflict = nextKey ? findGlobalShortcutConflict(id, nextKey, resolved) : null;
+  const bindingPatch: Partial<
+    Record<GlobalShortcutActionId, { shortcut?: string | null; enabled?: boolean }>
+  > = { [id]: { shortcut: nextKey } };
+  if (conflict) {
+    bindingPatch[conflict.id] = { shortcut: resolved.bindings[id].shortcut };
+  }
+  const patch = buildGlobalShortcutsPatch(settings, { binding: bindingPatch });
+  settings = { ...settings, ...patch };
+  applyGlobalShortcuts();
+  void saveSettings();
+  void syncGlobalShortcuts();
+  return { ok: true, swapped: conflict?.title };
+}
+
+export function setGlobalShortcutEnabled(actionId: string, enabled: boolean): void {
+  const id = actionId as GlobalShortcutActionId;
+  if (!resolveGlobalShortcuts(settings).bindings[id]) return;
+  const patch = buildGlobalShortcutsPatch(settings, { binding: { [id]: { enabled } } });
+  settings = { ...settings, ...patch };
+  applyGlobalShortcuts();
+  void saveSettings();
+  void syncGlobalShortcuts();
+}
+
+export function setGlobalShortcutsMaster(enabled: boolean): void {
+  const patch = buildGlobalShortcutsPatch(settings, { masterEnabled: enabled });
+  settings = { ...settings, ...patch };
+  applyGlobalShortcuts();
+  void saveSettings();
+  void syncGlobalShortcuts();
+}
+
+export function resetGlobalShortcuts(): void {
+  const patch = buildGlobalShortcutsPatch(settings, { resetAll: true });
+  settings = { ...settings, ...patch };
+  applyGlobalShortcuts();
+  void saveSettings();
+  void syncGlobalShortcuts();
+}
+
+/** 主窗口不在前台时补一条系统通知（静默剪藏时用户看不到应用内提示条）。 */
+async function backgroundNotice(title: string, body: string): Promise<void> {
+  try {
+    const win = getCurrentWindow();
+    const visible = await win.isVisible().catch(() => true);
+    const focused = await win.isFocused().catch(() => true);
+    if (visible && focused) return;
+    const granted = await notificationPermission();
+    if (!granted) return;
+    const { sendNotification } = await import("@tauri-apps/plugin-notification");
+    sendNotification({ title, body });
+  } catch {
+    /* 通知只是锦上添花，失败不影响剪藏本身 */
+  }
+}
+
+/**
+ * 静默剪藏剪贴板（Sip globalClipper.ts 的 KN 适配）：
+ * 链接 → 抓正文存进「剪藏/」；纯文本 → 存成闪念笔记；2.5 秒内同一内容不重复剪。
+ */
+export async function clipClipboardNow(): Promise<boolean> {
+  if (clipboardClipBusy) return false;
+  clipboardClipBusy = true;
+  try {
+    let raw: string | null;
+    try {
+      raw = await bridge.readClipboardText();
+    } catch (err) {
+      toast(`读取剪贴板失败：${errorMessage(err)}`);
+      return false;
+    }
+    const plan = classifyClipboardText(raw);
+    if (plan.kind === "empty") {
+      toast("剪贴板为空");
+      return false;
+    }
+    if (plan.kind === "none") {
+      toast("未识别到可剪藏内容");
+      return false;
+    }
+    const now = Date.now();
+    const trimmed = (raw ?? "").trim();
+    if (lastClipboardClip && lastClipboardClip.text === trimmed && now - lastClipboardClip.at < 2500) {
+      toast("刚刚已剪藏过此内容");
+      return false;
+    }
+    const vault = getState().vault;
+    if (!vault) {
+      toast("请先打开一个库");
+      return false;
+    }
+    if (plan.kind === "url") {
+      const token = `global-clip-${now}`;
+      const article = await bridge.readerFetchArticle(plan.url, vault, token);
+      const saved = await bridge.readerSaveClip(vault, article);
+      lastClipboardClip = { text: trimmed, at: now };
+      touchSelf(saved.path);
+      await refreshTree();
+      toast(`已剪藏：${saved.title}`, { label: "查看", run: () => void openFileAndFocus(saved.path) });
+      void backgroundNotice("KN 已剪藏", saved.title);
+      return true;
+    }
+    const saved = await bridge.readerSaveSnippet(vault, plan.text, ["闪念"]);
+    lastClipboardClip = { text: trimmed, at: now };
+    touchSelf(saved.path);
+    await refreshTree();
+    toast(`已收进闪念：${saved.title}`, { label: "查看", run: () => void openFileAndFocus(saved.path) });
+    void backgroundNotice("KN 已收进闪念", saved.title);
+    return true;
+  } catch (err) {
+    toast(`剪藏失败：${errorMessage(err)}`);
+    return false;
+  } finally {
+    clipboardClipBusy = false;
+  }
+}
+
+/** 剪贴板链接直读：唤起主窗口，把链接送进阅读收件箱并自动抓正文预览。 */
+export async function openClipboardLinkNow(): Promise<boolean> {
+  let raw: string | null;
+  try {
+    raw = await bridge.readClipboardText();
+  } catch (err) {
+    toast(`读取剪贴板失败：${errorMessage(err)}`);
+    return false;
+  }
+  const plan = classifyClipboardText(raw);
+  if (plan.kind === "empty") {
+    toast("剪贴板为空");
+    return false;
+  }
+  if (plan.kind !== "url") {
+    toast("剪贴板中未检测到链接");
+    return false;
+  }
+  if (!getState().vault) {
+    toast("请先打开一个库");
+    return false;
+  }
+  await bridge.globalShowMainWindow().catch(() => undefined);
+  readerClipSeq += 1;
+  setState({
+    readerOpen: true,
+    readerClipSeed: { url: plan.url, seq: readerClipSeq },
+    palette: null,
+  });
+  return true;
+}
+
+/** 唤起 / 隐藏主窗口；返回切换后是否可见。 */
+export async function toggleMainWindowNow(): Promise<boolean> {
+  try {
+    return await bridge.globalToggleMainWindow();
+  } catch (err) {
+    toast(`无法切换主窗口：${errorMessage(err)}`);
+    return true;
+  }
+}
+
+/** 唤起主窗口并打开命令面板。 */
+export async function openCommandFromGlobal(): Promise<void> {
+  await bridge.globalShowMainWindow().catch(() => undefined);
+  openPalette("all");
+}
+
+/** 唤起 / 隐藏摸鱼背单词小窗；返回切换后是否可见。 */
+export async function toggleVocabFromGlobal(): Promise<boolean> {
+  try {
+    return await bridge.globalToggleVocabWindow();
+  } catch (err) {
+    toast(`无法切换背单词小窗：${errorMessage(err)}`);
+    return true;
+  }
+}
+
+/** 系统级热键按下后按动作 id 分发（Rust 发 `global-shortcut` 事件）。 */
+export async function runGlobalShortcutAction(actionId: string): Promise<boolean> {
+  switch (actionId) {
+    case "clipClipboard":
+      return clipClipboardNow();
+    case "openClipboard":
+      return openClipboardLinkNow();
+    case "toggleWindow":
+      return toggleMainWindowNow();
+    case "openCommand":
+      await openCommandFromGlobal();
+      return true;
+    case "toggleVocab":
+      return toggleVocabFromGlobal();
+    default:
+      return false;
+  }
+}
+
+/** 启动时接线：生效表进 store、同步注册、订阅热键事件。 */
+function setupGlobalShortcuts(): void {
+  applyGlobalShortcuts();
+  void syncGlobalShortcuts();
+  if (globalShortcutUnlisten) return;
+  void bridge
+    .onGlobalShortcut((payload) => {
+      void runGlobalShortcutAction(payload.action);
+    })
+    .then((unlisten) => {
+      globalShortcutUnlisten = unlisten;
+    })
+    .catch((err) => {
+      console.warn("全局快捷键事件监听失败", err);
+    });
+}
+
 /* ── AI 写作助手 ─────────────────────────────────────────── */
 
 /** 一次发给模型的上下文上限（字符），防止把整本文档塞进去。 */
@@ -3135,8 +3642,19 @@ export function clearAiChat(): void {
 export async function setAiSettings(next: AiSettings, secrets: AiSecrets): Promise<void> {
   const trimmed: AiSecrets = { text: secrets.text.trim(), image: secrets.image.trim() };
   await bridge.writeSecret(serializeAiSecrets(trimmed));
-  settings = { ...settings, ai: next };
-  setState({ ai: next, aiSecrets: trimmed });
+  const translateEngine = parseTranslateEngine(next.translateEngine);
+  const ai: AiSettings = { ...next, translateEngine };
+  settings = { ...settings, ai, translateEngine };
+  setState({ ai, translateEngine, aiSecrets: trimmed });
+  await saveSettings();
+}
+
+/** 设置页的「翻译引擎」下拉里选的那一项（PLAN §126）：写作模型 = `ai`，其余走 Rust 免费引擎。 */
+export async function setTranslateEngine(engine: TranslateEngineId): Promise<void> {
+  const next = parseTranslateEngine(engine);
+  const ai: AiSettings = { ...settings.ai, translateEngine: next };
+  settings = { ...settings, translateEngine: next, ai };
+  setState({ translateEngine: next, ai });
   await saveSettings();
 }
 
@@ -3712,6 +4230,102 @@ export async function aiGenerate(instruction: string): Promise<string> {
   });
   rememberAiTurn(ask, text);
   return text;
+}
+
+/**
+ * 双语对照阅读（PLAN §121）：把一批外文段落交给写作模型逐项翻译。
+ * 提示词与 JSON 解析改编自 Sip `walk_translation.rs:285-380`；接口与密钥复用「AI 设置」的写作模型。
+ */
+export async function aiTranslateParagraphs(
+  texts: string[],
+  meta: { title?: string; author?: string } = {},
+): Promise<string[]> {
+  if (texts.length === 0) return [];
+  if (getState().translateEngine !== "ai") {
+    return freeTranslateParagraphs(texts);
+  }
+  const { ai } = getState();
+  if (!ai.text.baseUrl.trim()) throw new Error("先到「AI 设置」里填写作模型的接口地址");
+  if (!ai.text.model.trim()) throw new Error("先到「AI 设置」里填写作模型");
+  const prompt = buildBilingualMessages(meta.title ?? "", meta.author ?? "", texts);
+  const raw = await bridge.aiChat({
+    config: aiConfig("text"),
+    model: ai.text.model.trim(),
+    messages: [
+      { role: "system", content: prompt.system },
+      { role: "user", content: prompt.user },
+    ],
+    temperature: 0.2,
+    maxTokens: 4096,
+  });
+  const parsed = parseTranslationResponse(raw, texts.length);
+  if (!parsed) throw new Error("模型没有按条返回译文，请重试或换一个写作模型");
+  return parsed;
+}
+
+export interface TranslateSelectionMeta {
+  /** 目标语言：不传就按选区里有没有汉字自动判断（中文 → 英文，其余 → 中文）。 */
+  target?: TranslateTarget;
+  /** 选区所在段落（只用于消歧，不会整段送出去翻译）。 */
+  context?: string;
+  title?: string;
+  author?: string;
+}
+
+/**
+ * 划词翻译（PLAN §123）：把一条选区交给写作模型翻译成纯文本译文。
+ * 提示词与解析改编自 Sip `book_ai.rs:694-810`（词条 / 句子两套提示词，句子带语境做消歧）；
+ * 接口与密钥复用「AI 设置」里填写作模型，未配置时的提示与段落双语一致。
+ * 选区里只有英文词 / 短语（≤ 6 词）时走词条提示词，其余按整句 / 整段译文处理。
+ */
+export async function aiTranslateSelection(
+  rawText: string,
+  meta: TranslateSelectionMeta = {},
+): Promise<{ text: string; translation: string; target: TranslateTarget; term: string }> {
+  const text = clampSelection(normalizeSelection(rawText));
+  if (!text) throw new Error("请先在正文里选中一段文字");
+  if (getState().translateEngine !== "ai") {
+    const target = meta.target ?? selectionTarget(text);
+    const term = englishTerm(text);
+    const result = await bridge.freeTranslate([text], target, getState().translateEngine);
+    const translation = result.translations[0]?.trim() ?? "";
+    if (!translation) throw new Error("免费翻译没有返回译文，请重试或换一个翻译引擎");
+    return { text, translation, target, term };
+  }
+  const { ai } = getState();
+  if (!ai.text.baseUrl.trim()) throw new Error("先到「AI 设置」里填写作模型的接口地址");
+  if (!ai.text.model.trim()) throw new Error("先到「AI 设置」里填写作模型");
+  const target = meta.target ?? selectionTarget(text);
+  const term = englishTerm(text);
+  const englishWord = Boolean(term) && target === "zh-CN";
+  const prompt = buildSelectionPrompt(text, {
+    target,
+    context: meta.context ?? "",
+    title: meta.title ?? meta.author ?? "",
+    englishWord,
+  });
+  const raw = await bridge.aiChat({
+    config: aiConfig("text"),
+    model: ai.text.model.trim(),
+    messages: [
+      { role: "system", content: prompt.system },
+      { role: "user", content: prompt.user },
+    ],
+    temperature: 0.2,
+    maxTokens: 1024,
+  });
+  const translation = parseSelectionTranslation(raw);
+  if (!translation) throw new Error("模型没有返回译文，请重试或换一个写作模型");
+  return { text, translation, target, term };
+}
+
+/** 免费翻译：一次把整批段落交给 Rust（§126），批量上限与 AI 模式相同（48 段）。 */
+async function freeTranslateParagraphs(texts: string[]): Promise<string[]> {
+  const result = await bridge.freeTranslate(texts, "zh-CN", getState().translateEngine);
+  if (result.translations.length !== texts.length) {
+    throw new Error("免费翻译没有按条返回译文，请重试或换一个翻译引擎");
+  }
+  return result.translations.map((t) => t.trim());
 }
 
 export async function aiGenerateStream(
@@ -4735,6 +5349,9 @@ export function setCopyText(fn: ((text: string) => Promise<void>) | null): void 
   copyText = fn ?? ((text) => navigator.clipboard.writeText(text));
 }
 
+/** 保存对话框入口（验收可替换，不弹原生对话框）；具体实现与 VocabWindow 共用 lib/saveDialog。 */
+export { setSaveFile, pickSavePath };
+
 /** 复制节点路径（ArcMD copypath.go:15-38 / :94-117 copyEntryPaths）：相对路径按库根、正斜杠；绝对路径用系统路径。 */
 export function copyEntryPath(path: string, absolute: boolean): void {
   const { vault } = getState();
@@ -4817,6 +5434,20 @@ export function getCommands(): CommandItem[] {
         const { active } = getState();
         if (active) revealInExplorer(active);
       },
+    },
+    {
+      id: "git-version",
+      group: "文件",
+      title: "版本管理…",
+      keywords: "git github version 版本 仓库 分支 远程 自动提交 同步",
+      run: openGitDialog,
+    },
+    {
+      id: "git-commit",
+      group: "文件",
+      title: "立即提交到 Git",
+      keywords: "git commit push 提交 推送 版本 保存",
+      run: () => void commitWorkspace(false),
     },
     {
       id: "sidebar",
@@ -5583,7 +6214,7 @@ export function boot(): void {
         }
       }
       initTheme();
-      setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, pageZoom: settings.pageZoom, docZooms: settings.docZooms, ai: settings.ai, aiSecrets });
+      setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, translateEngine: settings.translateEngine, ai: settings.ai, aiSecrets });
       setState({ agent: settings.agent });
       if (legacySecret && !legacySecretNeedsAttention) void saveSettings();
       if (legacySecretNeedsAttention) toast("旧版 AI 密钥还没搬进 Windows 凭据库；本次仍可用，但请检查凭据库后重新保存一次 AI 设置");
@@ -5600,6 +6231,8 @@ export function boot(): void {
       applyWritingView();
 
       setupShortcuts();
+      setupGlobalShortcuts();
+      startGitAutoTimer();
       void quiet(bridge.onVaultChanged(onVaultChanged));
       void quiet(memory.onMemoryChanged(() => scheduleMemoryRefresh()));
       // Agent 面板的事件订阅：面板打开后按需重启进程，平时不拉起子进程。
@@ -5671,6 +6304,24 @@ interface KnDebug {
   resetKeymap: () => void;
   openKeymap: () => void;
   closeKeymap: () => void;
+  /** 全局快捷键（PLAN §119）：生效表 / 注册失败 / 改键 / 启停 / 总开关 / 恢复默认 / 同步 / 分发。 */
+  globalShortcuts: () => ResolvedGlobalShortcuts;
+  globalShortcutFailures: () => Partial<Record<GlobalShortcutActionId, string>>;
+  bindGlobalShortcut: typeof setGlobalShortcutBinding;
+  setGlobalShortcutEnabled: typeof setGlobalShortcutEnabled;
+  setGlobalShortcutsMaster: typeof setGlobalShortcutsMaster;
+  resetGlobalShortcuts: typeof resetGlobalShortcuts;
+  syncGlobalShortcuts: typeof syncGlobalShortcuts;
+  runGlobalShortcutAction: typeof runGlobalShortcutAction;
+  globalShortcutsRegistered: () => Promise<bridge.GlobalShortcutBinding[]>;
+  globalWindowState: () => Promise<bridge.GlobalWindowState>;
+  focusMainWindow: () => Promise<void>;
+  /** 剪贴板与静默剪藏（验收脚本用）。 */
+  clipboard: {
+    read: () => Promise<string | null>;
+    clip: typeof clipClipboardNow;
+    open: typeof openClipboardLinkNow;
+  };
   /** 主题模式（跟随系统 / 浅色 / 深色），截图脚本要对比深浅两套外观。 */
   setTheme: typeof setThemeMode;
   search: (query: string) => Promise<bridge.SearchResponse | null>;
@@ -5699,10 +6350,56 @@ interface KnDebug {
   undoReplaceAll: typeof undoReplaceAll;
   /** 打开「在所有文档中查找和替换」对话框。 */
   openReplaceAll: typeof openReplaceAll;
+  /** 版本管理（Git）：打开对话框、保存配置、立即提交、查状态（验收脚本用）。 */
+  openGitDialog: typeof openGitDialog;
+  closeGitDialog: typeof closeGitDialog;
+  /** 阅读收件箱（RSS / Atom 订阅 + 网页剪藏）：打开 / 关闭对话框（验收脚本用）。 */
+  openReaderDialog: typeof openReaderDialog;
+  closeReaderDialog: typeof closeReaderDialog;
+  /** 摸鱼背单词：打开小窗 + 本地词库命令（验收脚本用；界面走 VocabWindow）。 */
+  openVocabWindow: typeof openVocabWindow;
+  vocab: {
+    state: (offsetMs?: number) => Promise<vocab.VocabSnapshot>;
+    selectBook: (activeBook: string) => Promise<vocab.VocabSnapshot>;
+    rate: (
+      activeBook: string,
+      word: string,
+      grade: number,
+      offsetMs?: number,
+    ) => Promise<vocab.VocabSnapshot>;
+    importBook: (name: string, content: string, kind?: string, asNew?: boolean) => Promise<vocab.VocabSnapshot>;
+    setSettings: (dailyNew?: number | null, targetRetention?: number | null) => Promise<vocab.VocabSnapshot>;
+    /** 离线查词（PLAN §123）：预置词本 / 我的生词本 / 真人例句库首条译文，不联网。 */
+    lookup: (word: string) => Promise<vocab.VocabLookup>;
+    /** 把划词结果加入「我的生词本」（已存在时不重复写入）。 */
+    addWord: (word: string, ipa: string, meaning: string) => Promise<vocab.VocabAddResult>;
+    /** 把词库里的全部生词导出成 Anki 牌组包（.apkg，PLAN §125）：只写本机文件，不联网。 */
+    ankiExport: (path: string, deck?: string | null) => Promise<vocab.AnkiExportResult>;
+  };
+  /** 阅读收件箱的 Rust 命令（验收脚本用；界面走 ReaderDialog）。 */
+  reader: {
+    state: () => Promise<bridge.ReaderState>;
+    addFeed: (url: string) => Promise<bridge.ReaderState>;
+    refresh: (feedId?: string | null) => Promise<bridge.ReaderState>;
+    removeFeed: (feedId: string) => Promise<bridge.ReaderState>;
+    setRead: (itemId: string, read: boolean) => Promise<bridge.ReaderState>;
+    importOpml: (xml: string) => Promise<bridge.OpmlImportResult>;
+    exportOpml: () => Promise<string>;
+    fetchArticle: (url: string, token?: string | null) => Promise<bridge.ReaderArticle>;
+    articleForItem: (itemId: string, token?: string | null) => Promise<bridge.ReaderArticle>;
+    saveClip: (article: bridge.ReaderArticle, tags?: string[]) => Promise<bridge.SavedClip>;
+  };
+  setGitConfig: typeof setGitConfig;
+  commitWorkspace: typeof commitWorkspace;
+  gitConfigs: () => Record<string, GitConfig>;
+  refreshGitStatus: typeof refreshGitStatus;
+  checkAutoCommit: typeof checkAutoCommit;
   /** 把「在资源管理器中显示」的落点换成给定的函数（验收用）；传 null 恢复 tauri opener。 */
   setRevealFile: typeof setRevealFile;
   /** 把「复制路径」的剪贴板写入换成给定的函数（验收用）；传 null 恢复 navigator.clipboard。 */
   setCopyText: typeof setCopyText;
+  /** 把保存对话框换成给定的函数（验收用）；传 null 恢复 tauri 对话框。 */
+  setSaveFile: typeof setSaveFile;
   renameNode: typeof renameNode;
   /** 把笔记或文件夹移到另一个文件夹里（拖拽用）。 */
   moveNode: typeof moveNode;
@@ -5744,6 +6441,15 @@ interface KnDebug {
     organize: () => Promise<void>;
   applyOrganize: (pick: OrganizePick) => Promise<boolean>;
     dismissOrganize: () => void;
+    /** 双语对照段落翻译（验收脚本用）：复用写作模型的接口与密钥。 */
+    translate: (texts: string[], meta?: { title?: string; author?: string }) => Promise<string[]>;
+    /** 划词翻译（验收脚本用）：一条选区走写作模型，返回纯文本译文与判定出的目标语言。 */
+    translateSelection: typeof aiTranslateSelection;
+    /** 当前翻译引擎（验收脚本用，PLAN §126）：`ai` 或缺省走写作模型，其余走 Rust 免费引擎。 */
+    translateEngine: () => TranslateEngineId;
+    setTranslateEngine: (engine: TranslateEngineId) => Promise<void>;
+    /** 直接调免费翻译命令（验收脚本用）：验证引擎回退与错误文案，不经过写作模型。 */
+    freeTranslate: (texts: string[], target: string, engine?: string) => Promise<{ translations: string[]; engine: string }>;
   };
   /** Agent 对话面板（验收脚本用）。 */
   agent: {
@@ -5839,6 +6545,22 @@ window.__kn = {
   resetKeymap,
   openKeymap,
   closeKeymap,
+  globalShortcuts: () => getState().globalShortcuts,
+  globalShortcutFailures: () => getState().globalShortcutFailures,
+  bindGlobalShortcut: setGlobalShortcutBinding,
+  setGlobalShortcutEnabled,
+  setGlobalShortcutsMaster,
+  resetGlobalShortcuts,
+  syncGlobalShortcuts,
+  runGlobalShortcutAction,
+  globalShortcutsRegistered: () => bridge.globalShortcutsRegistered(),
+  globalWindowState: () => bridge.globalWindowState(),
+  focusMainWindow: () => bridge.globalShowMainWindow(),
+  clipboard: {
+    read: () => bridge.readClipboardText(),
+    clip: clipClipboardNow,
+    open: openClipboardLinkNow,
+  },
   setTheme: setThemeMode,
   search: runSearch,
   openPalette,
@@ -5855,8 +6577,81 @@ window.__kn = {
   replaceAllAcross,
   undoReplaceAll,
   openReplaceAll,
+  openGitDialog,
+  closeGitDialog,
+  openReaderDialog,
+  closeReaderDialog,
+  openVocabWindow,
+  vocab: {
+    state: (offsetMs) => vocab.vocabState(offsetMs),
+    selectBook: (activeBook) => vocab.vocabSelectBook(activeBook),
+    rate: (activeBook, word, grade, offsetMs) => vocab.vocabRate(activeBook, word, grade, offsetMs),
+    importBook: (name, content, kind, asNew) => vocab.vocabImport(name, content, kind, asNew),
+    setSettings: (dailyNew, targetRetention) => vocab.vocabSetSettings(dailyNew, targetRetention),
+    lookup: (word) => vocab.vocabLookup(word),
+    addWord: (word, ipa, meaning) => vocab.vocabAddWord(word, ipa, meaning),
+    ankiExport: (path, deck) => vocab.vocabAnkiExport(path, deck),
+  },
+  reader: {
+    state: () => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerState(vault);
+    },
+    addFeed: (url) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerAddFeed(vault, url);
+    },
+    refresh: (feedId) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerRefreshFeeds(vault, feedId);
+    },
+    removeFeed: (feedId) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerRemoveFeed(vault, feedId);
+    },
+    setRead: (itemId, read) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerSetRead(vault, itemId, read);
+    },
+    importOpml: (xml) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerImportOpml(vault, xml);
+    },
+    exportOpml: () => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerExportOpml(vault);
+    },
+    fetchArticle: (url, token) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerFetchArticle(url, vault, token);
+    },
+    articleForItem: (itemId, token) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerArticleForItem(vault, itemId, token);
+    },
+    saveClip: (article, tags) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerSaveClip(vault, article, tags);
+    },
+  },
+  setGitConfig,
+  commitWorkspace,
+  gitConfigs: () => settings.gitConfigs,
+  refreshGitStatus,
+  checkAutoCommit,
   setRevealFile,
   setCopyText,
+  setSaveFile,
   renameNode,
   moveNode,
   deleteNode,
@@ -5871,6 +6666,11 @@ window.__kn = {
       return fetchAiModels(ai[kind], aiSecrets[kind]);
     },
     generate: aiGenerate,
+    translate: aiTranslateParagraphs,
+    translateSelection: aiTranslateSelection,
+    translateEngine: () => getState().translateEngine,
+    setTranslateEngine,
+    freeTranslate: (texts, target, engine) => bridge.freeTranslate(texts, target, engine),
     image: aiGenerateImage,
     insert: insertAiOutput,
     appendAnswer: appendAiAnswerToDoc,

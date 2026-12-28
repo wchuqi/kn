@@ -12,6 +12,30 @@ export interface AiEndpoint {
 export interface AiSettings {
   text: AiEndpoint;
   image: AiEndpoint;
+  /** 段落双语对照与划词翻译用哪个引擎（PLAN §126）；默认沿用写作模型，可选免费引擎。 */
+  translateEngine: TranslateEngineId;
+}
+
+/** 翻译引擎：`ai` = 写作模型（AI 设置），其余是 Rust 侧的免费引擎（先到先试、失败自动回退）。 */
+export const FREE_TRANSLATE_ENGINES = [
+  { id: "ai", label: "写作模型（AI 设置）" },
+  { id: "auto", label: "免费翻译 · 自动回退" },
+  { id: "bilibili", label: "免费翻译 · 哔哩哔哩 Index" },
+  { id: "microsoft", label: "免费翻译 · 微软" },
+  { id: "google2", label: "免费翻译 · Google2" },
+  { id: "google", label: "免费翻译 · 谷歌" },
+  { id: "yandex", label: "免费翻译 · Yandex" },
+  { id: "deepl", label: "免费翻译 · DeepL" },
+] as const;
+
+export type TranslateEngineId = (typeof FREE_TRANSLATE_ENGINES)[number]["id"];
+export const DEFAULT_TRANSLATE_ENGINE: TranslateEngineId = "ai";
+
+export function parseTranslateEngine(value: unknown): TranslateEngineId {
+  return typeof value === "string" &&
+    FREE_TRANSLATE_ENGINES.some((engine) => engine.id === value)
+    ? (value as TranslateEngineId)
+    : DEFAULT_TRANSLATE_ENGINE;
 }
 
 /** 两类模型各自的密钥，存在 Windows 凭据库的一条记录里（JSON）。 */
@@ -23,6 +47,7 @@ export interface AiSecrets {
 export const DEFAULT_AI: AiSettings = {
   text: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
   image: { baseUrl: "https://api.openai.com/v1", model: "gpt-image-1" },
+  translateEngine: DEFAULT_TRANSLATE_ENGINE,
 };
 
 export const EMPTY_AI_SECRETS: AiSecrets = { text: "", image: "" };
@@ -119,17 +144,25 @@ function parseEndpoint(value: unknown, fallback: AiEndpoint, missingModel: strin
  * 读到时按「两类共用同一个服务」迁成新结构；密钥不在这里，由凭据库那条记录单独迁移。
  */
 export function parseAiSettings(value: unknown): AiSettings {
-  if (!isRecord(value)) return { text: { ...DEFAULT_AI.text }, image: { ...DEFAULT_AI.image } };
+  if (!isRecord(value)) {
+    return {
+      text: { ...DEFAULT_AI.text },
+      image: { ...DEFAULT_AI.image },
+      translateEngine: DEFAULT_AI.translateEngine,
+    };
+  }
   if (isRecord(value.text) || isRecord(value.image)) {
     return {
       text: parseEndpoint(value.text, DEFAULT_AI.text, ""),
       image: parseEndpoint(value.image, DEFAULT_AI.image, ""),
+      translateEngine: parseTranslateEngine(value.translateEngine),
     };
   }
   const baseUrl = str(value.baseUrl, DEFAULT_AI.text.baseUrl);
   return {
     text: { baseUrl, model: str(value.textModel, DEFAULT_AI.text.model) },
     image: { baseUrl, model: str(value.imageModel, "") },
+    translateEngine: parseTranslateEngine(value.translateEngine),
   };
 }
 
@@ -168,6 +201,7 @@ export function applyAiPreset(current: AiSettings, preset: AiPreset): AiSettings
   const next: AiSettings = {
     text: { baseUrl: preset.baseUrl, model: preset.textModel },
     image: { ...current.image },
+    translateEngine: current.translateEngine,
   };
   if (preset.imageModel) {
     next.image = { baseUrl: preset.baseUrl, model: preset.imageModel };

@@ -1720,9 +1720,9 @@ async function main() {
       });
       check("空间重命名：Esc 取消不改名、不留自定义项", nameAfterEsc.name === "几何 空间" && nameAfterEsc.title === "几何 空间", JSON.stringify(nameAfterEsc));
 
-      // ── 首页「文件夹近况」卡（PLAN §54，取值出处 internal/app/spacehome.go:1847-1951）──
+      // ── 首页「探索」卡：关系图谱 + 标签（替代无用的文件夹近况）──
       await page.evaluate(() => window.__kn.openHome());
-      await page.waitForSelector(".kn-folder-card", { timeout: 10000 });
+      await page.waitForSelector(".kn-explore-card", { timeout: 10000 });
       const greetRenamed = await page.evaluate(() => document.querySelector(".kn-home-greet")?.textContent?.trim() ?? "");
       check("空间重命名：首页问候语也用自定义空间名（「…，这里是 几何 空间」）", greetRenamed.includes("这里是 几何 空间"), greetRenamed);
       await page.evaluate(() => window.__kn.setSpaceName(window.__kn.getState().vault, ""));
@@ -1739,108 +1739,73 @@ async function main() {
       check("空间重命名：清空自定义名后回落到文件夹名 geometry-vault（状态、空间头与首字母 monogram、首页问候语）", nameReset.key === false && nameReset.title === "geometry-vault" && nameReset.greet.includes("这里是 geometry-vault") && nameReset.mono === "G", JSON.stringify(nameReset));
       await page.evaluate(() => window.__kn.toggleSidebar?.());
       await page.waitForTimeout(450);
-      const folders = await page.evaluate(() => {
-        const cards = [...document.querySelectorAll(".kn-folder-card")];
+      const explore = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll(".kn-explore-card")];
         const first = cards[0] ?? null;
         const size = (el) => {
           if (!el) return null;
-          const rect = el.getBoundingClientRect();
-          return { w: Math.round(rect.width), h: Math.round(rect.height) };
+          const r = el.getBoundingClientRect();
+          return { w: Math.round(r.width), h: Math.round(r.height) };
         };
-        const grid = document.querySelector(".kn-folder-grid");
+        const grid = document.querySelector(".kn-explore-grid");
         const gridStyle = grid ? getComputedStyle(grid) : null;
-        const body = first ? first.querySelector(".kn-folder-body") : null;
-        const bodyStyle = body ? getComputedStyle(body) : null;
-        const tab = first ? first.querySelector(".kn-folder-tab") : null;
-        const sheet = first ? first.querySelector(".kn-folder-sheet") : null;
-        const sheet2 = first ? first.querySelector(".kn-folder-sheet2") : null;
-        const dot = first ? first.querySelector(".kn-folder-dot") : null;
-        const dotStyle = dot ? getComputedStyle(dot) : null;
-        const bars = first ? [...first.querySelectorAll(".kn-folder-bar")] : [];
+        const firstStyle = first ? getComputedStyle(first) : null;
+        const icon = first ? first.querySelector(".kn-explore-icon") : null;
+        const tags = [...document.querySelectorAll(".kn-explore-tag")];
         const meta = document.querySelector(".kn-home-meta");
         const metaDate = meta ? meta.querySelector(".kn-home-meta-date") : null;
         const metaStyle = meta ? getComputedStyle(meta) : null;
         const metaDateStyle = metaDate ? getComputedStyle(metaDate) : null;
-        const folderMetas = [...document.querySelectorAll(".kn-folder-meta")].map((el) => el.textContent ?? "");
         return {
           metaText: meta ? (meta.innerText ?? "").replace(/\s+/g, " ").trim() : "",
           metaDisplay: metaStyle ? metaStyle.display : "",
           metaColumnGap: metaStyle ? metaStyle.columnGap : "",
           metaDateOpacity: metaDateStyle ? metaDateStyle.opacity : "",
-          folderMetas,
           count: cards.length,
+          hasRecord: Boolean(document.querySelector(".kn-home-record, .kn-home-primary")),
           tracks: gridStyle ? gridStyle.gridTemplateColumns.split(" ").length : 0,
           gap: gridStyle ? gridStyle.columnGap : "",
-          bodyRadius: bodyStyle ? bodyStyle.borderTopLeftRadius : "",
-          bodyBorder: bodyStyle ? bodyStyle.borderTopWidth : "",
-          bodyShadow: bodyStyle ? bodyStyle.boxShadow : "",
-          bodyBg: bodyStyle ? bodyStyle.backgroundImage : "",
-          tabSize: size(tab),
-          tabRadius: tab ? getComputedStyle(tab).borderTopLeftRadius : "",
-          sheetSize: size(sheet),
-          sheet2Size: size(sheet2),
-          dotSize: size(dot),
-          dotRadius: dotStyle ? dotStyle.borderTopLeftRadius : "",
-          barCount: bars.length,
-          barRadius: bars[0] ? getComputedStyle(bars[0]).borderTopLeftRadius : "",
-          barHeights: bars.map((bar) => Math.round(Number.parseFloat(getComputedStyle(bar).height))),
+          radius: firstStyle ? firstStyle.borderTopLeftRadius : "",
+          shadow: firstStyle ? firstStyle.boxShadow : "",
+          cardHeight: first ? Math.round(first.getBoundingClientRect().height) : 0,
+          iconSize: size(icon),
+          graphText: document.querySelector(".kn-explore-graph")?.textContent ?? "",
+          tagText: document.querySelector(".kn-explore-tags")?.textContent ?? "",
+          tagCount: tags.length,
+          tagHeight: tags[0] ? Math.round(tags[0].getBoundingClientRect().height) : 0,
         };
       });
-      metrics.folders = folders;
+      metrics.explore = explore;
       check(
-        "文件夹卡：4 列栅格、列间距 16 px（ArcMD internal/app/spacehome.go:1766-1773）",
-        folders.count > 0 && folders.tracks === 4 && Math.round(Number.parseFloat(folders.gap)) === 16,
-        `卡片 ${folders.count} 张 / 栅格 ${folders.tracks} 列 / 间距 ${folders.gap}`,
+        "首页探索：两列栅格（间距 16 px），只有关系图谱与标签两张卡，不再有记一笔 / 文件夹卡",
+        explore.count === 2 && explore.tracks === 2 && Math.round(Number.parseFloat(explore.gap)) === 16 && !explore.hasRecord,
+        `卡片 ${explore.count} 张 / 栅格 ${explore.tracks} 列 / 间距 ${explore.gap}`,
       );
       check(
-        "文件夹卡：卡体 r16 + 1 px 描边 + 0 4 14 阴影 + 170° 渐变（spacehome.go:1871-1893）",
-        Math.round(Number.parseFloat(folders.bodyRadius)) === 16 &&
-          Number.parseFloat(folders.bodyBorder) > 0.5 &&
-          Number.parseFloat(folders.bodyBorder) <= 1.01 &&
-          /^rgba?\(0, 0, 0[^)]*\) 0px 4px 14px/.test(folders.bodyShadow) &&
-          folders.bodyBg.includes("170deg"),
-        `${folders.bodyRadius} / ${folders.bodyBorder} / ${folders.bodyShadow}`,
-      );
-      check(
-        "文件夹卡：舌片 64×20 r8、探出的两张纸 34×20 与 34×22 r5（spacehome.go:1857-1868）",
-        folders.tabSize &&
-          folders.tabSize.w === 64 &&
-          folders.tabSize.h === 20 &&
-          Math.round(Number.parseFloat(folders.tabRadius)) === 8 &&
-          folders.sheetSize &&
-          folders.sheetSize.w === 34 &&
-          folders.sheetSize.h === 20 &&
-          folders.sheet2Size &&
-          folders.sheet2Size.w === 34 &&
-          folders.sheet2Size.h === 22,
-        `舌片 ${folders.tabSize?.w}×${folders.tabSize?.h} / 纸 ${folders.sheetSize?.w}×${folders.sheetSize?.h}、${folders.sheet2Size?.w}×${folders.sheet2Size?.h}`,
-      );
-      check(
-        "文件夹卡：14 根柱 r2、高 3–28；状态点 6×6 r3（spacehome.go:1920-1951、1898-1909）",
-        folders.barCount === 14 &&
-          Math.round(Number.parseFloat(folders.barRadius)) === 2 &&
-          folders.barHeights.every((h) => h >= 3 && h <= 28) &&
-          folders.dotSize &&
-          folders.dotSize.w === 6 &&
-          folders.dotSize.h === 6 &&
-          Math.round(Number.parseFloat(folders.dotRadius)) === 3,
-        `${folders.barCount} 根 r${folders.barRadius}、高度 ${folders.barHeights.join("/")}；点 ${folders.dotSize?.w}×${folders.dotSize?.h}`,
+        "首页探索：卡体 r16 / 阴影 / 图标块 36×36；图谱与标签入口可读",
+        Math.round(Number.parseFloat(explore.radius)) === 16 &&
+          explore.shadow !== "none" &&
+          explore.iconSize?.w === 36 &&
+          explore.iconSize?.h === 36 &&
+          explore.cardHeight >= 104 &&
+          explore.graphText.includes("关系图谱") &&
+          explore.tagText.includes("标签") &&
+          explore.tagText.includes("按主题浏览笔记"),
+        `${explore.radius} / ${explore.shadow} / 图标 ${explore.iconSize?.w}×${explore.iconSize?.h} / 高 ${explore.cardHeight}`,
       );
       check(
         "首页统计：日期「M 月 D 日 · 星期X」+「本周 N 篇更新 · X 字 · 连续 D 天」（ArcMD spacehome.go renderDeskHeader）",
         /^\d{1,2} 月 \d{1,2} 日 · 星期[日一二三四五六] 本周 \d+ 篇更新 · 17 字 · 连续 1 天$/.test(
-          folders.metaText,
+          explore.metaText,
         ),
-        folders.metaText,
+        explore.metaText,
       );
       check(
-        "首页统计：日期淡、与 pulse 同一条 flex 行（gap 10）；文件夹卡「N 篇文稿 · X 字」",
-        folders.metaDisplay === "flex" &&
-          Math.round(Number.parseFloat(folders.metaColumnGap)) === 10 &&
-          Math.abs(Number.parseFloat(folders.metaDateOpacity) - 0.7) < 0.02 &&
-          folders.folderMetas.includes("1 篇文稿 · 4 字") &&
-          folders.folderMetas.includes("1 篇文稿 · 13 字"),
-        `${folders.metaDisplay} gap ${folders.metaColumnGap} / 日期 opacity ${folders.metaDateOpacity} / ${folders.folderMetas.join(" | ")}`,
+        "首页统计：日期淡、与 pulse 同一条 flex 行（gap 10）",
+        explore.metaDisplay === "flex" &&
+          Math.round(Number.parseFloat(explore.metaColumnGap)) === 10 &&
+          Math.abs(Number.parseFloat(explore.metaDateOpacity) - 0.7) < 0.02,
+        `${explore.metaDisplay} gap ${explore.metaColumnGap} / 日期 opacity ${explore.metaDateOpacity}`,
       );
       // 截图：关掉玻璃再拍（透明 + mica 的窗口直接截图会变黑块），拍完恢复。
       await page.evaluate(() => window.__kn.setGlass(false));

@@ -20,6 +20,12 @@ import type { OutlineItem } from "../lib/store";
 import { frontmatterNode } from "./plugins/frontmatter";
 import { calloutPlugin } from "./plugins/callout";
 import { codeGutterPlugin } from "./plugins/codeGutter";
+import {
+  buildHighlightToolbar,
+  highlightMark,
+  remarkHighlight,
+  stringifyHighlight,
+} from "./plugins/highlight";
 import { tagPlugin } from "./plugins/tag";
 import { remarkWikilink, stringifyWikilink, wikilinkNode } from "./plugins/wikilink";
 import { invalidateMermaidTheme, isMermaidLanguage, renderMermaid } from "./mermaid";
@@ -304,6 +310,10 @@ export async function createEditor({
         previewLabel: "预览",
         previewLoading: "正在画图…",
       },
+      // 选区上方工具条加一组荧光笔颜色圆点（黄 / 红 / 蓝 / 绿 / 紫）。
+      [CrepeFeature.Toolbar]: {
+        buildToolbar: (builder) => buildHighlightToolbar(builder),
+      },
       // 在 Crepe 的斜杠菜单里加一组「AI」，和「代码块」「表格」那些并列。
       [CrepeFeature.BlockEdit]: {
         buildMenu: (builder) => {
@@ -339,17 +349,20 @@ export async function createEditor({
         ...plugins,
         asRemarkPlugin(remarkFrontmatter, "yaml"),
         asRemarkPlugin(remarkWikilink),
+        asRemarkPlugin(remarkHighlight),
       ]);
       ctx.update(remarkStringifyOptionsCtx, (options) => ({
         ...options,
         handlers: {
           ...options.handlers,
           wikilink: stringifyWikilink,
+          knHighlight: stringifyHighlight,
         },
       }));
     })
     .use(frontmatterNode)
     .use(wikilinkNode)
+    .use(highlightMark)
     .use(tagPlugin)
     .use(calloutPlugin)
     .use(codeGutterPlugin);

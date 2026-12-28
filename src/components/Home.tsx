@@ -20,13 +20,7 @@
  * 4 篇笔记按需读文件生成（readTextFile），不做索引。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  createDailyNote,
-  newNote,
-  openAiPanel,
-  openFile,
-  openPalette,
-} from "../app/controller";
+import { openFile, openGraph, openPalette } from "../app/controller";
 import { readTextFile, type NoteSummary } from "../lib/bridge";
 import { spaceDisplayName } from "../lib/paths";
 import { useStore } from "../lib/store";
@@ -42,7 +36,6 @@ function greeting(hour: number): string {
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 const DAY_MS = 86_400_000;
-const FOLDER_DAYS = 14;
 const RECENT_LIMIT = 4;
 const PREVIEW_CHARS = 140;
 
@@ -82,32 +75,12 @@ function previewOf(markdown: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-type FolderCard = {
-  name: string;
-  hue: number;
-  docs: number;
-  words: number;
-  updated7: number;
-  bars: number[];
-  maxBar: number;
-  latest: number;
-  latestTitle: string;
-  openPath: string;
-};
-
 /** 顶层目录名；根目录下的笔记归到「根目录」。 */
 function folderOf(rel: string): string {
   const cut = rel.lastIndexOf("/");
   if (cut < 0) return "根目录";
   const seg = rel.slice(0, cut).split("/")[0];
   return seg.length > 0 ? seg : "根目录";
-}
-
-/** ArcMD 的 homeFolderHueIndex（internal/app/spacehome.go:3106）也是按名字取模四档。 */
-function folderHue(name: string): number {
-  let hash = 0;
-  for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) % 4;
-  return hash;
 }
 
 function midnightOf(ms: number): number {
@@ -248,55 +221,11 @@ function heatDayLabel(date: number, now: number): string {
   return date === midnightOf(now) ? `${base}（今天）` : base;
 }
 
-function folderStatus(latest: number, now: number): { text: string; active: boolean } {
-  const days = Math.floor((midnightOf(now) - midnightOf(latest)) / DAY_MS);
-  if (days <= 0) return { text: "今天更新", active: true };
-  if (days < 7) return { text: `${days} 天前更新`, active: true };
-  if (days < 30) return { text: `${Math.floor(days / 7)} 周前更新`, active: false };
-  return { text: "很久没动", active: false };
-}
-
-function buildFolders(notes: NoteSummary[], now: number): FolderCard[] {
-  const today = midnightOf(now);
-  const cards = new Map<string, FolderCard>();
-  for (const note of notes) {
-    const name = folderOf(note.rel);
-    let card = cards.get(name);
-    if (!card) {
-      card = {
-        name,
-        hue: folderHue(name),
-        docs: 0,
-        words: 0,
-        updated7: 0,
-        bars: new Array<number>(FOLDER_DAYS).fill(0),
-        maxBar: 1,
-        latest: 0,
-        latestTitle: "",
-        openPath: note.path,
-      };
-      cards.set(name, card);
-    }
-    card.docs += 1;
-    card.words += note.words ?? 0;
-    if (now - note.mtimeMs < 7 * DAY_MS) card.updated7 += 1;
-    const dayIndex = Math.floor((today - midnightOf(note.mtimeMs)) / DAY_MS);
-    if (dayIndex >= 0 && dayIndex < FOLDER_DAYS) card.bars[FOLDER_DAYS - 1 - dayIndex] += 1;
-    if (note.mtimeMs >= card.latest) {
-      card.latest = note.mtimeMs;
-      card.latestTitle = note.title;
-      card.openPath = note.path;
-    }
-  }
-  const list = [...cards.values()].sort((a, b) => b.latest - a.latest);
-  for (const card of list) card.maxBar = Math.max(1, ...card.bars);
-  return list;
-}
-
 export function Home() {
   const notes = useStore((s) => s.notes);
   const vault = useStore((s) => s.vault);
   const spaceNames = useStore((s) => s.spaceNames);
+  const tags = useStore((s) => s.tags);
   const now = Date.now();
   const today = new Date(now);
   const weekNotes = notes.filter((note) => now - note.mtimeMs < 7 * DAY_MS);
@@ -313,11 +242,9 @@ export function Home() {
     () => [...notes].sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, RECENT_LIMIT),
     [notes],
   );
-  const folders = useMemo(() => buildFolders(notes, now), [notes, now]);
   const dateText = `${today.getMonth() + 1} 月 ${today.getDate()} 日 · 星期${WEEKDAYS[today.getDay()]}`;
 
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [recordOpen, setRecordOpen] = useState(false);
   const [footprintOpen, setFootprintOpen] = useState(false);
   const [heatHover, setHeatHover] = useState(-1);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
@@ -385,15 +312,6 @@ export function Home() {
   }, [recentKey]);
 
   useEffect(() => {
-    if (!recordOpen) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setRecordOpen(false);
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [recordOpen]);
-
-  useEffect(() => {
     if (!footprintOpen) return undefined;
     const el = heatRef.current;
     if (!el) return undefined;
@@ -403,11 +321,6 @@ export function Home() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [footprintOpen]);
-
-  const runRecord = (action: () => void) => () => {
-    setRecordOpen(false);
-    action();
-  };
 
   return (
     <div className="kn-home">
@@ -443,58 +356,6 @@ export function Home() {
                 <Icon name="arrow-up" size={14} />
               </span>
             </button>
-            <div className="kn-home-record">
-              <button
-                type="button"
-                className="kn-home-primary"
-                aria-haspopup="menu"
-                aria-expanded={recordOpen}
-                title="新建与速记"
-                onClick={() => setRecordOpen((v) => !v)}
-              >
-                <Icon name="plus" size={14} />
-                <span>记一笔</span>
-                <kbd className="kn-home-kbd">N</kbd>
-              </button>
-              {recordOpen && (
-                <>
-                  <div
-                    className="kn-home-record-backdrop"
-                    aria-hidden="true"
-                    onClick={() => setRecordOpen(false)}
-                  />
-                  <div className="kn-home-record-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="kn-home-record-item"
-                      onClick={runRecord(() => void createDailyNote())}
-                    >
-                      <span className="kn-home-record-name">随手速记</span>
-                      <span className="kn-home-record-desc">记入今日笔记</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="kn-home-record-item"
-                      onClick={runRecord(() => newNote())}
-                    >
-                      <span className="kn-home-record-name">新建文档</span>
-                      <span className="kn-home-record-desc">空白 Markdown 文稿</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="kn-home-record-item"
-                      onClick={runRecord(() => openAiPanel())}
-                    >
-                      <span className="kn-home-record-name">问问 AI</span>
-                      <span className="kn-home-record-desc">检索当前库并回答</span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
           </div>
         </div>
 
@@ -661,63 +522,62 @@ export function Home() {
           </div>
         )}
 
-        {folders.length > 0 && (
-          <div className="kn-home-section">
-            <div className="kn-home-label-row">
-              <p className="kn-home-label">文件夹近况</p>
-              <button type="button" className="kn-home-link" onClick={() => openPalette("all")}>
-                全部文档
-              </button>
-            </div>
-            <div className="kn-folder-grid">
-              {folders.map((folder) => {
-                const status = folderStatus(folder.latest, now);
-                return (
-                  <button
-                    key={folder.name}
-                    type="button"
-                    className={`kn-folder-card kn-folder-h${folder.hue}`}
-                    onClick={() => openFile(folder.openPath)}
-                    title={`${folder.name} · ${folder.docs} 篇文稿`}
-                  >
-                    <span className="kn-folder-tab" aria-hidden="true" />
-                    <span className="kn-folder-sheet" aria-hidden="true" />
-                    <span className="kn-folder-sheet kn-folder-sheet2" aria-hidden="true" />
-                    <span className="kn-folder-body">
-                      <span className="kn-folder-top">
-                        <span className="kn-folder-name">{folder.name}</span>
-                        <span className={`kn-folder-dot${status.active ? " is-active" : ""}`} aria-hidden="true" />
-                        <span className="kn-folder-status">{status.text}</span>
-                      </span>
-                      <span className="kn-folder-meta">
-                        {folder.docs} 篇文稿 · {formatWords(folder.words)}
-                      </span>
-                      <span className="kn-folder-bars" aria-hidden="true">
-                        {folder.bars.map((value, index) => (
-                          <span
-                            key={index}
-                            className={`kn-folder-bar${index < FOLDER_DAYS - 7 ? " is-old" : ""}${
-                              value === 0 ? " is-zero" : ""
-                            }`}
-                            style={{
-                              height: `${value === 0 ? 3 : Math.max(5, Math.round((value / folder.maxBar) * 28))}px`,
-                            }}
-                          />
-                        ))}
-                      </span>
-                      <span className="kn-folder-chip">
-                        {folder.updated7 > 0 ? `+${folder.updated7} 篇更新` : "这段时间没动"}
-                      </span>
-                      <span className="kn-folder-recent">
-                        最近：{folder.latestTitle || "还没有文档，点进去新建一篇吧"}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
+        <div className="kn-home-section">
+          <div className="kn-home-label-row">
+            <p className="kn-home-label">探索</p>
+            <button type="button" className="kn-home-link" onClick={() => openPalette("all")}>
+              全部文档
+            </button>
+          </div>
+          <div className="kn-explore-grid">
+            <button
+              type="button"
+              className="kn-explore-card kn-explore-graph"
+              onClick={() => void openGraph()}
+            >
+              <span className="kn-explore-icon" aria-hidden="true">
+                <Icon name="graph" size={18} />
+              </span>
+              <span className="kn-explore-copy">
+                <span className="kn-explore-title">关系图谱</span>
+                <span className="kn-explore-desc">
+                  {notes.length} 篇笔记 · {tags.length} 个标签。用双链看见想法之间怎样连起来。
+                </span>
+              </span>
+              <span className="kn-explore-go">
+                打开
+                <Icon name="arrow-up" size={12} />
+              </span>
+            </button>
+            <div className="kn-explore-card kn-explore-tags">
+              <span className="kn-explore-icon" aria-hidden="true">
+                <Icon name="hash" size={18} />
+              </span>
+              <span className="kn-explore-copy">
+                <span className="kn-explore-title">标签</span>
+                <span className="kn-explore-desc">按主题浏览笔记，点一个标签直接筛选。</span>
+                {tags.length > 0 ? (
+                  <span className="kn-explore-tag-list">
+                    {tags.slice(0, 8).map((entry) => (
+                      <button
+                        key={entry.tag}
+                        type="button"
+                        className="kn-explore-tag"
+                        onClick={() => openPalette("search", `tag:${entry.tag}`)}
+                        title={`筛选标签「${entry.tag}」（${entry.count} 篇）`}
+                      >
+                        {entry.tag}
+                        <em>{entry.count}</em>
+                      </button>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="kn-explore-empty">还没有标签。在正文里写 #主题，或给 frontmatter 加上 tags。</span>
+                )}
+              </span>
             </div>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

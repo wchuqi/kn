@@ -24,4 +24,4 @@ updated: 2026-12-28
 ## 2026-12-28 已解决
 
 - 仓库已改为 public（`PATCH /repos/wchuqi/kn {"private":false}`），匿名访问 raw 与 Release 均 200。
-- 公开后 GitHub Free 可用服务端保护：`PUT /repos/wchuqi/kn/branches/main/protection` 成功，配置为必须 PR（0 个必需批准，自己可合并自己的 PR）、required check `windows-amd64`（strict）、禁止强推与删除、管理员同样受约束、要求解决会话。此前 403 的「私有 Free 不能保护」限制解除；README/AGENTS/ci-check 已同步，见 PLAN §118。
+- 公开后 GitHub Free 可用服务端保护：`PUT /repos/wchuqi/kn/branches/main/protection` 成功，配置为必须 PR（0 个必需批准，自己可合并自己的 PR）、required check `windows-amd64`（strict）、禁止强推与删除、管理员同样受约束、要求解决会话。此前 403 的「私有 Free 不能保护」限制解除；README/AGENTS/ci-check 已同步，见 PLAN §129。

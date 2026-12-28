@@ -14,7 +14,7 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Manager};
 
 use crate::index::{rel_from, IndexState};
-use crate::{is_hidden, is_markdown};
+use crate::{is_ignored_rel, is_markdown};
 
 /// 一批事件的去抖窗口：安静这么多毫秒就处理。
 const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -164,8 +164,8 @@ fn process_batch(
             let Some(rel) = rel_from(vault, &path) else {
                 continue;
             };
-            if rel.split('/').any(is_hidden) {
-                continue; // 隐藏路径从来不在索引里
+            if is_ignored_rel(&rel) {
+                continue; // 隐藏路径、依赖 / 构建目录与根 README 从来不在索引里
             }
             if gone {
                 // 删掉或移走的可能是笔记，也可能是装着笔记的目录：只能全量同步。

@@ -6,6 +6,7 @@ import type { RemarkPlugin } from "@milkdown/kit/transformer";
 import remarkFrontmatter from "remark-frontmatter";
 import { attachAssetResolver, type AssetResolver } from "../../editor/assets";
 import { frontmatterNode } from "../../editor/plugins/frontmatter";
+import { highlightMark, remarkHighlight, stringifyHighlight } from "../../editor/plugins/highlight";
 import { tagPlugin } from "../../editor/plugins/tag";
 import { remarkWikilink, stringifyWikilink, wikilinkNode } from "../../editor/plugins/wikilink";
 import { Icon } from "../icons";
@@ -93,17 +94,20 @@ export function ReadonlyDoc({ markdown, docPath, masked, revealAll }: ReadonlyDo
           ...plugins,
           asRemarkPlugin(remarkFrontmatter, "yaml"),
           asRemarkPlugin(remarkWikilink),
+          asRemarkPlugin(remarkHighlight),
         ]);
         ctx.update(remarkStringifyOptionsCtx, (options) => ({
           ...options,
           handlers: {
             ...options.handlers,
             wikilink: stringifyWikilink,
+            knHighlight: stringifyHighlight,
           },
         }));
       })
       .use(frontmatterNode)
       .use(wikilinkNode)
+      .use(highlightMark)
       .use(tagPlugin);
 
     // 必须在 create() 之前设成只读：视图创建时读的就是这个值。
@@ -116,6 +120,8 @@ export function ReadonlyDoc({ markdown, docPath, masked, revealAll }: ReadonlyDo
         // 再确认一次：创建完成后把视图的 editable 明确钉成 false。
         crepe.setReadonly(true);
         assets = attachAssetResolver(root, () => docPathRef.current);
+        // 图片节点在 create() 时已经渲染进 DOM，观察器只盯后续变更；这里补一次全量解析。
+        assets.rescan();
         if (import.meta.env.DEV) readonlyDocDebug.set(root, crepe);
         setReady(true);
       })

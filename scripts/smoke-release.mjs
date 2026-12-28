@@ -100,34 +100,35 @@ try {
   let s = await stateOf(page);
   check("打开库：状态就绪且索引建好", s.phase === "ready" && Boolean(s.indexStatus?.ready), s.vault ?? "");
 
-  // ── 首页与记一笔 ──────────────────────────────────────
+  // ── 首页与探索入口 ────────────────────────────────────
   await page.evaluate(() => window.__kn.openHome());
   await page.waitForSelector(".kn-home", { timeout: 10000 });
   const home = await page.evaluate(() => ({
     greet: document.querySelector(".kn-home-greet")?.textContent ?? "",
     search: Boolean(document.querySelector(".kn-home-search")),
-    primary: Boolean(document.querySelector(".kn-home-primary")),
+    record: Boolean(document.querySelector(".kn-home-primary, .kn-home-record")),
+    quick: Boolean(document.querySelector(".kn-quick-capture")),
     cards: document.querySelectorAll(".kn-home-card").length,
     folders: document.querySelectorAll(".kn-folder-card").length,
+    explore: document.querySelectorAll(".kn-explore-card").length,
+    graph: Boolean(document.querySelector(".kn-explore-graph")),
+    tags: Boolean(document.querySelector(".kn-explore-tags")),
   }));
   check(
-    "首页：问候语 / 搜索胶囊 / 记一笔 / 最近编辑卡 / 文件夹卡",
-    home.greet.includes("这里是") && home.search && home.primary && home.cards >= 1 && home.folders >= 1,
+    "首页：问候语 / 搜索胶囊 / 最近编辑卡 / 关系图谱与标签探索；不再塞记一笔与文件夹近况",
+    home.greet.includes("这里是") &&
+      home.search &&
+      !home.record &&
+      !home.quick &&
+      home.cards >= 1 &&
+      home.folders === 0 &&
+      home.explore === 2 &&
+      home.graph &&
+      home.tags,
     JSON.stringify(home),
   );
-  await page.click(".kn-home-primary");
-  await page.waitForSelector(".kn-home-record-menu", { timeout: 5000 });
-  const menu = await page.locator(".kn-home-record-item").allTextContents();
-  check(
-    "首页：记一笔菜单有随手速记 / 新建文档 / 问问 AI",
-    menu.length === 3 && menu.some((t) => t.includes("随手速记")) && menu.some((t) => t.includes("新建文档")) && menu.some((t) => t.includes("问问 AI")),
-    menu.map((t) => t.replace(/\s+/g, " ").trim()).join(" | "),
-  );
-  await page.keyboard.press("Escape");
-  await sleep(200);
-  check("首页：Esc 关闭记一笔菜单", (await page.locator(".kn-home-record-menu").count()) === 0);
 
-  // ── 打开笔记 + 写入保存 ───────────────────────────────
+  // ── 打开笔记 + 悬浮记一笔 + 写入保存 ──────────────────
   await page.evaluate((p) => window.__kn.openFile(p), note);
   await page.waitForFunction(
     (want) => {
@@ -139,6 +140,30 @@ try {
   );
   await page.waitForSelector("#kn-editor .milkdown p", { timeout: 15000 });
   check("打开笔记：编辑器渲染出正文", true, note);
+
+  await page.waitForSelector(".kn-quick-fab", { timeout: 5000 });
+  await page.click(".kn-quick-fab");
+  await page.waitForSelector(".kn-quick-menu", { timeout: 5000 });
+  const quickMenu = await page.evaluate(() => {
+    const menu = document.querySelector(".kn-quick-menu");
+    const style = menu ? getComputedStyle(menu) : null;
+    return {
+      items: [...document.querySelectorAll(".kn-quick-item")].map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim()),
+      bg: style ? style.backgroundColor : "",
+    };
+  });
+  check(
+    "写作区悬浮记一笔：3 个入口齐全，菜单底色不透明",
+    quickMenu.items.length === 3 &&
+      quickMenu.items.some((t) => t.includes("随手速记")) &&
+      quickMenu.items.some((t) => t.includes("新建文档")) &&
+      quickMenu.items.some((t) => t.includes("问问 AI")) &&
+      /^rgb\(\d+, \d+, \d+\)|^rgba\(\d+, \d+, \d+, 1\)$/.test(quickMenu.bg),
+    `${quickMenu.items.join(" | ")} · bg=${quickMenu.bg}`,
+  );
+  await page.keyboard.press("Escape");
+  await sleep(200);
+  check("写作区悬浮记一笔：Esc 关闭菜单", (await page.locator(".kn-quick-menu").count()) === 0);
 
   await page.click("#kn-editor .milkdown p");
   await page.keyboard.press("End");

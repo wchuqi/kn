@@ -1100,7 +1100,7 @@ try {
 
   // 逐项可改可勾：取消第二条待办和「学习」标签，只把选中的写回去。
   await page.locator(".kn-organize-list li").nth(1).locator("input").uncheck();
-  await page.locator('.kn-organize-tag:has-text("#学习")').click();
+  await page.locator('.kn-organize-tag:has-text("学习")').click();
   await page.click(applyButton);
   await page.waitForSelector(".kn-organize-done", { timeout: 10000 });
   const organized = await waitFor(() => {

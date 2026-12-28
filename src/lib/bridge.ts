@@ -4,6 +4,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ReaderProgress } from "./reader";
 
 /** 读一个文本文件：正文 + 原有 BOM / 换行风格，保存时原样写回。 */
 export interface TextFile {
@@ -219,6 +220,22 @@ export function aiListModels(config: AiConfig): Promise<AiModel[]> {
   return invoke<AiModel[]>("ai_list_models", { config });
 }
 
+/* ── 免费翻译（PLAN §126，改编自 Sip `ext/subcast-core/src/translate.rs`） ── */
+
+/** 免费翻译命令的入参：`texts` 原样逐条返回译文；`target` 与 `engine` 的取值见 `src/lib/ai.ts`。 */
+export interface FreeTranslateResult {
+  translations: string[];
+  engine: string;
+}
+
+export function freeTranslate(
+  texts: string[],
+  target: string,
+  engine?: string,
+): Promise<FreeTranslateResult> {
+  return invoke<FreeTranslateResult>("free_translate", { texts, target, engine: engine ?? null });
+}
+
 /* ── Agent（ACP 子进程，src-tauri/src/agent.rs） ── */
 
 export interface AgentStartOptions {
@@ -290,6 +307,49 @@ export function startupFile(): Promise<string | null> {
   return invoke<string | null>("startup_file");
 }
 
+/* ── 工作空间版本管理（Git，src-tauri/src/git.rs） ── */
+
+export interface GitStatus {
+  available: boolean;
+  is_repo: boolean;
+  remote: string | null;
+  branch: string | null;
+  dirty: boolean;
+  changed: number;
+  last_hash: string | null;
+  last_subject: string | null;
+  last_time: string | null;
+  unpushed: number | null;
+  error: string | null;
+}
+
+export interface GitCommitResult {
+  committed: boolean;
+  hash: string | null;
+  message: string;
+  branch: string;
+  remote: string;
+  push_attempted: boolean;
+  pushed: boolean;
+  push_error: string | null;
+}
+
+/** 查一个库的 Git 状态（是否已初始化、远程、分支、未提交改动、上次提交）。 */
+export function gitProbe(vault: string): Promise<GitStatus> {
+  return invoke<GitStatus>("git_probe", { vault });
+}
+
+/** 提交一次：必要时初始化仓库 / 设置远程与分支，排除 .kn/，并按 push 决定是否推送。 */
+export function gitCommit(
+  vault: string,
+  remote: string,
+  branch: string,
+  message: string,
+  push: boolean,
+): Promise<GitCommitResult> {
+  return invoke<GitCommitResult>("git_commit", { vault, remote, branch, message, push });
+}
+
 /* ── 索引与搜索（src-tauri/src/index.rs） ── */
 
 export interface IndexStatus {
@@ -349,6 +409,11 @@ export interface GraphNode {
   rel: string;
   title: string;
   degree: number;
+  tags: string[];
+  words: number;
+  mtimeMs: number;
+  /** 当前图谱搜索是否命中（后端按正文也算，前端看不到正文）。 */
+  matched?: boolean;
 }
 
 export interface GraphEdge {
@@ -433,4 +498,214 @@ export interface VaultChangedPayload {
 
 export function onVaultChanged(callback: (payload: VaultChangedPayload) => void): Promise<UnlistenFn> {
   return listen<VaultChangedPayload>("vault-changed", (event) => callback(event.payload));
+}
+
+/* ── 阅读收件箱（RSS / Atom 订阅 + 网页剪藏，PLAN §110） ──
+   状态存在库内 .kn/reader.json；正文抽取与落盘在 src-tauri/src/reader.rs。 */
+
+export interface ReaderFeed {
+  id: string;
+  url: string;
+  title: string;
+  siteUrl: string | null;
+  addedAt: string;
+  fetchedAt: string | null;
+  error: string | null;
+  groupName: string;
+}
+
+export interface ReaderItem {
+  id: string;
+  feedId: string;
+  title: string;
+  link: string;
+  author: string | null;
+  published: string | null;
+  publishedMs: number | null;
+  summary: string;
+  content: string;
+  read: boolean;
+}
+
+export interface ReaderState {
+  feeds: ReaderFeed[];
+  items: ReaderItem[];
+}
+
+export interface ReaderArticle {
+  url: string;
+  title: string;
+  byline: string | null;
+  siteName: string | null;
+  excerpt: string | null;
+  publishedTime: string | null;
+  leadImage: string | null;
+  markdown: string;
+  /** 已下载到 `剪藏/assets/<slug>/` 的图片数（旧值缺省按 0）。 */
+  imagesSaved?: number;
+  /** 没下载下来的图片数（保留原远程地址）。 */
+  imagesFailed?: number;
+}
+
+export interface SavedClip {
+  path: string;
+  title: string;
+  chars: number;
+}
+
+export interface OpmlImportResult {
+  state: ReaderState;
+  added: number;
+  skipped: number;
+  total: number;
+}
+
+export function readerState(vault: string): Promise<ReaderState> {
+  return invoke<ReaderState>("reader_state", { vault });
+}
+
+export function readerAddFeed(vault: string, url: string): Promise<ReaderState> {
+  return invoke<ReaderState>("reader_add_feed", { vault, url });
+}
+
+/** 不给 feedId 就刷新全部订阅。 */
+export function readerRefreshFeeds(vault: string, feedId?: string | null): Promise<ReaderState> {
+  return invoke<ReaderState>("reader_refresh_feeds", { vault, feedId: feedId ?? null });
+}
+
+export function readerRemoveFeed(vault: string, feedId: string): Promise<ReaderState> {
+  return invoke<ReaderState>("reader_remove_feed", { vault, feedId });
+}
+
+export function readerSetRead(vault: string, itemId: string, read: boolean): Promise<ReaderState> {
+  return invoke<ReaderState>("reader_set_read", { vault, itemId, read });
+}
+
+/** 导入 OPML / 订阅列表（不抓取，导入后由「刷新」拉条目）。 */
+export function readerImportOpml(vault: string, xml: string): Promise<OpmlImportResult> {
+  return invoke<OpmlImportResult>("reader_import_opml", { vault, xml });
+}
+
+/** 导出当前订阅为 OPML 2.0 XML 文本。 */
+export function readerExportOpml(vault: string): Promise<string> {
+  return invoke<string>("reader_export_opml", { vault });
+}
+
+/** 抓网页正文并（给了 vault 时）把正文里图片下载到 `剪藏/assets/<slug>/`。 */
+export function readerFetchArticle(
+  url: string,
+  vault?: string | null,
+  token?: string | null,
+): Promise<ReaderArticle> {
+  return invoke<ReaderArticle>("reader_fetch_article", {
+    url,
+    vault: vault ?? null,
+    token: token ?? null,
+  });
+}
+
+/** 从订阅缓存里的条目还原文章，同样（给了 vault 时）本地化图片。 */
+export function readerArticleForItem(
+  vault: string,
+  itemId: string,
+  token?: string | null,
+): Promise<ReaderArticle> {
+  return invoke<ReaderArticle>("reader_article_for_item", { vault, itemId, token: token ?? null });
+}
+
+/** 抓取 / 抽正文 / 图片本地化的进度流：`reader-clip-progress`（网页剪藏）或 `reader-article-progress`（订阅条目）。 */
+export function onReaderProgress(
+  event: "reader-clip-progress" | "reader-article-progress",
+  callback: (progress: ReaderProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<ReaderProgress>(event, (e) => callback(e.payload));
+}
+
+/** 保存剪藏；`tags` 为可选标签（Rust 侧强制带上「剪藏」并做归一）。 */
+export function readerSaveClip(vault: string, article: ReaderArticle, tags?: string[]): Promise<SavedClip> {
+  return invoke<SavedClip>("reader_save_clip", { vault, article, tags: tags ?? null });
+}
+
+/** 摸鱼背单词：打开独立的本地小窗（label "vocab"，始终置顶）。 */
+export function vocabOpenWindow(): Promise<void> {
+  return invoke<void>("vocab_open_window");
+}
+
+/* ── 全局快捷键与剪贴板（PLAN §119） ─────────────────────── */
+
+export interface GlobalShortcutBinding {
+  action: string;
+  shortcut: string;
+}
+
+export interface GlobalShortcutFailure {
+  action: string;
+  reason: string;
+}
+
+export interface GlobalShortcutSyncResult {
+  registered: GlobalShortcutBinding[];
+  failed: GlobalShortcutFailure[];
+}
+
+/** 热键按下时后端发来的事件（`global_shortcut.rs` 的 `GlobalShortcutEventPayload`）。 */
+export interface GlobalShortcutEventPayload {
+  action: string;
+  shortcut: string;
+}
+
+/** 把前端算好的热键清单整体同步给 Rust 重新注册（总开关 / 录制暂停时传空数组）。 */
+export function globalShortcutsSync(
+  shortcuts: GlobalShortcutBinding[],
+): Promise<GlobalShortcutSyncResult> {
+  return invoke<GlobalShortcutSyncResult>("global_shortcuts_sync", { shortcuts });
+}
+
+/** Rust 侧当前实际注册成功的快捷键（验收脚本用）。 */
+export function globalShortcutsRegistered(): Promise<GlobalShortcutBinding[]> {
+  return invoke<GlobalShortcutBinding[]>("global_shortcuts_registered");
+}
+
+/** 订阅系统级热键按下事件。 */
+export function onGlobalShortcut(
+  callback: (payload: GlobalShortcutEventPayload) => void,
+): Promise<UnlistenFn> {
+  return listen<GlobalShortcutEventPayload>("global-shortcut", (event) => callback(event.payload));
+}
+
+/** 读系统剪贴板文本；剪贴板里是图片或空时返回 `null`。 */
+export function readClipboardText(): Promise<string | null> {
+  return invoke<string | null>("read_clipboard_text");
+}
+
+/** 显示并聚焦主窗口。 */
+export function globalShowMainWindow(): Promise<void> {
+  return invoke<void>("global_show_main_window");
+}
+
+/** 显示 / 隐藏主窗口；返回切换后是否可见。 */
+export function globalToggleMainWindow(): Promise<boolean> {
+  return invoke<boolean>("global_toggle_main_window");
+}
+
+/** 唤起 / 隐藏摸鱼背单词小窗；返回切换后是否可见。 */
+export function globalToggleVocabWindow(): Promise<boolean> {
+  return invoke<boolean>("global_toggle_vocab_window");
+}
+
+/** 主窗口与背单词小窗的可见 / 聚焦状态（验收脚本用）。 */
+export interface GlobalWindowState {
+  main_visible: boolean;
+  main_focused: boolean;
+  vocab_visible: boolean;
+  vocab_focused: boolean;
+}
+
+export function globalWindowState(): Promise<GlobalWindowState> {
+  return invoke<GlobalWindowState>("global_window_state");
+}
+
+/** 把剪贴板里的纯文本存成一篇闪念笔记（`剪藏/` 目录）。 */
+export function readerSaveSnippet(vault: string, text: string, tags?: string[]): Promise<SavedClip> {
+  return invoke<SavedClip>("reader_save_snippet", { vault, text, tags: tags ?? null });
 }

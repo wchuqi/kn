@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+"""离线预置配图批量生成器（KN 摸鱼背单词）。
+
+按词本顺序读取内嵌例句库，为每个词条的每条例句生成一张 256×256 JPEG 记忆图，
+写入 SQLite（默认 src-tauri/assets/vocab/images.db），随程序内嵌、装完即可离线使用。
+
+用法示例：
+  set KN_VOCAB_IMAGE_KEY=sk-...
+  python tools/gen-vocab-images.py --book Oxford3000 --limit 20 --examples-per-word 3 \
+      --concurrency 2 --min-interval 2.0
+
+特性：
+  - 断点续跑：已存在 (word, example_en, prompt_version) 的图直接跳过；
+  - 限速：全局最小请求间隔 --min-interval 秒，并发 --concurrency 个请求；
+  - 退避重试：429 / 5xx / 网络错误按 5s、15s、30s 重试；401/403 立即停止；
+  - 提示词与 Rust 端 build_prompt 保持一致（v4-multisense：释义 + 义项 + 例句 + 场景）。
+"""
+import argparse
+import base64
+import concurrent.futures
+import gzip
+import io
+import json
+import os
+import random
+import sqlite3
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VOCAB_DIR = os.path.join(ROOT, "src-tauri", "assets", "vocab")
+DEFAULT_DB = os.path.join(VOCAB_DIR, "images.db")
+DEFAULT_BASE_URL = "https://ai01.teleapi.top/draw-api/v1"
+DEFAULT_MODEL = "xiadeng-image-1"
+DEFAULT_SIZE = "1*1"
+PROMPT_VERSION = "v4-multisense"
+THUMB_SIZE = 256
+THUMB_QUALITY = 78
+
+SCENE_HINTS = {
+    "日常": "everyday life", "名言": "a famous quotation", "词典例句": "a dictionary example",
+    "新闻": "news", "交际": "social communication", "习语": "an idiom", "数量": "quantity",
+    "天气": "weather", "体育": "sports", "谚语": "a proverb", "家庭": "family life",
+    "科普": "popular science", "科学": "science", "影视台词": "a movie or TV dialogue",
+    "对话": "a dialogue / conversation", "科技": "technology", "饮食": "food and drink",
+    "健康": "health", "时间": "time", "爱情": "romance", "音乐": "music",
+    "校园": "campus / school life", "旅行": "travel", "口语": "spoken English",
+    "交通": "transport", "幽默": "humor", "节日": "a festival", "购物": "shopping",
+    "工作": "work", "动物": "animals", "问路": "asking for directions", "宗教": "religion",
+    "年龄": "age", "金钱": "money", "艺术": "art", "政治": "politics", "电话": "a phone call",
+    "自然": "nature", "战争": "war", "教育": "education", "影视": "film and television",
+    "俚语": "slang", "正式": "a formal setting", "法律": "law", "商务": "business",
+    "颜色": "colors", "历史": "history", "文学": "literature", "书籍": "books",
+    "环境": "the environment",
+}
+
+
+def scene_hint(scene):
+    scene = (scene or "").strip()
+    if not scene:
+        return ""
+    return SCENE_HINTS.get(scene, scene)[:60]
+
+
+def build_prompt(word, meaning, example=None, scene=None, sense=None):
+    word = (word or "").strip()
+    if isinstance(meaning, (list, tuple)):
+        meaning = "；".join(str(x) for x in meaning)
+    meaning = " ".join((meaning or "").split())[:240]
+    if not meaning:
+        meaning = 'the word "%s" itself' % word
+    example = " ".join((example or "").split())[:220]
+    sense = " ".join((sense or "").split())[:120]
+    hint = scene_hint(scene)
+    sense_part = (" Sense: %s." % sense) if sense else ""
+    if not example:
+        return (
+            'A vivid, memorable educational illustration for the English word "%s". Meaning: %s.%s '
+            "Show a single clear, concrete scene that directly depicts this meaning in an obvious and "
+            "memorable way, like a flashcard picture. Bright colors, simple composition, strong visual "
+            "metaphor, no text, no letters, no watermark." % (word, meaning, sense_part)
+        )
+    scene_part = (" Usage scene: %s." % hint) if hint else ""
+    example_part = " Real-life example sentence: %s%s" % (
+        example, "" if example[-1:] in ".!?\"" else ".")
+    return (
+        'A vivid, memorable educational illustration for the English word "%s". Meaning: %s.%s '
+        "%s%s Draw the concrete situation described by this example "
+        "sentence — the people, actions, objects and setting that make the word's usage in this scene "
+        "obvious and memorable, like a flashcard picture. Bright colors, simple composition, strong "
+        "visual metaphor, no text, no letters, no watermark."
+        % (word, meaning, sense_part, example_part, scene_part)
+    )
+
+
+def pick_examples(rows, limit):
+    """按义项选例句：每个不同义项取首条，再用无义项例句补位，最多 limit 条（0=全部）。
+
+    返回 [(原始下标, row)]，保持例句库原顺序。这样多义词每个常见义项各有一张图，
+    不会因为前几条都是同一个义项的 Tatoeba 例句而漏掉别的意思。
+    """
+    if limit <= 0:
+        limit = len(rows)
+    seen_sense = set()
+    seen_en = set()
+    picked = []
+    # 先每个义项各取首条
+    for idx, r in enumerate(rows):
+        en = r[0] if len(r) > 0 else ""
+        sense = r[6] if len(r) > 6 else ""
+        if not en or not sense or sense in seen_sense or en in seen_en:
+            continue
+        seen_sense.add(sense)
+        seen_en.add(en)
+        picked.append((idx, r))
+        if len(picked) >= limit:
+            break
+    # 再用无义项（Tatoeba 等）例句补位
+    for idx, r in enumerate(rows):
+        if len(picked) >= limit:
+            break
+        en = r[0] if len(r) > 0 else ""
+        sense = r[6] if len(r) > 6 else ""
+        if not en or sense or en in seen_en:
+            continue
+        seen_en.add(en)
+        picked.append((idx, r))
+    picked.sort(key=lambda x: x[0])
+    return picked
+
+
+def word_key(word):
+    return " ".join((word or "").split()).lower()
+
+
+def load_examples():
+    with gzip.open(os.path.join(VOCAB_DIR, "examples.json.gz"), "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def load_book(book_id):
+    path = os.path.join(VOCAB_DIR, book_id + ".json")
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def book_order(book_id):
+    """返回 [(word, meaning)]；book_id 为 all 时按预置词本顺序遍历并去重。"""
+    def meaning_of(x):
+        t = x.get("trans")
+        if t is None:
+            t = x.get("meaning") or x.get("zh") or ""
+        if isinstance(t, (list, tuple)):
+            t = "；".join(str(v) for v in t)
+        return str(t or "")
+    if book_id != "all":
+        return [(x["name"], meaning_of(x)) for x in load_book(book_id)]
+    seen = set()
+    out = []
+    for name in sorted(os.listdir(VOCAB_DIR)):
+        if not name.endswith(".json") or name in ("examples.json", "images.json"):
+            continue
+        try:
+            arr = json.load(open(os.path.join(VOCAB_DIR, name), encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(arr, list):
+            continue
+        for x in arr:
+            w = x.get("name")
+            if not w or word_key(w) in seen:
+                continue
+            seen.add(word_key(w))
+            out.append((w, meaning_of(x)))
+    return out
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    word TEXT NOT NULL,
+    word_raw TEXT NOT NULL,
+    book TEXT NOT NULL,
+    meaning TEXT NOT NULL,
+    example_index INTEGER NOT NULL,
+    example_en TEXT NOT NULL,
+    example_zh TEXT NOT NULL DEFAULT '',
+    example_sense TEXT NOT NULL DEFAULT '',
+    scene TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    model TEXT NOT NULL,
+    size TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT 'image/jpeg',
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(word, example_en, prompt_version)
+);
+CREATE INDEX IF NOT EXISTS idx_images_word ON images(word);
+"""
+
+
+def open_db(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    con = sqlite3.connect(path, timeout=30, check_same_thread=False)
+    con.executescript(SCHEMA)
+    con.execute("PRAGMA journal_mode=DELETE")
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', '1')")
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('prompt_version', ?)", (PROMPT_VERSION,))
+    con.commit()
+    return con
+
+
+def shrink_image(raw):
+    im = Image.open(io.BytesIO(raw))
+    im = im.convert("RGB")
+    w, h = im.size
+    side = min(w, h)
+    left = (w - side) // 2
+    top = (h - side) // 2
+    im = im.crop((left, top, left + side, top + side)).resize((THUMB_SIZE, THUMB_SIZE), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=THUMB_QUALITY, optimize=True)
+    return buf.getvalue()
+
+
+class RateLimiter:
+    def __init__(self, min_interval):
+        self.min_interval = max(0.0, float(min_interval))
+        self.lock = threading.Lock()
+        self.next_at = 0.0
+
+    def wait(self):
+        with self.lock:
+            now = time.monotonic()
+            slot = max(now, self.next_at)
+            self.next_at = slot + self.min_interval
+        delay = slot - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+
+
+class FatalError(Exception):
+    pass
+
+
+def call_api(base_url, model, size, key, prompt, timeout, max_retries, limiter, stats):
+    url = base_url.rstrip("/") + "/images/generations"
+    body = json.dumps({
+        "model": model, "prompt": prompt, "n": 1,
+        "response_format": "b64_json", "size": size,
+    }).encode("utf-8")
+    last_err = None
+    for attempt in range(max_retries + 1):
+        limiter.wait()
+        stats["requests"] += 1
+        req = urllib.request.Request(url, data=body, method="POST", headers={
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            data = payload.get("data") or []
+            if not data:
+                raise RuntimeError("响应里没有 data: " + json.dumps(payload, ensure_ascii=False)[:200])
+            item = data[0]
+            if item.get("b64_json"):
+                raw = base64.b64decode(item["b64_json"])
+            elif item.get("url"):
+                with urllib.request.urlopen(item["url"], timeout=timeout) as r2:
+                    raw = r2.read()
+            else:
+                raise RuntimeError("响应里没有 b64_json 或 url")
+            return raw
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                pass
+            last_err = "HTTP %s %s" % (e.code, detail)
+            if e.code in (401, 403):
+                raise FatalError("鉴权失败（%s），停止生成以免继续无效请求：%s" % (e.code, detail))
+            if e.code == 429 or 500 <= e.code < 600:
+                wait = [5, 15, 30][min(attempt, 2)] + random.uniform(0, 2)
+                print("  [retry %d/%d] %s，%.1fs 后重试" % (attempt + 1, max_retries, last_err, wait), flush=True)
+                time.sleep(wait)
+                continue
+            raise RuntimeError(last_err)
+        except FatalError:
+            raise
+        except Exception as e:
+            last_err = "%s: %s" % (type(e).__name__, e)
+            if attempt < max_retries:
+                wait = [5, 15, 30][min(attempt, 2)] + random.uniform(0, 2)
+                print("  [retry %d/%d] %s，%.1fs 后重试" % (attempt + 1, max_retries, last_err, wait), flush=True)
+                time.sleep(wait)
+                continue
+            raise RuntimeError(last_err)
+    raise RuntimeError(last_err or "未知错误")
+
+
+def main():
+    global PROMPT_VERSION
+    ap = argparse.ArgumentParser(description="KN 离线预置配图批量生成器")
+    ap.add_argument("--book", default="Oxford3000", help="词本 id，或 all 遍历全部预置词本")
+    ap.add_argument("--words", default="", help="逗号分隔的指定单词（覆盖 --book 顺序）")
+    ap.add_argument("--limit", type=int, default=0, help="最多处理多少个词（0=不限）")
+    ap.add_argument("--examples-per-word", type=int, default=4,
+                    help="每个词最多生成几张图（默认 4：常见义项各一张，0=全部例句）")
+    ap.add_argument("--concurrency", type=int, default=2, help="并发请求数（建议 2–3）")
+    ap.add_argument("--min-interval", type=float, default=2.0, help="两次请求开始之间的最小间隔秒数")
+    ap.add_argument("--db", default=DEFAULT_DB)
+    ap.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--size", default=DEFAULT_SIZE)
+    ap.add_argument("--prompt-version", default=PROMPT_VERSION)
+    ap.add_argument("--timeout", type=float, default=180.0)
+    ap.add_argument("--max-retries", type=int, default=3)
+    ap.add_argument("--dry-run", action="store_true", help="只打印提示词，不调用接口、不写库")
+    args = ap.parse_args()
+
+    PROMPT_VERSION = args.prompt_version
+    key = os.environ.get("KN_VOCAB_IMAGE_KEY", "").strip()
+    if not key and not args.dry_run:
+        print("缺少环境变量 KN_VOCAB_IMAGE_KEY", file=sys.stderr)
+        return 2
+
+    examples = load_examples()
+    if args.words:
+        wanted = [w.strip() for w in args.words.split(",") if w.strip()]
+        meaning_map = {}
+        for w, m in book_order("all"):
+            meaning_map.setdefault(word_key(w), m)
+        order = [(w, meaning_map.get(word_key(w), "")) for w in wanted]
+    else:
+        order = book_order(args.book)
+    if args.limit > 0:
+        order = order[:args.limit]
+
+    con = open_db(args.db)
+    existing = set()
+    for row in con.execute("SELECT word, example_en FROM images WHERE prompt_version = ?", (PROMPT_VERSION,)):
+        existing.add((row[0], row[1]))
+
+    tasks = []
+    skipped = 0
+    for word, meaning in order:
+        rows = examples.get(word_key(word), [])
+        if not rows:
+            continue
+        picked = pick_examples(rows, args.examples_per_word)
+        for idx, r in picked:
+            en = r[0] if len(r) > 0 else ""
+            zh = r[1] if len(r) > 1 else ""
+            source = r[2] if len(r) > 2 else ""
+            scene = r[3] if len(r) > 3 else ""
+            by = r[4] if len(r) > 4 else ""
+            sense = r[6] if len(r) > 6 else ""
+            if not en:
+                continue
+            if (word_key(word), en) in existing:
+                skipped += 1
+                continue
+            prompt = build_prompt(word, meaning, en, scene, sense)
+            tasks.append({
+                "word": word, "key": word_key(word), "meaning": meaning, "index": idx,
+                "en": en, "zh": zh, "source": source, "scene": scene, "by": by,
+                "sense": sense, "prompt": prompt,
+            })
+
+    print("词条 %d，待生成 %d 张，已存在跳过 %d 张，并发 %d，最小间隔 %.1fs，库 %s" % (
+        len(order), len(tasks), skipped, args.concurrency, args.min_interval, args.db), flush=True)
+    if args.dry_run:
+        for t in tasks[:10]:
+            print("---", t["word"], t["index"], "\n" + t["prompt"])
+        return 0
+    if not tasks:
+        print("没有需要生成的图片。")
+        return 0
+
+    limiter = RateLimiter(args.min_interval)
+    stats = {"requests": 0, "ok": 0, "fail": 0}
+    lock = threading.Lock()
+    fatal = {"err": None}
+    started = time.time()
+
+    def work(t):
+        if fatal["err"]:
+            return
+        try:
+            raw = call_api(args.base_url, args.model, args.size, key, t["prompt"],
+                           args.timeout, args.max_retries, limiter, stats)
+            thumb = shrink_image(raw)
+            with lock:
+                con.execute(
+                    "INSERT OR IGNORE INTO images(word, word_raw, book, meaning, example_index, example_en, "
+                    "example_zh, example_sense, scene, source, prompt, prompt_version, model, size, mime, "
+                    "width, height, bytes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (t["key"], t["word"], args.book, t["meaning"], t["index"], t["en"], t["zh"], t["sense"],
+                     t["scene"], t["source"], t["prompt"], PROMPT_VERSION, args.model, args.size,
+                     "image/jpeg", THUMB_SIZE, THUMB_SIZE, sqlite3.Binary(thumb), int(time.time() * 1000)))
+                con.commit()
+                stats["ok"] += 1
+                done = stats["ok"] + stats["fail"]
+                print("[%d/%d] %s #%d ok %d bytes (%.1fs)" % (
+                    done, len(tasks), t["word"], t["index"], len(thumb), time.time() - started), flush=True)
+        except FatalError as e:
+            fatal["err"] = str(e)
+            print("FATAL:", e, flush=True)
+        except Exception as e:
+            with lock:
+                stats["fail"] += 1
+                print("[fail] %s #%d: %s" % (t["word"], t["index"], e), flush=True)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
+        futures = [pool.submit(work, t) for t in tasks]
+        for f in futures:
+            f.result()
+
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('generated_at', ?)", (str(int(time.time() * 1000)),))
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('generator', ?)", ("tools/gen-vocab-images.py",))
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('model', ?)", (args.model,))
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('size', ?)", (args.size,))
+    con.commit()
+    total = con.execute("SELECT COUNT(*) FROM images").fetchone()[0]
+    words = con.execute("SELECT COUNT(DISTINCT word) FROM images").fetchone()[0]
+    con.close()
+    print("完成：成功 %d，失败 %d，请求 %d，耗时 %.1fs；库内共 %d 张 / %d 词" % (
+        stats["ok"], stats["fail"], stats["requests"], time.time() - started, total, words), flush=True)
+    return 1 if fatal["err"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
