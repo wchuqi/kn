@@ -13,7 +13,9 @@
   - 断点续跑：已存在 (word, example_en, prompt_version) 的图直接跳过；
   - 限速：全局最小请求间隔 --min-interval 秒，并发 --concurrency 个请求；
   - 退避重试：429 / 5xx / 网络错误按 5s、15s、30s 重试；401/403 立即停止；
-  - 提示词与 Rust 端 build_prompt 保持一致（v4-multisense：释义 + 义项 + 例句 + 场景）。
+  - 提示词与 Rust 端 build_prompt 保持一致；预置库用 v5-scene：每张图按
+    `tools/vocab-scene-briefs.json` 里为该「单词 + 例句」单独设计的场景简述生成画面
+   （没有简述的例句才退回「释义 + 义项 + 例句 + 场景」通用模板）。
 """
 import argparse
 import base64
@@ -38,7 +40,8 @@ DEFAULT_DB = os.path.join(VOCAB_DIR, "images.db")
 DEFAULT_BASE_URL = "https://ai01.teleapi.top/draw-api/v1"
 DEFAULT_MODEL = "xiadeng-image-1"
 DEFAULT_SIZE = "1*1"
-PROMPT_VERSION = "v4-multisense"
+PROMPT_VERSION = "v5-scene"
+DEFAULT_BRIEFS = os.path.join(ROOT, "tools", "vocab-scene-briefs.json")
 THUMB_SIZE = 256
 THUMB_QUALITY = 78
 
@@ -67,7 +70,7 @@ def scene_hint(scene):
     return SCENE_HINTS.get(scene, scene)[:60]
 
 
-def build_prompt(word, meaning, example=None, scene=None, sense=None):
+def build_prompt(word, meaning, example=None, scene=None, sense=None, scene_brief=None):
     word = (word or "").strip()
     if isinstance(meaning, (list, tuple)):
         meaning = "；".join(str(x) for x in meaning)
@@ -78,6 +81,17 @@ def build_prompt(word, meaning, example=None, scene=None, sense=None):
     sense = " ".join((sense or "").split())[:120]
     hint = scene_hint(scene)
     sense_part = (" Sense: %s." % sense) if sense else ""
+    brief = " ".join((scene_brief or "").split())[:900]
+    if brief:
+        # 每个例句单独设计的画面：与 Rust 端 build_prompt 的 scene_brief 分支逐字一致。
+        example_part = (" Example sentence: %s%s" % (example, "" if example[-1:] in ".!?\"" else ".")) if example else ""
+        return (
+            'A bright, clear illustration for the English word "%s" in a square picture. '
+            "The word here means: %s.%s%s Scene to draw — %s Style: colorful digital illustration, "
+            "clean shapes, expressive faces, the main subjects fill the square frame, soft natural "
+            "lighting. Strictly no text, no letters, no numbers, no logos, no captions, no speech "
+            "bubbles, no watermark." % (word, meaning, sense_part, example_part, brief)
+        )
     if not example:
         return (
             'A vivid, memorable educational illustration for the English word "%s". Meaning: %s.%s '
@@ -143,6 +157,22 @@ def load_examples():
         return json.load(fh)
 
 
+def load_briefs(path):
+    """读取逐图场景简述：数组 [{word, example_en, sense, scene_brief}] → {(word_key, example_en): (brief, sense)}。"""
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    out = {}
+    for item in data if isinstance(data, list) else []:
+        word = item.get("word") or ""
+        en = item.get("example_en") or ""
+        brief = " ".join((item.get("scene_brief") or "").split())
+        if word and en and brief:
+            out[(word_key(word), en)] = (brief[:900], item.get("sense") or "")
+    return out
+
+
 def load_book(book_id):
     path = os.path.join(VOCAB_DIR, book_id + ".json")
     with open(path, encoding="utf-8") as fh:
@@ -194,6 +224,7 @@ CREATE TABLE IF NOT EXISTS images (
     example_sense TEXT NOT NULL DEFAULT '',
     scene TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT '',
+    scene_brief TEXT NOT NULL DEFAULT '',
     prompt TEXT NOT NULL,
     prompt_version TEXT NOT NULL,
     model TEXT NOT NULL,
@@ -213,6 +244,10 @@ def open_db(path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     con = sqlite3.connect(path, timeout=30, check_same_thread=False)
     con.executescript(SCHEMA)
+    cols = {row[1] for row in con.execute("PRAGMA table_info(images)")}
+    if "scene_brief" not in cols:
+        # 旧库（v4 及以前）没有逐图场景简述列：原地加列，默认空串，不影响已有图。
+        con.execute("ALTER TABLE images ADD COLUMN scene_brief TEXT NOT NULL DEFAULT ''")
     con.execute("PRAGMA journal_mode=DELETE")
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', '1')")
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('prompt_version', ?)", (PROMPT_VERSION,))
@@ -322,6 +357,12 @@ def main():
     ap.add_argument("--concurrency", type=int, default=2, help="并发请求数（建议 2–3）")
     ap.add_argument("--min-interval", type=float, default=2.0, help="两次请求开始之间的最小间隔秒数")
     ap.add_argument("--db", default=DEFAULT_DB)
+    ap.add_argument("--briefs", default=DEFAULT_BRIEFS,
+                    help="逐图场景简述 JSON（默认 tools/vocab-scene-briefs.json；传空串则全部走通用模板）")
+    ap.add_argument("--allow-missing-briefs", action="store_true",
+                    help="允许缺少场景简述的例句退回通用模板（默认缺一条就报错，保证预置图逐张设计）")
+    ap.add_argument("--prune-old-versions", action="store_true",
+                    help="生成完成后删掉旧提示词版本的图并 VACUUM（重建内嵌库时用）")
     ap.add_argument("--base-url", default=DEFAULT_BASE_URL)
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--size", default=DEFAULT_SIZE)
@@ -338,6 +379,7 @@ def main():
         return 2
 
     examples = load_examples()
+    briefs = load_briefs(args.briefs)
     if args.words:
         wanted = [w.strip() for w in args.words.split(",") if w.strip()]
         meaning_map = {}
@@ -355,6 +397,7 @@ def main():
         existing.add((row[0], row[1]))
 
     tasks = []
+    missing_briefs = []
     skipped = 0
     for word, meaning in order:
         rows = examples.get(word_key(word), [])
@@ -373,15 +416,23 @@ def main():
             if (word_key(word), en) in existing:
                 skipped += 1
                 continue
-            prompt = build_prompt(word, meaning, en, scene, sense)
+            brief_entry = briefs.get((word_key(word), en))
+            scene_brief = brief_entry[0] if brief_entry else ""
+            if not scene_brief:
+                missing_briefs.append((word, en))
+            prompt = build_prompt(word, meaning, en, scene, sense, scene_brief)
             tasks.append({
                 "word": word, "key": word_key(word), "meaning": meaning, "index": idx,
                 "en": en, "zh": zh, "source": source, "scene": scene, "by": by,
-                "sense": sense, "prompt": prompt,
+                "sense": sense, "scene_brief": scene_brief, "prompt": prompt,
             })
 
-    print("词条 %d，待生成 %d 张，已存在跳过 %d 张，并发 %d，最小间隔 %.1fs，库 %s" % (
-        len(order), len(tasks), skipped, args.concurrency, args.min_interval, args.db), flush=True)
+    print("词条 %d，待生成 %d 张，已存在跳过 %d 张，逐图场景简述 %d 条（缺 %d 条），并发 %d，最小间隔 %.1fs，库 %s" % (
+        len(order), len(tasks), skipped, len(briefs), len(missing_briefs), args.concurrency, args.min_interval, args.db), flush=True)
+    if missing_briefs and not args.allow_missing_briefs and PROMPT_VERSION == "v5-scene":
+        print("缺少逐图场景简述 %d 条，例如：%s" % (len(missing_briefs), missing_briefs[:5]), file=sys.stderr)
+        if not args.dry_run:
+            return 2
     if args.dry_run:
         for t in tasks[:10]:
             print("---", t["word"], t["index"], "\n" + t["prompt"])
@@ -406,10 +457,10 @@ def main():
             with lock:
                 con.execute(
                     "INSERT OR IGNORE INTO images(word, word_raw, book, meaning, example_index, example_en, "
-                    "example_zh, example_sense, scene, source, prompt, prompt_version, model, size, mime, "
-                    "width, height, bytes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "example_zh, example_sense, scene, source, scene_brief, prompt, prompt_version, model, size, mime, "
+                    "width, height, bytes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (t["key"], t["word"], args.book, t["meaning"], t["index"], t["en"], t["zh"], t["sense"],
-                     t["scene"], t["source"], t["prompt"], PROMPT_VERSION, args.model, args.size,
+                     t["scene"], t["source"], t["scene_brief"], t["prompt"], PROMPT_VERSION, args.model, args.size,
                      "image/jpeg", THUMB_SIZE, THUMB_SIZE, sqlite3.Binary(thumb), int(time.time() * 1000)))
                 con.commit()
                 stats["ok"] += 1
@@ -434,6 +485,10 @@ def main():
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('model', ?)", (args.model,))
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('size', ?)", (args.size,))
     con.commit()
+    if args.prune_old_versions:
+        con.execute("DELETE FROM images WHERE prompt_version != ?", (PROMPT_VERSION,))
+        con.commit()
+        con.execute("VACUUM")
     total = con.execute("SELECT COUNT(*) FROM images").fetchone()[0]
     words = con.execute("SELECT COUNT(DISTINCT word) FROM images").fetchone()[0]
     con.close()

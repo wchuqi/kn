@@ -14,12 +14,14 @@
  * 收起态的 44×44 图标按住拖动（位移 ≥4px）不会误触展开。
  * 离线预置配图库（PLAN §124）：不配生图 Key 时，预置库里的词（aged / attend）直接显示
  * 256×256 离线预置图，带 4 张缩略图条、预置配图 i/N 标注，点缩略图 / 「换一张」离线切换，
- * 点图放大、Esc 关闭；管理面板显示 399 张 / 100 词 / v4-multisense / 6.4 MB 并把内嵌库
+ * 点图放大、Esc 关闭；管理面板显示 399 张 / 100 词 / v5-scene / 7.0 MB 并把内嵌库
  * 落到本机 vocab/preset/。预置库里没有的词（beginning、argument）才回退：未配 Key 时提示
  * 「这个词没有离线预置图，且还没配置生图密钥」，配了 Key 后走本机假生图接口。
  * 单词配图（PLAN §120 生图回退）：请求只发往用户配置的接口，图片只缓存在本机
  * vocab/images/；一个单词对应一张图（不区分词本）：index.json 以归一化单词为键，接口
  * 返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图；同一单词在另一本词本里直接复用。
+ * 逐图场景简述（PLAN §134）：预置库 v5-scene 的 399 张图每张各有自己的 scene_brief 并写进
+ * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 399 条 prompt 两两不同。
  * 生图提示词带当前主例句、场景与词典义项（v3-sense）：旧版只按释义生成的 v1 图不再命中
  * 缓存、自动重生成并删旧文件；「换一句」到词典例句后「换一张」用新例句 + 义项重写提示词。
  *
@@ -36,6 +38,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright-core";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,6 +52,7 @@ const imagesDir = path.join(configDir, "vocab", "images");
 const indexFile = path.join(imagesDir, "index.json");
 const presetDir = path.join(configDir, "vocab", "preset");
 const presetDbFile = path.join(presetDir, "images.db");
+const embeddedPresetDb = path.join(root, "src-tauri", "assets", "vocab", "images.db");
 const presetCacheDir = path.join(presetDir, "cache");
 const readImageIndex = () => {
   try {
@@ -776,23 +780,72 @@ async function main() {
   }, 5000);
   const managerText = await innerText(vocabPage, ".kn-vocab-manager");
   check(
-    "管理面板「离线预置配图库」显示 399 张 / 100 词 / 1 套词本 / v4-multisense / 6.4 MB（生图区仅补充词）",
+    "管理面板「离线预置配图库」显示 399 张 / 100 词 / 1 套词本 / v5-scene / 7.0 MB（生图区仅补充词）",
     Boolean(presetStatsText) &&
       presetStatsText.includes("覆盖 1 套词本") &&
-      presetStatsText.includes("提示词版本 v4-multisense") &&
-      presetStatsText.includes("库体积 6.4 MB") &&
+      presetStatsText.includes("提示词版本 v5-scene") &&
+      presetStatsText.includes("库体积 7.0 MB") &&
       managerText.includes("单词配图（生图接口，仅补充词）") &&
       managerText.includes("离线预置图优先"),
     presetStatsText ?? "没读出来",
   );
   const cacheFiles = existsSync(presetCacheDir) ? readdirSync(presetCacheDir).filter((f) => f.endsWith(".jpg")) : [];
   check(
-    "内嵌预置库落到本机 vocab/preset/images.db（6,672,384 字节）并解出 JPEG 缓存",
+    "内嵌预置库落到本机 vocab/preset/images.db（与仓库内嵌库同为 7,331,840 字节）并解出 JPEG 缓存",
     existsSync(presetDbFile) &&
-      statSync(presetDbFile).size === 6_672_384 &&
+      statSync(presetDbFile).size === statSync(embeddedPresetDb).size &&
+      statSync(presetDbFile).size === 7331840 &&
       cacheFiles.length >= 2 &&
       existsSync(path.join(presetCacheDir, "1.jpg")),
     `${existsSync(presetDbFile) ? statSync(presetDbFile).size : 0} 字节 · ${cacheFiles.length} 张缓存`,
+  );
+  // 逐图场景简述（PLAN §134）：内嵌库的 399 张图每张各有自己的 scene_brief 且写进各自的 prompt，
+  // 同一单词的不同用例 prompt 互不相同（不再一套通用模板、不再几张图共用同一句）。
+  const presetDb = new DatabaseSync(embeddedPresetDb, { readOnly: true });
+  const presetPromptVersion = presetDb.prepare("SELECT value AS v FROM meta WHERE key = 'prompt_version'").get()?.v;
+  const presetCols = presetDb.prepare("SELECT name FROM pragma_table_info('images')").all().map((r) => r.name);
+  const presetImgStats = presetDb
+    .prepare("SELECT COUNT(*) AS images, COUNT(DISTINCT prompt) AS prompts, COUNT(DISTINCT scene_brief) AS briefs, SUM(CASE WHEN trim(scene_brief) <> '' AND instr(prompt, scene_brief) > 0 THEN 1 ELSE 0 END) AS embedded FROM images")
+    .get();
+  const agedRows = presetDb
+    .prepare("SELECT example_index, example_en, scene_brief, prompt FROM images WHERE word = 'aged' ORDER BY example_index, id")
+    .all();
+  const attendRows = presetDb
+    .prepare("SELECT example_index, example_en, scene_brief, prompt FROM images WHERE word = 'attend' ORDER BY example_index, id")
+    .all();
+  presetDb.close();
+  check(
+    "内嵌预置库 meta 记 prompt_version=v5-scene，images 表 21 列含 scene_brief；399 张图的 scene_brief 各不相同且都嵌在自己的 prompt 里",
+    presetPromptVersion === "v5-scene" &&
+      presetCols.length === 21 &&
+      presetCols.includes("scene_brief") &&
+      presetImgStats.images === 399 &&
+      presetImgStats.prompts === 399 &&
+      presetImgStats.briefs === 399 &&
+      presetImgStats.embedded === 399,
+    `meta ${presetPromptVersion} · ${presetCols.length} 列 · ${JSON.stringify(presetImgStats)}`,
+  );
+  const agedBriefOk =
+    agedRows.length === 4 &&
+    agedRows.every((r) => r.prompt.includes(r.scene_brief) && r.scene_brief.length > 120) &&
+    agedRows.some((r) => r.example_en === "He has two children, aged 4 and 1." && r.scene_brief.startsWith("A smiling father kneels on a play mat") && r.scene_brief.includes("toddler")) &&
+    agedRows.some((r) => r.example_en === "She's a middle-aged fat woman." && r.scene_brief.includes("kitchen")) &&
+    agedRows.some((r) => r.example_en === "She looks after her aged parents." && r.scene_brief.includes("aged parents"));
+  check(
+    "逐图简述按例句设计：aged 四张图分别写「游戏垫上的父亲和两个孩子」「厨房里盛汤的中年女人」「门口的一对夫妻与学龄孩子」「扶着年迈父母散步」",
+    agedBriefOk,
+    agedRows.map((r) => `${r.example_index}: ${r.scene_brief.slice(0, 42)}…`).join(" | "),
+  );
+  const attendBriefOk =
+    attendRows.length === 4 &&
+    attendRows.some((r) => /conference|Tokyo|suitcase|lan yard|lanyard/i.test(r.scene_brief)) &&
+    attendRows.some((r) => /auditorium|meeting|hundred/i.test(r.scene_brief)) &&
+    attendRows.some((r) => /school|children|father/i.test(r.scene_brief)) &&
+    attendRows.some((r) => /nurse|clinic|bandag/i.test(r.scene_brief));
+  check(
+    "attend 的四张图也各按自己的义项写简述（会议 / 礼堂听众 / 送孩子上学 / 护士照料）",
+    attendBriefOk,
+    attendRows.map((r) => `${r.example_index}: ${r.scene_brief.slice(0, 42)}…`).join(" | "),
   );
 
   // 搜索框过滤：输入「雅思」只剩雅思组，清空恢复 41 行。

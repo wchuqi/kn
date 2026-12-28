@@ -84,5 +84,5 @@ KN 对反向导入与 TSV 的适配：Sip 的 `to_csv` 用逗号，KN 导出用*
 
 ## KN 自有、非 Sip 来源
 
-- **离线预置配图库**（PLAN §124）：`src-tauri/src/vocab_preset.rs`、`src-tauri/assets/vocab/images.db`（内嵌 SQLite，399 张 / 100 个单词，`v4-multisense` 提示词）与 `tools/gen-vocab-images.py` 是 KN 自有的数据、生成脚本与渲染逻辑，**没有复制或改写任何 Sip 代码**（Sip 的生词卡不内嵌离线预置配图库，配图走生图接口的只有 §120 的 `vocab_image.rs`）。
-- `src-tauri/src/vocab_image.rs` 的 `build_prompt`（`v3-sense`）与 `tools/gen-vocab-images.py` 的同构模板（`v4-multisense`）同样是 KN 自有实现，生成脚本的提示词与它保持一致；它不来自 Sip。
+- **离线预置配图库**（PLAN §124 / §134）：`src-tauri/src/vocab_preset.rs`、`src-tauri/assets/vocab/images.db`（内嵌 SQLite，399 张 / 100 个单词，`v5-scene` 提示词，每张图自带一条逐图场景简述 `scene_brief`）、`tools/vocab-scene-briefs.json`（399 条简述，按单词 + 例句手写）与 `tools/gen-vocab-images.py` 是 KN 自有的数据、生成脚本与渲染逻辑，**没有复制或改写任何 Sip 代码**（Sip 的生词卡不内嵌离线预置配图库，配图走生图接口的只有 §120 的 `vocab_image.rs`）。
+- `src-tauri/src/vocab_image.rs` 的 `build_prompt`（`v3-sense`）与 `tools/gen-vocab-images.py` 的同构模板同样是 KN 自有实现，生成脚本的提示词与它保持一致（有逐图简述时以简述为画面主体）；它不来自 Sip。
