@@ -14,14 +14,14 @@
  * 收起态的 44×44 图标按住拖动（位移 ≥4px）不会误触展开。
  * 离线预置配图库（PLAN §124）：不配生图 Key 时，预置库里的词（aged / attend）直接显示
  * 256×256 离线预置图，带 4 张缩略图条、预置配图 i/N 标注，点缩略图 / 「换一张」离线切换，
- * 点图放大、Esc 关闭；管理面板显示 399 张 / 100 词 / v5-scene / 7.0 MB 并把内嵌库
- * 落到本机 vocab/preset/。预置库里没有的词（beginning、argument）才回退：未配 Key 时提示
+ * 点图放大、Esc 关闭；管理面板显示 497 张 / 125 词 / v5-scene / 8.8 MB 并把内嵌库
+ * 落到本机 vocab/preset/。预置库里没有的词（beginning、kubernetes）才回退：未配 Key 时提示
  * 「这个词没有离线预置图，且还没配置生图密钥」，配了 Key 后走本机假生图接口。
  * 单词配图（PLAN §120 生图回退）：请求只发往用户配置的接口，图片只缓存在本机
  * vocab/images/；一个单词对应一张图（不区分词本）：index.json 以归一化单词为键，接口
  * 返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图；同一单词在另一本词本里直接复用。
- * 逐图场景简述（PLAN §134）：预置库 v5-scene 的 399 张图每张各有自己的 scene_brief 并写进
- * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 399 条 prompt 两两不同。
+ * 逐图场景简述（PLAN §134）：预置库 v5-scene 的 497 张图每张各有自己的 scene_brief 并写进
+ * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 497 条 prompt 两两不同。
  * 生图提示词带当前主例句、场景与词典义项（v3-sense）：旧版只按释义生成的 v1 图不再命中
  * 缓存、自动重生成并删旧文件；「换一句」到词典例句后「换一张」用新例句 + 义项重写提示词。
  *
@@ -776,30 +776,30 @@ async function main() {
 
   const presetStatsText = await waitFor(async () => {
     const t = await innerText(vocabPage, "[data-preset-stats]");
-    return t.includes("399 张 / 100 个单词") ? t : null;
+    return t.includes("497 张 / 125 个单词") ? t : null;
   }, 5000);
   const managerText = await innerText(vocabPage, ".kn-vocab-manager");
   check(
-    "管理面板「离线预置配图库」显示 399 张 / 100 词 / 1 套词本 / v5-scene / 7.0 MB（生图区仅补充词）",
+    "管理面板「离线预置配图库」显示 497 张 / 125 词 / 1 套词本 / v5-scene / 8.8 MB（生图区仅补充词）",
     Boolean(presetStatsText) &&
       presetStatsText.includes("覆盖 1 套词本") &&
       presetStatsText.includes("提示词版本 v5-scene") &&
-      presetStatsText.includes("库体积 7.0 MB") &&
+      presetStatsText.includes("库体积 8.8 MB") &&
       managerText.includes("单词配图（生图接口，仅补充词）") &&
       managerText.includes("离线预置图优先"),
     presetStatsText ?? "没读出来",
   );
   const cacheFiles = existsSync(presetCacheDir) ? readdirSync(presetCacheDir).filter((f) => f.endsWith(".jpg")) : [];
   check(
-    "内嵌预置库落到本机 vocab/preset/images.db（与仓库内嵌库同为 7,331,840 字节）并解出 JPEG 缓存",
+    "内嵌预置库落到本机 vocab/preset/images.db（与仓库内嵌库同为 9,261,056 字节）并解出 JPEG 缓存",
     existsSync(presetDbFile) &&
       statSync(presetDbFile).size === statSync(embeddedPresetDb).size &&
-      statSync(presetDbFile).size === 7331840 &&
+      statSync(presetDbFile).size === 9261056 &&
       cacheFiles.length >= 2 &&
       existsSync(path.join(presetCacheDir, "1.jpg")),
     `${existsSync(presetDbFile) ? statSync(presetDbFile).size : 0} 字节 · ${cacheFiles.length} 张缓存`,
   );
-  // 逐图场景简述（PLAN §134）：内嵌库的 399 张图每张各有自己的 scene_brief 且写进各自的 prompt，
+  // 逐图场景简述（PLAN §134）：内嵌库的 497 张图每张各有自己的 scene_brief 且写进各自的 prompt，
   // 同一单词的不同用例 prompt 互不相同（不再一套通用模板、不再几张图共用同一句）。
   const presetDb = new DatabaseSync(embeddedPresetDb, { readOnly: true });
   const presetPromptVersion = presetDb.prepare("SELECT value AS v FROM meta WHERE key = 'prompt_version'").get()?.v;
@@ -813,16 +813,19 @@ async function main() {
   const attendRows = presetDb
     .prepare("SELECT example_index, example_en, scene_brief, prompt FROM images WHERE word = 'attend' ORDER BY example_index, id")
     .all();
+  const argumentRows = presetDb
+    .prepare("SELECT example_index, example_en, scene_brief, prompt FROM images WHERE word = 'argument' ORDER BY example_index, id")
+    .all();
   presetDb.close();
   check(
-    "内嵌预置库 meta 记 prompt_version=v5-scene，images 表 21 列含 scene_brief；399 张图的 scene_brief 各不相同且都嵌在自己的 prompt 里",
+    "内嵌预置库 meta 记 prompt_version=v5-scene，images 表 21 列含 scene_brief；497 张图的 scene_brief 各不相同且都嵌在自己的 prompt 里",
     presetPromptVersion === "v5-scene" &&
       presetCols.length === 21 &&
       presetCols.includes("scene_brief") &&
-      presetImgStats.images === 399 &&
-      presetImgStats.prompts === 399 &&
-      presetImgStats.briefs === 399 &&
-      presetImgStats.embedded === 399,
+      presetImgStats.images === 497 &&
+      presetImgStats.prompts === 497 &&
+      presetImgStats.briefs === 497 &&
+      presetImgStats.embedded === 497,
     `meta ${presetPromptVersion} · ${presetCols.length} 列 · ${JSON.stringify(presetImgStats)}`,
   );
   const agedBriefOk =
@@ -846,6 +849,18 @@ async function main() {
     "attend 的四张图也各按自己的义项写简述（会议 / 礼堂听众 / 送孩子上学 / 护士照料）",
     attendBriefOk,
     attendRows.map((r) => `${r.example_index}: ${r.scene_brief.slice(0, 42)}…`).join(" | "),
+  );
+  const argumentBriefOk =
+    argumentRows.length === 4 &&
+    argumentRows.every((r) => r.prompt.includes(r.scene_brief) && r.scene_brief.length > 120) &&
+    argumentRows.some((r) => r.example_en === "The argument ended in a fight." && /pub|bar|fight|pointing/i.test(r.scene_brief)) &&
+    argumentRows.some((r) => r.example_en === "Let's patch up our argument." && /park bench|quarrel|handshake|smiling/i.test(r.scene_brief)) &&
+    argumentRows.some((r) => r.example_en === "They had an argument about money." && /kitchen|bills|coins|calculator/i.test(r.scene_brief)) &&
+    argumentRows.some((r) => r.example_en === "There is a strong argument for lowering taxes." && /podium|parliament|chart|report/i.test(r.scene_brief));
+  check(
+    "第二批新增词 argument 的四张图也各按自己的例句写简述（酒吧争吵 / 公园和解 / 厨房账单 / 议会演讲）",
+    argumentBriefOk,
+    argumentRows.map((r) => `${r.example_index}: ${r.scene_brief.slice(0, 42)}…`).join(" | "),
   );
 
   // 搜索框过滤：输入「雅思」只剩雅思组，清空恢复 41 行。
@@ -1001,16 +1016,16 @@ async function main() {
   );
   check("state.json 里的词本设置也落盘", onDisk.settings?.dailyNew === 7);
 
-  // 旧版提示词（只按释义）生成的图不再命中缓存：预置一条 v1 的 argument 旧图，
-  // 导入含 argument 的自建词本后应自动按「释义 + 义项 + 例句 + 场景」重生成，并删掉旧文件。
+  // 旧版提示词（只按释义）生成的图不再命中缓存：预置一条 v1 的 vibrate 旧图，
+  // 导入含 vibrate 的自建词本后应自动按「释义 + 义项 + 例句 + 场景」重生成，并删掉旧文件。
   await settleImageRequests();
   await settleImageWrites();
   mkdirSync(imagesDir, { recursive: true });
-  const oldArgumentFile = "old-argument-v1.jpg";
-  writeFileSync(path.join(imagesDir, oldArgumentFile), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+  const oldVibrateFile = "old-vibrate-v1.jpg";
+  writeFileSync(path.join(imagesDir, oldVibrateFile), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
   const seededIndex = readImageIndex();
-  seededIndex.argument = {
-    file: oldArgumentFile,
+  seededIndex.vibrate = {
+    file: oldVibrateFile,
     meaning: "旧版只按释义生成的图",
     promptVersion: "v1",
     createdAt: 1,
@@ -1054,89 +1069,89 @@ async function main() {
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept.png") }).catch(() => undefined);
 
-  // 生图回退：预置库里没有的 argument 导入自建词本后走假生图接口，旧 v1 图被替换并删除。
+  // 生图回退：预置库里没有的 vibrate 导入自建词本后走假生图接口，旧 v1 图被替换并删除。
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
   await vocabPage.fill('input[aria-label="新词本名称"]', "配图回退");
-  await vocabPage.fill(".kn-vocab-textarea", "argument 争论");
+  await vocabPage.fill(".kn-vocab-textarea", "vibrate 震动");
   await vocabPage.click(".kn-vocab-btn.is-primary");
   const fallbackImported = await waitFor(async () => {
     const s = await snapshot(vocabPage);
     return s.custom.length === 3 ? s : null;
   });
-  check("再导入「配图回退」（1 词，argument 无离线预置图）", Boolean(fallbackImported) && fallbackImported.custom[2].count === 1, fallbackImported?.custom?.[2]?.name);
+  check("再导入「配图回退」（1 词，vibrate 无离线预置图）", Boolean(fallbackImported) && fallbackImported.custom[2].count === 1, fallbackImported?.custom?.[2]?.name);
   await settleImageRequests();
   await settleImageWrites();
-  const argumentMeaning = fallbackImported?.cards?.find((c) => c.word === "argument")?.meaning ?? "";
-  const argumentExample1 = "The argument ended in a fight.";
-  const argumentRequest = [...imageRequests].reverse().find((r) => String(r.body?.prompt ?? "").includes('"argument"'));
+  const vibrateMeaning = fallbackImported?.cards?.find((c) => c.word === "vibrate")?.meaning ?? "";
+  const vibrateExample1 = "Passengers became nervous when the plane began to vibrate.";
+  const vibrateRequest = [...imageRequests].reverse().find((r) => String(r.body?.prompt ?? "").includes('"vibrate"'));
   check(
     "配图回退请求发往配置的接口：带 Key、模型、尺寸与英文提示词",
-    Boolean(argumentRequest) &&
-      argumentRequest.auth === "Bearer test-key" &&
-      argumentRequest.body.model === "xiadeng-image-1" &&
-      argumentRequest.body.size === "1*1" &&
-      argumentRequest.body.response_format === "b64_json" &&
-      String(argumentRequest.body.prompt).includes('"argument"') &&
-      String(argumentRequest.body.prompt).includes(argumentMeaning.slice(0, 8)),
-    argumentRequest ? `${argumentRequest.body.model} · ${argumentRequest.body.size} · ${String(argumentRequest.body.prompt).slice(0, 60)}` : "没有请求",
+    Boolean(vibrateRequest) &&
+      vibrateRequest.auth === "Bearer test-key" &&
+      vibrateRequest.body.model === "xiadeng-image-1" &&
+      vibrateRequest.body.size === "1*1" &&
+      vibrateRequest.body.response_format === "b64_json" &&
+      String(vibrateRequest.body.prompt).includes('"vibrate"') &&
+      String(vibrateRequest.body.prompt).includes(vibrateMeaning.slice(0, 8)),
+    vibrateRequest ? `${vibrateRequest.body.model} · ${vibrateRequest.body.size} · ${String(vibrateRequest.body.prompt).slice(0, 60)}` : "没有请求",
   );
   check(
     "配图提示词带主例句与使用场景（不只是释义）",
-    Boolean(argumentRequest) &&
-      String(argumentRequest.body.prompt).includes(argumentExample1) &&
-      String(argumentRequest.body.prompt).includes("Usage scene: everyday life.") &&
-      String(argumentRequest.body.prompt).includes("Draw the concrete situation described by this example sentence"),
-    argumentRequest ? String(argumentRequest.body.prompt).slice(0, 140) : "没有请求",
+    Boolean(vibrateRequest) &&
+      String(vibrateRequest.body.prompt).includes(vibrateExample1) &&
+      String(vibrateRequest.body.prompt).includes("Usage scene: everyday life.") &&
+      String(vibrateRequest.body.prompt).includes("Draw the concrete situation described by this example sentence"),
+    vibrateRequest ? String(vibrateRequest.body.prompt).slice(0, 140) : "没有请求",
   );
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
   await vocabPage.waitForSelector(".kn-vocab-ex-en", { timeout: 8000 });
-  const argumentWord = (await currentWord(vocabPage)).trim();
-  const argumentEx = await innerText(vocabPage, ".kn-vocab-ex-en");
-  const argumentImg = await waitCardImage(vocabPage, 256, 12000);
+  const vibrateWord = (await currentWord(vocabPage)).trim();
+  const vibrateEx = await innerText(vocabPage, ".kn-vocab-ex-en");
+  const vibrateImg = await waitCardImage(vocabPage, 256, 12000);
   check(
-    "非预置词 argument 自动回退生图并在卡面显示（256×256，首条例句）",
-    argumentWord === "argument" && argumentEx === argumentExample1 && Boolean(argumentImg),
-    `${argumentWord} · ${argumentEx} · ${argumentImg ? `${argumentImg.natural}px` : "没出图"}`,
+    "非预置词 vibrate 自动回退生图并在卡面显示（256×256，首条例句）",
+    vibrateWord === "vibrate" && vibrateEx === vibrateExample1 && Boolean(vibrateImg),
+    `${vibrateWord} · ${vibrateEx} · ${vibrateImg ? `${vibrateImg.natural}px` : "没出图"}`,
   );
-  const argumentEntry = readImageIndex().argument;
-  const argumentFile = argumentEntry ? path.join(imagesDir, argumentEntry.file) : "";
-  const argumentBytes = argumentFile && existsSync(argumentFile) ? readFileSync(argumentFile) : Buffer.alloc(0);
-  const argumentJpeg = jpegSize(argumentBytes);
+  const vibrateEntry = readImageIndex().vibrate;
+  const vibrateFile = vibrateEntry ? path.join(imagesDir, vibrateEntry.file) : "";
+  const vibrateBytes = vibrateFile && existsSync(vibrateFile) ? readFileSync(vibrateFile) : Buffer.alloc(0);
+  const vibrateJpeg = jpegSize(vibrateBytes);
   check(
     "配图只缓存在本机 vocab/images/（index.json + 图片文件）",
     existsSync(indexFile) &&
       (await vocabPage.evaluate(() => document.querySelector(".kn-vocab-image-img")?.getAttribute("src") ?? "")).includes("asset.localhost"),
   );
   check(
-    "一个单词一张图：index.json 以单词 argument 为键，记录文件与释义（不是哈希）",
-    Boolean(argumentEntry) &&
-      typeof argumentEntry.file === "string" &&
-      argumentEntry.file.endsWith(".jpg") &&
-      argumentEntry.meaning === argumentMeaning &&
-      typeof argumentEntry.createdAt === "number" &&
+    "一个单词一张图：index.json 以单词 vibrate 为键，记录文件与释义（不是哈希）",
+    Boolean(vibrateEntry) &&
+      typeof vibrateEntry.file === "string" &&
+      vibrateEntry.file.endsWith(".jpg") &&
+      vibrateEntry.meaning === vibrateMeaning &&
+      typeof vibrateEntry.createdAt === "number" &&
       !Object.keys(readImageIndex()).some((k) => /^[0-9a-f]{16}$/.test(k)),
-    argumentEntry ? `${argumentEntry.file} · ${argumentEntry.meaning}` : "没有 argument 条目",
+    vibrateEntry ? `${vibrateEntry.file} · ${vibrateEntry.meaning}` : "没有 vibrate 条目",
   );
   check(
     "index.json 记录生成时的例句、场景与提示词版本，旧版 v1 图被替换并删除",
-    Boolean(argumentEntry) &&
-      argumentEntry.example === argumentExample1 &&
-      argumentEntry.scene === "日常" &&
-      argumentEntry.promptVersion === "v3-sense" &&
-      !existsSync(path.join(imagesDir, oldArgumentFile)),
-    argumentEntry ? `${argumentEntry.scene} · ${argumentEntry.promptVersion} · ${argumentEntry.example}` : "没有 argument 条目",
+    Boolean(vibrateEntry) &&
+      vibrateEntry.example === vibrateExample1 &&
+      vibrateEntry.scene === "日常" &&
+      vibrateEntry.promptVersion === "v3-sense" &&
+      !existsSync(path.join(imagesDir, oldVibrateFile)),
+    vibrateEntry ? `${vibrateEntry.scene} · ${vibrateEntry.promptVersion} · ${vibrateEntry.example}` : "没有 vibrate 条目",
   );
   check(
     "接口返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图（< 40 KB）",
-    argumentBytes.length > 0 &&
-      argumentBytes[0] === 0xff &&
-      argumentBytes[1] === 0xd8 &&
-      argumentJpeg?.width === 256 &&
-      argumentJpeg?.height === 256 &&
-      argumentBytes.length < 40_000,
-    `${argumentBytes.length} 字节 · ${argumentJpeg ? `${argumentJpeg.width}×${argumentJpeg.height}` : "不是 JPEG"}`,
+    vibrateBytes.length > 0 &&
+      vibrateBytes[0] === 0xff &&
+      vibrateBytes[1] === 0xd8 &&
+      vibrateJpeg?.width === 256 &&
+      vibrateJpeg?.height === 256 &&
+      vibrateBytes.length < 40_000,
+    `${vibrateBytes.length} 字节 · ${vibrateJpeg ? `${vibrateJpeg.width}×${vibrateJpeg.height}` : "不是 JPEG"}`,
   );
   await vocabPage.click(".kn-vocab-image-open");
   await vocabPage.waitForSelector(".kn-vocab-lightbox", { timeout: 5000 });
@@ -1145,20 +1160,20 @@ async function main() {
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
   check("Esc 关闭配图预览（不收起小窗）", (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0 && (await vocabPage.locator(".kn-vocab.is-collapsed").count()) === 0);
 
-  // 换一句到第 4 条例句（词典例句，带义项 n. 争论, 争吵），再「换一张」：提示词改用当前显示的例句 + 义项。
-  const argumentExample4 = "They had an argument about money.";
-  for (const expected of ["2/5", "3/5", "4/5"]) {
+  // 换一句到第 4 条例句（词典例句，带义项 v. 振动, 颤动, 震动），再「换一张」：提示词改用当前显示的例句 + 义项。
+  const vibrateExample4 = "My phone vibrated in my pocket.";
+  for (const expected of ["2/4", "3/4", "4/4"]) {
     await vocabPage.click(".kn-vocab-ex-next");
     await waitFor(async () => (await innerText(vocabPage, ".kn-vocab-ex-index")) === expected, 4000);
   }
   const exFourth = await waitFor(async () => {
     const t = await innerText(vocabPage, ".kn-vocab-ex-en");
-    return t === argumentExample4 ? t : null;
+    return t === vibrateExample4 ? t : null;
   }, 4000);
   const exSense = await innerText(vocabPage, ".kn-vocab-ex-sense");
   check(
-    "连点「换一句」到词典例句（4/5，带义项 n. 争论, 争吵）",
-    Boolean(exFourth) && (await innerText(vocabPage, ".kn-vocab-ex-index")) === "4/5" && exSense.includes("n. 争论, 争吵"),
+    "连点「换一句」到词典例句（4/4，带义项 v. 振动, 颤动, 震动）",
+    Boolean(exFourth) && (await innerText(vocabPage, ".kn-vocab-ex-index")) === "4/4" && exSense.includes("v. 振动, 颤动, 震动"),
     `${exFourth ?? "没换到"} · ${exSense}`,
   );
   await settleImageRequests();
@@ -1175,60 +1190,60 @@ async function main() {
   const refreshRequest = [...imageRequests]
     .slice(beforeRefresh)
     .reverse()
-    .find((r) => String(r.body?.prompt ?? "").includes('"argument"'));
+    .find((r) => String(r.body?.prompt ?? "").includes('"vibrate"'));
   check(
     "「换一张」用当前显示的词典例句与义项重写提示词",
     Boolean(refreshRequest) &&
-      String(refreshRequest.body.prompt).includes(argumentExample4) &&
+      String(refreshRequest.body.prompt).includes(vibrateExample4) &&
       String(refreshRequest.body.prompt).includes("Usage scene: a dictionary example.") &&
-      String(refreshRequest.body.prompt).includes("Sense: n. 争论, 争吵.") &&
-      !String(refreshRequest.body.prompt).includes(argumentExample1),
+      String(refreshRequest.body.prompt).includes("Sense: v. 振动, 颤动, 震动.") &&
+      !String(refreshRequest.body.prompt).includes(vibrateExample1),
     refreshRequest ? String(refreshRequest.body.prompt).slice(0, 160) : "没有请求",
   );
-  const refreshedEntry = readImageIndex().argument;
+  const refreshedEntry = readImageIndex().vibrate;
   check(
-    "「换一张」替换该单词的图：index.json 键数不变、argument 指向新文件且旧文件被删",
+    "「换一张」替换该单词的图：index.json 键数不变、vibrate 指向新文件且旧文件被删",
     Boolean(refreshedEntry) &&
-      refreshedEntry.file !== argumentEntry?.file &&
-      refreshedEntry.example === argumentExample4 &&
+      refreshedEntry.file !== vibrateEntry?.file &&
+      refreshedEntry.example === vibrateExample4 &&
       refreshedEntry.scene === "词典例句" &&
-      refreshedEntry.sense === "n. 争论, 争吵" &&
+      refreshedEntry.sense === "v. 振动, 颤动, 震动" &&
       refreshedEntry.promptVersion === "v3-sense" &&
       Object.keys(readImageIndex()).length === keysBeforeRefresh &&
       existsSync(path.join(imagesDir, refreshedEntry.file)) &&
-      !existsSync(argumentFile),
-    `${argumentEntry?.file} → ${refreshedEntry?.file} · 键数 ${keysBeforeRefresh}`,
+      !existsSync(vibrateFile),
+    `${vibrateEntry?.file} → ${refreshedEntry?.file} · 键数 ${keysBeforeRefresh}`,
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept.png") }).catch(() => undefined);
   await settleImageRequests();
   await settleImageWrites();
 
-  // 一个单词一张图（不区分词本）：另一本词本里的 argument（释义不同）直接复用同一张图，不再请求接口。
+  // 一个单词一张图（不区分词本）：另一本词本里的 vibrate（释义不同）直接复用同一张图，不再请求接口。
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
   await vocabPage.fill('input[aria-label="新词本名称"]', "配图复用");
-  await vocabPage.fill(".kn-vocab-textarea", "argument 论点（另一本词本）");
+  await vocabPage.fill(".kn-vocab-textarea", "vibrate 振动（另一本词本）");
   await vocabPage.click(".kn-vocab-btn.is-primary");
   const reuseImported = await waitFor(async () => {
     const s = await snapshot(vocabPage);
     return s.custom.length === 4 ? s : null;
   });
-  check("再导入「配图复用」（1 词，argument 释义不同）", Boolean(reuseImported) && reuseImported.custom[3].count === 1, reuseImported?.custom?.[3]?.name);
+  check("再导入「配图复用」（1 词，vibrate 释义不同）", Boolean(reuseImported) && reuseImported.custom[3].count === 1, reuseImported?.custom?.[3]?.name);
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
   const reuseWord = (await currentWord(vocabPage)).trim();
-  const reuseMeaning = reuseImported?.cards?.find((c) => c.word === "argument")?.meaning ?? "";
+  const reuseMeaning = reuseImported?.cards?.find((c) => c.word === "vibrate")?.meaning ?? "";
   const reuseImage = await waitCardImage(vocabPage, 256, 8000);
   await settleImageRequests();
   await settleImageWrites();
   check(
-    "同一单词跨词本复用同一张图：不重复请求接口、index.json 键数与 argument 文件都不变",
-    reuseWord === "argument" &&
+    "同一单词跨词本复用同一张图：不重复请求接口、index.json 键数与 vibrate 文件都不变",
+    reuseWord === "vibrate" &&
       reuseMeaning.includes("另一本词本") &&
       Boolean(reuseImage) &&
       imageRequests.length === beforeRefresh + 1 &&
       Object.keys(readImageIndex()).length === keysBeforeRefresh &&
-      readImageIndex().argument?.file === refreshedEntry?.file,
+      readImageIndex().vibrate?.file === refreshedEntry?.file,
     `${reuseWord} · ${reuseMeaning} · 请求总数 ${imageRequests.length}`,
   );
 
