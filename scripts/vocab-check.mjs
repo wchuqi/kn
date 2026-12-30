@@ -138,7 +138,7 @@ check("controller 暴露 openVocabWindow 调试口", controller.includes("openVo
 check("VocabWindow 用 Esc 一键收起", vocabWindow.includes('event.key === "Escape"'));
 check("VocabWindow 收起为 44×44 小图标", vocabWindow.includes("const DOT = { width: 44, height: 44 }") && vocabWindow.includes("kn-vocab-dot"));
 check("VocabWindow 点小图标恢复 380×560", vocabWindow.includes("const WIDE = { width: 380, height: 560 }") && vocabWindow.includes("setSize(new LogicalSize"));
-check("VocabWindow 空格显示释义、数字 1–4 评分", vocabWindow.includes('event.key === " "') && vocabWindow.includes("Number(event.key)") && vocabWindow.includes("grade >= 1 && grade <= 4"));
+check("VocabWindow 空格不再揭示释义、数字 1–4 评分", vocabWindow.includes('event.key === " "') && !vocabWindow.includes("setRevealed") && vocabWindow.includes("Number(event.key)") && vocabWindow.includes("grade >= 1 && grade <= 4"));
 check("VocabWindow 有词本管理 / 粘贴导入 / 文件导入 / 每日新词设置", vocabWindow.includes("vocabImport") && vocabWindow.includes("openDialog") && vocabWindow.includes("kn-vocab-daily"));
 check("VocabWindow 按 category 分组并有搜索框", vocabWindow.includes("b.category") && vocabWindow.includes("kn-vocab-book-group") && vocabWindow.includes('aria-label="搜索词本"'));
 check("VocabBook 带 category 字段", vocabLib.includes("category: string"));
@@ -644,6 +644,50 @@ check("vocab-accept.mjs 有发音真窗口断言（喇叭按钮、vocab_speak �
   vocabAccept.includes("朗读单词") && vocabAccept.includes('invoke("vocab_speak"') && vocabAccept.includes("speechAccent"));
 check("README 与 PLAN 有 §136 单词发音说明（SAPI 离线 / 美式优先回退 / 喇叭按钮 / 口音设置）",
   readme.includes("单词发音") && readme.includes("Zira") && readme.includes("喇叭按钮") && /## 136\./.test(plan) && plan.includes("vocab_speech.rs"));
+
+/* ── §138 释义常显：不再点击或按空格揭示 ── */
+check("VocabWindow 释义区是常显 div，没有 revealed / is-open / 提示文案 / 眼睛图标",
+  vocabWindow.includes('<div className="kn-vocab-meaning" aria-label="释义">') &&
+    vocabWindow.includes("kn-vocab-meaning-full") &&
+    !vocabWindow.includes("revealed") &&
+    !vocabWindow.includes("setRevealed") &&
+    !vocabWindow.includes("is-open") &&
+    !vocabWindow.includes("kn-vocab-meaning-hint") &&
+    !vocabWindow.includes("点击或空格显示释义") &&
+    !vocabWindow.includes("先显示释义，再选这个评分") &&
+    !vocabWindow.includes('name="eye"'),
+);
+check("VocabWindow 评分不再被揭示状态门控（1–4 随时可评）",
+  !vocabWindow.includes("gated") && vocabWindow.includes("disabled={busy}") && /disabled=\{busy\}/.test(vocabWindow),
+);
+check("vocab.css 去掉 is-open 与 meaning-hint 样式，释义框 cursor 改 default",
+  !vocabCss.includes(".kn-vocab-meaning.is-open") &&
+    !vocabCss.includes(".kn-vocab-meaning-hint") &&
+    /\.kn-vocab-meaning \{[^}]*cursor: default;/.test(vocabCss),
+);
+check("vocab-accept 覆盖释义常显真窗口验收（首屏即见释义/义项、空格不再改变释义、评分直接可用）",
+  vocabAccept.includes("首屏不点任何地方，释义区已经直接显示中文释义与当前义项") &&
+    vocabAccept.includes("空格不再揭示释义（释义区没有 is-open / 提示节点，释义仍然显示）") &&
+    vocabAccept.includes("词卡释义区是常显 div（不是可点击折叠的按钮）") &&
+    vocabAccept.includes("释义常显真窗口首屏") &&
+    vocabAccept.includes("四个评分按钮全部可用"),
+);
+check("README 与 PLAN 有 §138 释义常显说明（默认直接显示、空格不再揭示、评分不再门控）",
+  readme.includes("默认直接显示") &&
+    readme.includes("中文释义") &&
+    readme.includes("不再需要先点释义区或按空格") &&
+    /^## 138\./m.test(plan) &&
+    plan.includes("释义常显") &&
+    plan.includes("revealed") &&
+    plan.includes("gated"),
+);
+check("vocab 其它真窗口脚本不再依赖 .kn-vocab-meaning.is-open（apkg / anki / reverse）",
+  [
+    read("scripts/vocab-apkg-accept.mjs"),
+    read("scripts/vocab-anki-accept.mjs"),
+    read("scripts/vocab-reverse-accept.mjs"),
+  ].every((src) => !src.includes(".kn-vocab-meaning.is-open")),
+);
 
 console.log(`\nvocab-check：通过 ${passed}/${passed + failed}`);
 process.exit(failed === 0 ? 0 : 1);

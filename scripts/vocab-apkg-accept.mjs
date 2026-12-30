@@ -286,7 +286,10 @@ async function main() {
   const secondWord = (await innerText(vocabPage, ".kn-vocab-word")).trim();
   check("出现第二张新卡", secondWord.length > 0 && secondWord !== firstWord, secondWord);
   await vocabPage.click(".kn-vocab-meaning");
-  await waitFor(() => vocabPage.locator(".kn-vocab-meaning.is-open").count().then((n) => n > 0), 5000);
+  await waitFor(
+    () => vocabPage.locator(".kn-vocab-meaning-full").first().innerText().then((t) => t.trim().length > 0).catch(() => false),
+    5000,
+  );
   await vocabPage.click(".kn-vocab-grade.grade-3");
   const learnedTwo = await waitFor(async () => {
     const s = await snapshot(vocabPage);

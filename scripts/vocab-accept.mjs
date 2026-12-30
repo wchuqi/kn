@@ -1,6 +1,6 @@
 /**
  * 摸鱼背单词（PLAN §113）真窗口验收：
- * 主窗口「更多 → 摸鱼背单词」打开独立小窗 → 单词卡 / 显示释义 / 评分写进本地状态 →
+ * 主窗口「更多 → 摸鱼背单词」打开独立小窗 → 单词卡 / 中文释义默认直接显示 / 评分写进本地状态 →
  * 一键缩成 44×44 小图标、点图标恢复 → 词本管理：41 套预置词本分 14 组、搜索过滤、
  * 切预置词本（牛津 3000 / 雅思 7000）、粘贴导入自建词本、改每日新词 →
  * 检查全程没有外部网络请求、状态只落在本机配置目录。
@@ -411,7 +411,7 @@ async function main() {
   );
   check("默认每日新词 20、目标保留率 0.9", snap0.settings.dailyNew === 20 && snap0.settings.targetRetention === 0.9);
 
-  // 第一张卡：显示释义、评分「良好」→ 进学习队列、newToday +1。
+  // 第一张卡：释义常显、评分「良好」→ 进学习队列、newToday +1。
   const firstWord = (await currentWord(vocabPage)).trim();
   check("显示当前单词", firstWord.length > 0, firstWord);
   // 真人例句库（PLAN §118）：首词 aged 的例句来自本机内嵌 gzip，卡面直接显示并与释义独立。
@@ -469,11 +469,33 @@ async function main() {
     Boolean(agedPreset) && agedPreset.thumbs === 4 && agedPreset.note.startsWith("预置配图 1/4 · 日常"),
     agedPreset ? `${agedPreset.thumbs} 张 · ${agedPreset.note}` : "没有缩略图条",
   );
+  // 释义常显真窗口首屏（PLAN §138）：不点击 — 不按空格，释义区已经直接显示中文释义与当前例句的义项，
+  // 没有「点击或空格显示释义」提示 / 眼睛图标 / is-open 状态，也不是可点击折叠的按钮。
+  const firstMeaning = await innerText(vocabPage, ".kn-vocab-meaning-full");
+  const firstSense = await innerText(vocabPage, ".kn-vocab-meaning-sense");
+  const firstHintCount = await vocabPage.locator(".kn-vocab-meaning-hint").count();
   check(
-    "未揭示释义时例句已经可见，且例句区不被释义区包含",
-    (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 0 &&
-      (await vocabPage.locator(".kn-vocab-meaning .kn-vocab-examples").count()) === 0 &&
-      (await vocabPage.locator(".kn-vocab-body > .kn-vocab-examples").count()) === 1,
+    "首屏不点任何地方，释义区已经直接显示中文释义与当前义项，没有「点击或空格显示释义」提示",
+    (await vocabPage.locator(".kn-vocab-meaning").count()) === 1 &&
+      firstMeaning.length > 0 &&
+      firstSense.length > 0 &&
+      firstHintCount === 0 &&
+      (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-meaning button").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-meaning svg").count()) === 0,
+    `${firstSense} · ${firstMeaning.slice(0, 30)}`,
+  );
+  const gradesDisabledFirst = await vocabPage.locator(".kn-vocab-grade:disabled").count();
+  check(
+    "释义常显后评分不被揭示状态门控：首屏四个评分按钮全部可用",
+    (await vocabPage.locator(".kn-vocab-grade").count()) === 4 && gradesDisabledFirst === 0,
+    `disabled=${gradesDisabledFirst}`,
+  );
+  check(
+    "例句与释义独立：未做任何揭示操作时例句已经可见，且例句区不被释义区包含",
+    (await vocabPage.locator(".kn-vocab-meaning .kn-vocab-examples").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-body > .kn-vocab-examples").count()) === 1 &&
+      (await vocabPage.locator(".kn-vocab-body > .kn-vocab-meaning").count()) === 1,
   );
 
   // 「换一句」先切到第 2 句（middle-aged，2/4），配图按例句跟着切到第 2 张。
@@ -694,16 +716,19 @@ async function main() {
   await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
   await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
 
-  // 释义区显示当前例句的义项（配图、例句、义项 / 释义联动）：当前是第 4 句「年老的」，
-  // 点开释义后先显示该义项，再显示完整中文释义。
-  await vocabPage.click(".kn-vocab-meaning");
-  const meaningOpen = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
+  // 释义区常显当前例句的义项（配图、例句、义项 / 释义联动）：当前是第 4 句「年老的」，
+  // 不点击也直接显示该义项，再显示完整中文释义；释义区本身是常显 div，不是可点击折叠的按钮。
+  const meaningCount = await vocabPage.locator(".kn-vocab-meaning").count();
+  const meaningTagName = await vocabPage.locator(".kn-vocab-meaning").evaluate((el) => el.tagName);
   const meaningSense = await innerText(vocabPage, ".kn-vocab-meaning-sense");
   const meaningFull = await innerText(vocabPage, ".kn-vocab-meaning-full");
   check(
-    "点击释义区显示中文释义，义项区先显示当前例句的义项“adj. 年老的, 年迈的, 高龄的”",
-    meaningOpen === 1 && meaningSense === "adj. 年老的, 年迈的, 高龄的" && meaningFull.includes("年老的"),
-    `${meaningSense || "（没显示义项）"} · ${meaningFull.slice(0, 40)}`,
+    "词卡释义区是常显 div（不是可点击折叠的按钮），当前例句义项“adj. 年老的, 年迈的, 高龄的”直接可见",
+    meaningCount === 1 &&
+      meaningTagName === "DIV" &&
+      meaningSense === "adj. 年老的, 年迈的, 高龄的" &&
+      meaningFull.includes("年老的"),
+    `${meaningTagName} · ${meaningSense || "（没显示义项）"} · ${meaningFull.slice(0, 40)}`,
   );
 
   // 「换一句」回到第 1 句（1/4）：图跟随回第 1 张（日常），义项区跟着变成合并后的义项。
@@ -723,12 +748,12 @@ async function main() {
       backTo1Sense === "adj. 年龄为, 时年",
     `${backTo1Index} · ${backTo1Note} · ${backTo1Sense}`,
   );
-  // 第 2 句（middle-aged）没有义项：释义区虽已展开，义项区不再显示上一条的义项。
+  // 第 2 句（middle-aged）没有义项：释义区仍然常显，义项区不再显示上一条的义项。
   await vocabPage.click(".kn-vocab-ex-next");
   await waitFor(async () => (await innerText(vocabPage, ".kn-vocab-ex-en")) === "She's a middle-aged fat woman.", 4000);
   check(
     "例句没有义项时释义区不残留上一条的义项（.kn-vocab-meaning-sense 消失）",
-    (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 1 &&
+    (await vocabPage.locator(".kn-vocab-meaning").count()) === 1 &&
       (await vocabPage.locator(".kn-vocab-meaning-sense").count()) === 0 &&
       (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/4",
     `义项节点 ${await vocabPage.locator(".kn-vocab-meaning-sense").count()} 个`,
@@ -956,12 +981,23 @@ async function main() {
     return Math.abs(s.w - 380) <= 2 && Math.abs(s.h - 560) <= 2 ? s : null;
   }, 5000);
 
-  // 键盘背词：空格翻释义，数字 3 评分下一张。
+  // 键盘背词：释义常显（空格不再揭示、也不再改变释义显示），数字 3 评分下一张。
   const secondWord = (await currentWord(vocabPage)).trim();
+  const meaningBeforeSpace = await innerText(vocabPage, ".kn-vocab-meaning-full");
   await vocabPage.keyboard.press(" ");
   await sleep(200);
-  const revealedBySpace = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
-  check("空格键显示释义", revealedBySpace === 1 && Boolean(secondWord), secondWord);
+  const meaningAfterSpace = await innerText(vocabPage, ".kn-vocab-meaning-full");
+  const spaceIsOpen = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
+  const spaceHint = await vocabPage.locator(".kn-vocab-meaning-hint").count();
+  check(
+    "空格不再揭示释义（释义区没有 is-open / 提示节点，释义仍然显示）",
+    Boolean(secondWord) &&
+      spaceIsOpen === 0 &&
+      spaceHint === 0 &&
+      meaningBeforeSpace.length > 0 &&
+      meaningAfterSpace === meaningBeforeSpace,
+    `${secondWord} · ${meaningBeforeSpace.slice(0, 30)}`,
+  );
   await vocabPage.keyboard.press("3");
   const afterKey = await waitFor(async () => {
     const s = await snapshot(vocabPage);

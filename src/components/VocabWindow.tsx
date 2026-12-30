@@ -103,7 +103,6 @@ function presetForExample(list: PresetImage[], en: string | null | undefined, se
 export default function VocabWindow() {
   const [snap, setSnap] = useState<VocabSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [showManager, setShowManager] = useState(false);
@@ -238,11 +237,8 @@ export default function VocabWindow() {
     (b) => b.id === snap?.activeBook,
   );
 
-  // 切到下一张卡（或浏览到另一个词）时把答案翻回背面。
+  // 切到下一张卡（或浏览到另一个词）时只换当前键；释义常显，不需要再翻回背面。
   const currentKey = shown ? `${shown.book}:${shown.word}` : "";
-  useEffect(() => {
-    setRevealed(false);
-  }, [currentKey]);
 
   // 单词发音（PLAN §136）：Windows 离线 SAPI，美式优先。切词 / 收起 / 关闭时打断上一词。
   const [speechState, setSpeechState] = useState<
@@ -495,7 +491,6 @@ export default function VocabWindow() {
 
   const rate = (grade: number) => {
     if (!shown || !snap || busy) return;
-    if (!revealed && grade !== 1) return;
     // 评分作用在当前显示的词上；评完回到学习队列队首。
     setBrowsing({ key: "", index: -1 });
     void run(() => vocabRate(shown.book, shown.word, grade)).catch(() => undefined);
@@ -545,8 +540,8 @@ export default function VocabWindow() {
         return;
       }
       if (event.key === " ") {
+        // 释义常显示，空格不再承担揭示作用；只拦掉滚动 / 触发聚焦按钮。
         event.preventDefault();
-        if (shown) setRevealed(true);
         return;
       }
       const grade = Number(event.key);
@@ -962,29 +957,14 @@ export default function VocabWindow() {
                     </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className={`kn-vocab-meaning${revealed ? " is-open" : ""}`}
-                  onClick={() => setRevealed(true)}
-                  aria-label={revealed ? "释义" : "显示释义"}
-                  title={revealed ? undefined : "点击或按空格显示释义"}
-                >
-                  {revealed ? (
-                    <>
-                      {example?.sense ? (
-                        <span className="kn-vocab-meaning-sense">{shownSense}</span>
-                      ) : null}
-                      <span className="kn-vocab-meaning-full">
-                        {shown.meaning || "（这个词本没有释义）"}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="kn-vocab-meaning-hint">
-                      <Icon name="eye" size={13} />
-                      点击或空格显示释义
-                    </span>
-                  )}
-                </button>
+                <div className="kn-vocab-meaning" aria-label="释义">
+                  {example?.sense ? (
+                    <span className="kn-vocab-meaning-sense">{shownSense}</span>
+                  ) : null}
+                  <span className="kn-vocab-meaning-full">
+                    {shown.meaning || "（这个词本没有释义）"}
+                  </span>
+                </div>
                 <div className="kn-vocab-examples" aria-label="真人例句">
                   {examples.list === null ? (
                     <div className="kn-vocab-examples-state is-loading">正在读取例句…</div>
@@ -1055,14 +1035,13 @@ export default function VocabWindow() {
             <div className="kn-vocab-grades">
               {[1, 2, 3, 4].map((grade) => {
                 const label = GRADE_LABEL[grade];
-                const gated = !revealed && grade !== 1;
                 return (
                   <button
                     key={grade}
                     type="button"
                     className={`kn-vocab-grade grade-${grade}`}
-                    disabled={busy || gated}
-                    title={gated ? "先显示释义，再选这个评分" : `${label.name}：下次约 ${label.hint}`}
+                    disabled={busy}
+                    title={`${label.name}：下次约 ${label.hint}`}
                     onClick={() => rate(grade)}
                   >
                     <span>{label.name}</span>
