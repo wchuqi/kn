@@ -522,5 +522,94 @@ check(
     plan.includes("startResizeDragging"),
 );
 
+/* ── 全屏与配图自适应（PLAN §137）：右上角全屏按钮、系统全屏铺满桌面、1:1 配图按剩余空间放大 ── */
+check(
+  "capabilities 放行 core:window:allow-set-fullscreen（is-fullscreen 由 core:window:default 提供）",
+  read("src-tauri/capabilities/default.json").includes('"core:window:allow-set-fullscreen"'),
+);
+check(
+  "VocabWindow 全屏状态与系统全屏 API：setFullscreen(true/false)、fullscreenBusyRef 防重入",
+  vocabWindow.includes("const [fullscreen, setFullscreen] = useState(false);") &&
+    vocabWindow.includes("const fullscreenBusyRef = useRef(false);") &&
+    vocabWindow.includes("getCurrentWindow().setFullscreen(true)") &&
+    vocabWindow.includes("getCurrentWindow().setFullscreen(false)") &&
+    vocabWindow.includes("const exitFullscreen = async () =>") &&
+    vocabWindow.includes("const toggleFullscreen = async () =>"),
+);
+check(
+  "右上角全屏按钮在「词本与设置」与「收起」之间：aria-label 全屏/退出全屏、aria-pressed、maximize/restore 图标",
+  (() => {
+    const iLib = vocabWindow.indexOf('aria-label={showManager ? "返回背单词" : "词本与设置"}');
+    const iFs = vocabWindow.indexOf('aria-label={fullscreen ? "退出全屏" : "全屏"}');
+    const iMinus = vocabWindow.indexOf('aria-label="隐藏成小图标"');
+    return (
+      iLib >= 0 &&
+      iFs > iLib &&
+      iMinus > iFs &&
+      vocabWindow.includes('title={fullscreen ? "退出全屏（Esc）" : "全屏"}') &&
+      vocabWindow.includes("aria-pressed={fullscreen}") &&
+      vocabWindow.includes('name={fullscreen ? "restore" : "maximize"}') &&
+      vocabWindow.includes("void toggleFullscreen()")
+    );
+  })(),
+);
+check(
+  "全屏交互：Esc 先退出全屏（不收起）、全屏里点「—」先退出全屏再缩成小图标、全屏隐藏 8 向缩放手柄",
+  vocabWindow.includes('if (fullscreen && event.key === "Escape")') &&
+    vocabWindow.includes("void exitFullscreen();") &&
+    vocabWindow.includes("if (fullscreen) {") &&
+    vocabWindow.includes("setCollapsed(true);") &&
+    vocabWindow.includes("return applySize(DOT);") &&
+    vocabWindow.includes("{!zoom && !fullscreen ? (") &&
+    vocabWindow.includes("${fullscreen ? \" is-fullscreen\" : \"\"}"),
+);
+check(
+  "全屏根样式：去圆角、边框透明、无阴影，标题栏/正文/评分栏按全屏尺寸重排",
+  vocabCss.includes(".kn-vocab.is-fullscreen {") &&
+    vocabCss.includes("border-radius: 0;") &&
+    vocabCss.includes("border-color: transparent;") &&
+    vocabCss.includes("box-shadow: none;") &&
+    vocabCss.includes(".kn-vocab.is-fullscreen .kn-vocab-head {") &&
+    vocabCss.includes(".kn-vocab.is-fullscreen .kn-vocab-body {") &&
+    vocabCss.includes(".kn-vocab.is-fullscreen .kn-vocab-word {") &&
+    vocabCss.includes(".kn-vocab.is-fullscreen .kn-vocab-grades {"),
+);
+check(
+  "配图自适应：全屏图片区 container-type: size，1:1 配图按 min(100cqw, 100cqh) 放大，预置图扣除缩略图条与义项说明 44px",
+  vocabCss.includes("container-type: size;") &&
+    vocabCss.includes("width: min(100cqw, 100cqh);") &&
+    vocabCss.includes("height: min(100cqw, 100cqh);") &&
+    vocabCss.includes("width: min(100cqw, calc(100cqh - 44px));") &&
+    vocabCss.includes("height: min(100cqw, calc(100cqh - 44px));") &&
+    vocabCss.includes(".kn-vocab.is-fullscreen .kn-vocab-image.is-preset {") &&
+    vocabCss.includes("flex: 1 1 0;") &&
+    vocabCss.includes("min-height: 0;"),
+);
+check(
+  "vocab-accept 覆盖全屏真窗口验收：铺满当前显示器、配图放大、Esc/按钮退出还原、全屏收起、管理面板与生图回退",
+  vocabAccept.includes("右上角新增「全屏」按钮") &&
+    vocabAccept.includes("系统窗口铺满当前显示器") &&
+    vocabAccept.includes("全屏配图自适应：1:1 预置图按剩余空间等比放大") &&
+    vocabAccept.includes("再按 Esc 退出全屏") &&
+    vocabAccept.includes("再进全屏后点右上角「退出全屏」按钮") &&
+    vocabAccept.includes("全屏里打开管理面板按 Esc") &&
+    vocabAccept.includes("460×640 进全屏后点「—」") &&
+    vocabAccept.includes("全屏配图自适应（生图回退的非预置 1:1 图）") &&
+    vocabAccept.includes("vocab-accept-fullscreen.png"),
+);
+check(
+  "README 与 PLAN 有 §137 全屏与配图自适应说明（系统全屏、按剩余空间放大、Esc 退出、权限与取值）",
+  readme.includes("右上角「全屏」") &&
+    readme.includes("退出全屏") &&
+    readme.includes("按剩余空间等比放大") &&
+    readme.includes("Esc 先关预览") &&
+    /^## 137\./m.test(plan) &&
+    plan.includes("setFullscreen") &&
+    plan.includes("allow-set-fullscreen") &&
+    plan.includes("container-type: size") &&
+    plan.includes("100cqw") &&
+    plan.includes("calc(100cqh - 44px)"),
+);
+
 console.log(`\nvocab-check：通过 ${passed}/${passed + failed}`);
 process.exit(failed === 0 ? 0 : 1);
