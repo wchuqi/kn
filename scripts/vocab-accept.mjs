@@ -14,14 +14,14 @@
  * 收起态的 44×44 图标按住拖动（位移 ≥4px）不会误触展开。
  * 离线预置配图库（PLAN §124）：不配生图 Key 时，预置库里的词（aged / attend）直接显示
  * 256×256 离线预置图，带 4 张缩略图条、预置配图 i/N 标注，点缩略图 / 「换一张」离线切换，
- * 点图放大、Esc 关闭；管理面板显示 497 张 / 125 词 / v5-scene / 8.8 MB 并把内嵌库
+ * 点图放大、Esc 关闭；管理面板显示 799 张 / 200 词 / v5-scene / 14.0 MB 并把内嵌库
  * 落到本机 vocab/preset/。预置库里没有的词（beginning、kubernetes）才回退：未配 Key 时提示
  * 「这个词没有离线预置图，且还没配置生图密钥」，配了 Key 后走本机假生图接口。
  * 单词配图（PLAN §120 生图回退）：请求只发往用户配置的接口，图片只缓存在本机
  * vocab/images/；一个单词对应一张图（不区分词本）：index.json 以归一化单词为键，接口
  * 返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图；同一单词在另一本词本里直接复用。
- * 逐图场景简述（PLAN §134）：预置库 v5-scene 的 497 张图每张各有自己的 scene_brief 并写进
- * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 497 条 prompt 两两不同。
+ * 逐图场景简述（PLAN §134）：预置库 v5-scene 的 799 张图每张各有自己的 scene_brief 并写进
+ * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 799 条 prompt 两两不同。
  * 生图提示词带当前主例句、场景与词典义项（v3-sense）：旧版只按释义生成的 v1 图不再命中
  * 缓存、自动重生成并删旧文件；「换一句」到词典例句后「换一张」用新例句 + 义项重写提示词。
  * 全屏与配图自适应（PLAN §137）：右上角「全屏」让系统窗口铺满当前显示器（inner = screen），
@@ -1055,30 +1055,30 @@ async function main() {
 
   const presetStatsText = await waitFor(async () => {
     const t = await innerText(vocabPage, "[data-preset-stats]");
-    return t.includes("497 张 / 125 个单词") ? t : null;
+    return t.includes("799 张 / 200 个单词") ? t : null;
   }, 5000);
   const managerText = await innerText(vocabPage, ".kn-vocab-manager");
   check(
-    "管理面板「离线预置配图库」显示 497 张 / 125 词 / 1 套词本 / v5-scene / 8.8 MB（生图区仅补充词）",
+    "管理面板「离线预置配图库」显示 799 张 / 200 词 / 1 套词本 / v5-scene / 14.0 MB（生图区仅补充词）",
     Boolean(presetStatsText) &&
       presetStatsText.includes("覆盖 1 套词本") &&
       presetStatsText.includes("提示词版本 v5-scene") &&
-      presetStatsText.includes("库体积 8.8 MB") &&
+      presetStatsText.includes("库体积 14.0 MB") &&
       managerText.includes("单词配图（生图接口，仅补充词）") &&
       managerText.includes("离线预置图优先"),
     presetStatsText ?? "没读出来",
   );
   const cacheFiles = existsSync(presetCacheDir) ? readdirSync(presetCacheDir).filter((f) => f.endsWith(".jpg")) : [];
   check(
-    "内嵌预置库落到本机 vocab/preset/images.db（与仓库内嵌库同为 9,261,056 字节）并解出 JPEG 缓存",
+    "内嵌预置库落到本机 vocab/preset/images.db（与仓库内嵌库同为 14721024 字节）并解出 JPEG 缓存",
     existsSync(presetDbFile) &&
       statSync(presetDbFile).size === statSync(embeddedPresetDb).size &&
-      statSync(presetDbFile).size === 9261056 &&
+      statSync(presetDbFile).size === 14721024 &&
       cacheFiles.length >= 2 &&
       existsSync(path.join(presetCacheDir, "1.jpg")),
     `${existsSync(presetDbFile) ? statSync(presetDbFile).size : 0} 字节 · ${cacheFiles.length} 张缓存`,
   );
-  // 逐图场景简述（PLAN §134）：内嵌库的 497 张图每张各有自己的 scene_brief 且写进各自的 prompt，
+  // 逐图场景简述（PLAN §134）：内嵌库的 799 张图每张各有自己的 scene_brief 且写进各自的 prompt，
   // 同一单词的不同用例 prompt 互不相同（不再一套通用模板、不再几张图共用同一句）。
   const presetDb = new DatabaseSync(embeddedPresetDb, { readOnly: true });
   const presetPromptVersion = presetDb.prepare("SELECT value AS v FROM meta WHERE key = 'prompt_version'").get()?.v;
@@ -1097,14 +1097,14 @@ async function main() {
     .all();
   presetDb.close();
   check(
-    "内嵌预置库 meta 记 prompt_version=v5-scene，images 表 21 列含 scene_brief；497 张图的 scene_brief 各不相同且都嵌在自己的 prompt 里",
+    "内嵌预置库 meta 记 prompt_version=v5-scene，images 表 21 列含 scene_brief；799 张图的 scene_brief 各不相同且都嵌在自己的 prompt 里",
     presetPromptVersion === "v5-scene" &&
       presetCols.length === 21 &&
       presetCols.includes("scene_brief") &&
-      presetImgStats.images === 497 &&
-      presetImgStats.prompts === 497 &&
-      presetImgStats.briefs === 497 &&
-      presetImgStats.embedded === 497,
+      presetImgStats.images === 799 &&
+      presetImgStats.prompts === 799 &&
+      presetImgStats.briefs === 799 &&
+      presetImgStats.embedded === 799,
     `meta ${presetPromptVersion} · ${presetCols.length} 列 · ${JSON.stringify(presetImgStats)}`,
   );
   const agedBriefOk =

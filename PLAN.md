@@ -3076,3 +3076,33 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - `node scripts/vocab-check.mjs`：**134/134**（新增 6 项 §138 断言）。
 - `node scripts/vocab-accept.mjs`：**107/107**（真窗口，`pnpm tauri build --debug --no-bundle` 重打内嵌前端后运行；新增/改写 4 条：首屏不点任何地方即见释义与当前义项且无提示 / 无 is-open / 无按钮与 svg、四个评分按钮首屏全部可用、例句与释义独立、空格前后释义文本不变且无 is-open / 提示节点；截图 `samples/reports/vocab-accept.png` 可见释义区直接显示「v. 振动, 颤动, 震动 / 震动」）。
 - `pnpm exec tsc --noEmit`、`pnpm build`、`pnpm tauri build --debug --no-bundle` 通过；`node scripts/space-check.mjs` **556/556**、`node scripts/geometry-accept.mjs` **109/109**、`node tools/agents-check.mjs` **9/9**。
+
+## 139. 摸鱼背单词：离线预置配图库第三批（teleapi / xiadeng-image-1，2026-12-30）
+
+**背景**：用户明确指定唯一生图接口 `https://ai01.teleapi.top/draw-api/v1`、模型 `xiadeng-image-1`、尺寸 `1*1`，要求只用这一个接口，不要用其他接口、不要扫描其他接口；继续补齐离线预置配图库。第二批因 aixoras 额度不足停在 497 张 / 125 词，剩余 25 词（98 张）与第三批 50 词（200 张）共 302 张待补。
+
+**方案**：
+
+- **生成脚本**：`tools/gen-vocab-images.py` 默认接口改为 `https://ai01.teleapi.top/draw-api/v1`、默认模型 `xiadeng-image-1`；`main()` 增加守卫，`--base-url` 不是该地址或 `--model` 不是该模型时直接退出 2，脚本只允许这一个接口与模型；保留浏览器 UA、`v5-scene`、256×256 质量 78、`--briefs` 缺简述拒绝出图、断点续跑、限速、429/5xx/网络错误退避、401/403 立即停止。
+- **只用指定接口重生成**：库内原有 98 张 `gpt-image-2.6-sunburst` 旧图（第二批 aixoras 生成）全部删除，用指定接口重新生成；最终库内全部 `xiadeng-image-1`，`meta.model = xiadeng-image-1`。
+- **审核拦截与备选场景**：`actress #3`、`actually #3`、`arms #3` 的原提示词被上游审核拦截（HTTP 502 `content_blocked`），重试同一提示词无效；`tools/vocab-scene-briefs.json` 给这 3 条各加可选 `alt_scene_brief`，`tools/gen-vocab-images.py` 遇 `content_blocked` 立即改用备选场景重发（`ContentBlockedError` + `[fallback]` 日志），按实际使用的简述与提示词入库。
+- **数据库**：`src-tauri/assets/vocab/images.db` 重新生成并 VACUUM：**14721024 字节 ≈ 14.0 MB**，**799 张 / 200 词 / 1 套词本（Oxford3000）**，全部 `v5-scene`、256×256 JPEG，单张 8944–24674 字节、图像数据合计 12842406 字节；799 条 prompt 与 799 条 `scene_brief` 两两不同且都嵌在各自 prompt；`PRAGMA integrity_check` = ok。新增 75 词（第二批剩余 25 词 + 第三批 50 词：active … basketball）。
+- **版本号**：本项开发时把 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 从 0.3.0 升到 0.4.0；rebase 到最新 `origin/main` 后并行 PR #18 已把版本升到 0.5.0 并发布 `v0.5.0`，所以本 PR 再把版本统一升到 **0.6.0**（`scripts/ci-check.mjs` 断言 `KN_0.6.0_x64-setup.exe` / `v0.6.0`，README 发布章节同步），合并后由 `publish-release` 发布 `v0.6.0`。
+- **验收**：`scripts/vocab-check.mjs` 更新 DB 字节、799 张 / 200 词、`meta.model`、briefs 799、README/PLAN 含 799 张 / 799 条 / §139、genPy 断言 teleapi / xiadeng-image-1 / 守卫；`scripts/vocab-accept.mjs` 更新管理面板 799 张 / 200 词 / 14.0 MB、内嵌库 14721024 字节、799 张图。
+
+**实测**（2026-12-30）：
+
+- 生成：指定接口 `1*1` 返回 1024×1024（或更大）PNG，脚本缩成 256×256 JPEG 质量 78；单张 13–23 KB。接口延迟波动大（单请求探针 113.1s；并发 4 约 13–28s/张，并发 6 约 16s/张），最终用两个进程各并发 4、按词表拆成互不重叠的两半（A 45 词 178 张、B 44 词 173 张）跑完；期间 `RemoteDisconnected` / 429 由脚本退避重试恢复，无 401/403；3 张被审核拦截的图改用备选场景后补齐（actress 12570、actually 16233、arms 16939 字节）。生成期间发现 `--book Oxford3000` 有 3545 词，必须加 `--limit 200` 才只处理前 200 词。
+- 水印：`xiadeng-image-1` 生成的图右下角带「AI生成」水印（与第二批之前该接口的旧图一致）；`gpt-image-2.6-sunburst` 旧图无此水印。用户指定只用该接口，接受该水印。
+- `node scripts/vocab-check.mjs`：**134/134** 通过（rebase 到 `origin/main` 后并入全屏、发音与释义常显断言）。
+- `node scripts/vocab-accept.mjs`：**107/107** 通过（真窗口，非 `KN_EXE` 模式自拉调试版；全程 0 外部请求、0 控制台错误）。
+- `cargo test --lib vocab_`：**37 passed**；`pnpm exec tsc --noEmit`、`pnpm build`、`pnpm exec tauri build --debug --no-bundle` 通过；`node scripts/ci-check.mjs` 40/40、`node scripts/space-check.mjs` 556/556、`node scripts/geometry-accept.mjs` 109/109、`node tools/agents-check.mjs` 9/9。
+
+**踩坑**：
+
+- **接口唯一性**：用户明确只用 `ai01.teleapi.top` / `xiadeng-image-1`，脚本加守卫拒绝其他 `--base-url` / `--model`，避免误用旧接口或扫描其他凭据。
+- **旧图混用**：第二批 aixoras 生成的 98 张旧图与指定接口的图风格 / 水印不同，全部删除重生成，保证库内 `meta.model` 单一。
+- **`--book` 不带 `--limit`**：Oxford3000 有 3545 词，会报缺 13328 条 brief 退出 2；必须 `--limit 200`。
+- **接口延迟波动**：单请求 13–113s 不等，并发 4–6 吞吐约 13–28s/张；拆两个进程各并发 4 可把总吞吐提到约 14s/张。`RemoteDisconnected` 是服务端断连，退避重试即可。
+- **`apply_patch` 锚点**：vocab-check 的 hunk 因锚点不匹配被整体拒绝（未改动），需按精确行重改。
+- **上游审核拦截**：`content_blocked` 不是限流，重试同一提示词无效；给被拦条目准备 `alt_scene_brief` 并在脚本里立即回退，才能补齐。
