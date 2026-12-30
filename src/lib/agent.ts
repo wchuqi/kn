@@ -57,16 +57,274 @@ export type AgentEvent =
   | { kind: "chunk"; runId: number; sessionId?: string; text: string }
   | { kind: "thought"; runId: number; sessionId?: string; text: string }
   | { kind: "usage"; runId: number; sessionId?: string; used: unknown; size: unknown }
-  | { kind: "tool"; runId: number; sessionId?: string; title?: string | null; status?: string | null; toolCallId?: unknown }
+  | {
+      kind: "tool";
+      runId: number;
+      sessionId?: string;
+      title?: string | null;
+      status?: string | null;
+      /** 真实 DSH 的 `tool_call` 带 `rawInput`（解析后的参数对象，解析失败时是原样字符串）。 */
+      rawInput?: unknown;
+      /** `tool_call_update` 的 `content` 里取出的文本结果。 */
+      output?: string | null;
+      toolCallId?: unknown;
+    }
   | { kind: "permission"; runId: number; optionId: string | null; toolCall?: unknown }
   | { kind: "stderr"; runId: number; line: string }
   | { kind: "exit"; runId: number; reason: string };
 
-/** 对话里的一次工具调用（只留展示需要的字段）。 */
+/**
+ * 对话里的一次工具调用（只留展示需要的字段）。
+ *
+ * `title` 是 ACP 事件里的工具名（真实 DSH 发的是 `read` / `pwsh` / `glob` 这种
+ * 原始名，见 ui-tool 的 `TOOL_VARIANTS`），`kind` 留给将来 ACP 的 `kind` 字段；
+ * `rawInput` 是入参，`output` 是结果文本（都只用于展开查看）。
+ */
 export interface AgentTool {
   id: string;
   title: string;
   status: string;
+  rawInput?: unknown;
+  output?: string;
+}
+
+/**
+ * 工具行的展示变体，对齐 DeepSeek Harness `ui-tool__lib__client.js` 的
+ * `TOOL_VARIANTS` / `classifyTool`：图标按变体选，未知工具落到 `others`。
+ */
+export type AgentToolVariant = "search" | "read" | "bash" | "write" | "edit" | "code" | "others";
+
+/** 显示状态：running 有流光、error 红字、stopped 警示色、ok 常态。 */
+export type AgentToolState = "running" | "error" | "stopped" | "ok";
+
+/** 交给组件的工具行模型（标题、摘要、状态与展开后的 IN / OUT 文本）。 */
+export interface AgentToolView {
+  variant: AgentToolVariant;
+  title: string;
+  summary: string;
+  state: AgentToolState;
+  input: string | null;
+  output: string | null;
+}
+
+/** DeepSeek Harness ui-tool 的 `TOOL_VARIANTS`（原始工具名 → 展示变体）。 */
+const TOOL_VARIANTS: Record<string, AgentToolVariant> = {
+  bash: "bash",
+  pwsh: "bash",
+  read: "read",
+  read_image: "read",
+  web_fetch: "read",
+  cordis_package_inspect: "read",
+  cordis_runtime_inspect: "read",
+  web_search: "search",
+  grep: "search",
+  glob: "search",
+  write: "write",
+  edit: "edit",
+  apply_patch: "edit",
+  run_code: "code",
+  cua_run_code: "code",
+  cordis_run: "others",
+  cordis_stop: "others",
+  cordis_undefine: "others",
+};
+
+/** `VARIANT_TITLE_KEYS` 的中文文案（dsh-client-ui-conversation zh 资源）。 */
+const VARIANT_TITLES: Record<AgentToolVariant, string> = {
+  search: "搜索",
+  read: "读取",
+  bash: "运行命令",
+  write: "写入",
+  edit: "编辑",
+  code: "源代码",
+  others: "工具调用",
+};
+
+/** `TOOL_TITLE_KEYS` 的中文文案（同上，只收与 KN 相关的工具）。 */
+const TOOL_TITLES: Record<string, string> = {
+  apply_patch: "编辑",
+  pwsh: "运行命令",
+  read_image: "读取图片",
+  grep: "搜索文件内容",
+  glob: "查找文件",
+  web_search: "网页搜索",
+  web_fetch: "网页获取",
+  create_goal: "创建目标",
+  get_goal: "查看目标",
+  update_goal: "更新目标",
+  schedule_create: "创建自动化任务",
+  schedule_list: "查看自动化任务",
+  schedule_view: "查看自动化任务详情",
+  schedule_edit: "编辑自动化任务",
+  schedule_delete: "删除自动化任务",
+  schedule_update: "修改自动化任务",
+  cordis_package_inspect: "查询 Cordis 环境",
+  cordis_runtime_inspect: "查询 Cordis 环境",
+  cordis_inspect: "查询 Cordis 环境",
+  cordis_run: "运行 Cordis 插件",
+  cordis_stop: "停止 Cordis 插件",
+  cordis_undefine: "移除 Cordis 插件",
+  subagent: "创建子智能体",
+  subagent_fork: "派生子智能体",
+  list_agents: "查看智能体",
+  send_message: "发送消息",
+  interrupt_agent: "中断智能体",
+  job_list: "查看后台任务",
+  job_output: "读取任务输出",
+  job_kill: "取消后台任务",
+  terminal_open: "创建终端",
+  terminal_read: "读取终端",
+  terminal_list: "查看终端",
+  terminal_signal: "发送终端信号",
+  terminal_close: "关闭终端",
+  lsp: "查询代码符号",
+  wait_agent: "等待消息…",
+};
+
+/** `SUMMARY_KEYS`：摘要优先取哪些参数（取第一个非空字符串的首行）。 */
+const SUMMARY_KEYS: Record<AgentToolVariant, string[]> = {
+  bash: ["description", "command"],
+  read: ["path", "file_path", "url"],
+  search: ["query", "pattern", "url"],
+  write: ["path", "file_path"],
+  edit: ["path", "file_path"],
+  code: ["description"],
+  others: [],
+};
+
+function firstLine(text: string): string {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const index = normalized.indexOf("\n");
+  return index === -1 ? normalized : normalized.slice(0, index);
+}
+
+function pickString(args: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === "string" && value !== "") return value;
+  }
+  return undefined;
+}
+
+interface ParsedRawInput {
+  argsRaw: string;
+  parsed: unknown;
+  ok: boolean;
+}
+
+function parseRawInput(rawInput: unknown): ParsedRawInput | null {
+  if (rawInput === undefined || rawInput === null) return null;
+  if (typeof rawInput === "string") {
+    if (rawInput === "") return null;
+    try {
+      return { argsRaw: rawInput, parsed: JSON.parse(rawInput), ok: true };
+    } catch {
+      return { argsRaw: rawInput, parsed: undefined, ok: false };
+    }
+  }
+  let argsRaw: string;
+  try {
+    argsRaw = JSON.stringify(rawInput) ?? "";
+  } catch {
+    argsRaw = String(rawInput);
+  }
+  return { argsRaw, parsed: rawInput, ok: true };
+}
+
+/** 对齐 DSH `deriveSummary(variant, argsRaw)`：先专用键，再任意第一个字符串。 */
+function deriveToolSummary(variant: AgentToolVariant, raw: ParsedRawInput): string {
+  const parsed = raw.parsed;
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return firstLine(raw.argsRaw);
+  }
+  const args = parsed as Record<string, unknown>;
+  if (variant === "search" && Array.isArray(args.queries)) {
+    const queries = args.queries.filter(
+      (query): query is string => typeof query === "string" && query !== "",
+    );
+    if (queries.length > 0) return queries.map(firstLine).join(", ");
+  }
+  const picked = pickString(args, SUMMARY_KEYS[variant]);
+  if (picked !== undefined) return firstLine(picked);
+  for (const value of Object.values(args)) {
+    if (typeof value === "string" && value !== "") return firstLine(value);
+  }
+  return firstLine(raw.argsRaw);
+}
+
+/** 对齐 DSH `patchSummary`：只取出补丁涉及的文件路径，多个用 `, ` 连接。 */
+function patchSummary(parsed: unknown): string {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return "";
+  const input = (parsed as { input?: unknown }).input;
+  if (typeof input !== "string") return "";
+  const targets: string[] = [];
+  for (const line of input.replace(/\r\n/g, "\n").split("\n")) {
+    const operation = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/.exec(line);
+    if (operation) {
+      targets.push(operation[1].trim());
+      continue;
+    }
+    const move = /^\*\*\* Move to: (.+)$/.exec(line);
+    if (move && targets.length > 0) {
+      targets[targets.length - 1] = `${targets[targets.length - 1]} → ${move[1].trim()}`;
+    }
+  }
+  return targets.join(", ");
+}
+
+/** 对齐 DSH `formatToolBody`：展开后的 IN 文本；空参数返回 null。 */
+function formatToolInput(variant: AgentToolVariant, raw: ParsedRawInput | null): string | null {
+  if (!raw || raw.argsRaw === "") return null;
+  if (!raw.ok) return raw.argsRaw;
+  const parsed = raw.parsed;
+  if (variant === "code" && typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+    const code = (parsed as { code?: unknown }).code;
+    if (typeof code === "string" && code !== "") return code;
+  }
+  try {
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return raw.argsRaw;
+  }
+}
+
+/** ACP 工具状态 → 展示状态（pending / in_progress 视为运行中）。 */
+export function toolState(status: string): AgentToolState {
+  if (status === "pending" || status === "in_progress") return "running";
+  if (status === "failed") return "error";
+  if (status === "cancelled") return "stopped";
+  return "ok";
+}
+
+/**
+ * 把一次工具调用映射成 DSH 同款的行模型：中文标题 + 首行摘要 + 状态 + IN/OUT。
+ *
+ * 旧记录（只有 `read` 这类原始名、没有参数）仍能显示：未知工具按 DSH 的 generic
+ * 规则显示「工具调用 · 原始名」，没有参数时摘要为空、整行不可展开。
+ */
+export function toolView(tool: AgentTool): AgentToolView {
+  const rawName = tool.title;
+  const known = Object.prototype.hasOwnProperty.call(TOOL_VARIANTS, rawName);
+  const variant: AgentToolVariant = known ? TOOL_VARIANTS[rawName] : "others";
+  const raw = parseRawInput(tool.rawInput);
+  let base = "";
+  if (raw) {
+    if (rawName === "apply_patch") base = patchSummary(raw.parsed);
+    if (!base) base = deriveToolSummary(variant, raw);
+  }
+  const title = known ? (TOOL_TITLES[rawName] ?? VARIANT_TITLES[variant]) : VARIANT_TITLES.others;
+  // 已知工具只写摘要（没有参数就是空）；未知工具按 DSH generic 规则保留原始名。
+  const summary = known ? base : [rawName, base].filter(Boolean).join(" · ");
+  const state = toolState(tool.status);
+  const output = typeof tool.output === "string" && tool.output ? tool.output : null;
+  return {
+    variant,
+    title,
+    summary: state === "error" && output !== null ? firstLine(output) : summary,
+    state,
+    input: formatToolInput(variant, raw),
+    output,
+  };
 }
 
 export interface AgentMessage {
@@ -114,7 +372,10 @@ function readTool(value: unknown, fallbackId: string): AgentTool | null {
   const id = typeof value.id === "string" && value.id ? value.id : fallbackId;
   const title = typeof value.title === "string" ? value.title : "工具调用";
   const status = typeof value.status === "string" ? value.status : "";
-  return { id, title, status };
+  const tool: AgentTool = { id, title, status };
+  if (value.rawInput !== undefined && value.rawInput !== null) tool.rawInput = value.rawInput;
+  if (typeof value.output === "string" && value.output) tool.output = value.output;
+  return tool;
 }
 
 function readMessage(value: unknown, fallbackId: number): AgentMessage | null {
@@ -180,6 +441,10 @@ export function saveAgentChat(key: string | null, session: AgentChatSession, sto
       ...message,
       content: message.content.slice(0, MAX_MESSAGE_CHARS),
       thought: message.thought ? message.thought.slice(0, MAX_MESSAGE_CHARS) : undefined,
+      tools: message.tools?.map((tool) => ({
+        ...tool,
+        output: tool.output ? tool.output.slice(0, MAX_MESSAGE_CHARS) : undefined,
+      })),
     }));
     storage.setItem(key, JSON.stringify({ messages, updatedAt: session.updatedAt || Date.now() }));
   } catch {
@@ -233,7 +498,13 @@ export function applyAgentEvent(messages: AgentMessage[], event: AgentEvent): Ag
     // 只有第一次出现且没有标题时才用兜底文案。
     const title = (typeof event.title === "string" && event.title) || previous?.title || "工具调用";
     const status = (typeof event.status === "string" && event.status) || previous?.status || "";
-    const nextTool = { id, title, status };
+    const nextTool: AgentTool = { id, title, status };
+    const rawInput =
+      event.rawInput !== undefined && event.rawInput !== null ? event.rawInput : previous?.rawInput;
+    if (rawInput !== undefined) nextTool.rawInput = rawInput;
+    const output =
+      (typeof event.output === "string" && event.output) || previous?.output || undefined;
+    if (output !== undefined) nextTool.output = output;
     if (existing >= 0) tools[existing] = nextTool;
     else tools.push(nextTool);
     return patch({ ...last, tools });

@@ -10,6 +10,8 @@ import {
   loadAgentChat,
   parseAgentSettings,
   saveAgentChat,
+  toolState,
+  toolView,
 } from "../src/lib/agent.ts";
 
 let passed = 0;
@@ -211,6 +213,177 @@ const base = [
   let messages = base;
   for (let i = 0; i < 300; i += 1) messages = applyAgentEvent(messages, { kind: "chunk", runId: 1, text: "字".repeat(100) });
   check("正文超长会截到 20000 字", messages[1].content.length === 20000);
+}
+
+/* ── 工具行模型：对齐 DeepSeek Harness ui-tool 的 ToolRow ──
+   规则出处：`ui-tool/lib/client.js` 的 `toolRowModel` / `deriveSummary` /
+   `formatToolBody`，以及中文资源 `row.input`「输入」、`row.output`「输出」、
+   `tool.title.read`「读取」、`tool.title.bash`「运行命令」等。 */
+{
+  check(
+    "状态映射：pending/in_progress 运行中，failed 错误，cancelled 已停止，其余常态",
+    toolState("pending") === "running" &&
+      toolState("in_progress") === "running" &&
+      toolState("failed") === "error" &&
+      toolState("cancelled") === "stopped" &&
+      toolState("completed") === "ok" &&
+      toolState("") === "ok",
+  );
+
+  // read：中文标题「读取」、摘要取 path（一行）、IN 是格式化 JSON
+  const readView = toolView({
+    id: "t1",
+    title: "read",
+    status: "completed",
+    rawInput: { file_path: "src/lib/agent.ts", offset: 1, limit: 40 },
+    output: "line1\nline2",
+  });
+  check(
+    "read：标题/摘要/状态/IN/OUT（对齐 DSH 的中文文案与单行摘要）",
+    readView.variant === "read" &&
+      readView.title === "读取" &&
+      readView.summary === "src/lib/agent.ts" &&
+      readView.state === "ok" &&
+      readView.input === JSON.stringify({ file_path: "src/lib/agent.ts", offset: 1, limit: 40 }, null, 2) &&
+      readView.output === "line1\nline2",
+    JSON.stringify(readView),
+  );
+
+  // read 运行中：pending / in_progress 都显示流光态
+  check(
+    "in_progress 的 read 显示运行中",
+    toolView({ id: "t2", title: "read", status: "in_progress", rawInput: { file_path: "a" } }).state === "running",
+  );
+
+  // pwsh：bash 变体，摘要优先 description；无 description 退回 command 首行
+  const pwshView = toolView({
+    id: "t3",
+    title: "pwsh",
+    status: "completed",
+    rawInput: { description: "列出文件", command: "Get-ChildItem\nWrite-Host 1" },
+    output: "a.ts\nb.ts",
+  });
+  check(
+    "pwsh：标题「运行命令」，摘要取 description",
+    pwshView.variant === "bash" && pwshView.title === "运行命令" && pwshView.summary === "列出文件",
+  );
+  const pwshCommand = toolView({ id: "t4", title: "pwsh", status: "pending", rawInput: { command: "echo 1\necho 2" } });
+  check("pwsh 无 description 时摘要取 command 第一行", pwshCommand.summary === "echo 1");
+
+  // glob / grep / web_search：search 变体，queries 数组拼接、pattern 摘要
+  const globView = toolView({ id: "t5", title: "glob", status: "completed", rawInput: { pattern: "src/**/*.ts" } });
+  check("glob：搜索变体、标题「查找文件」、摘要 pattern", globView.variant === "search" && globView.title === "查找文件" && globView.summary === "src/**/*.ts");
+  const grepView = toolView({ id: "t6", title: "grep", status: "completed", rawInput: { pattern: "toolView", path: "src" } });
+  check("grep：标题「搜索文件内容」、摘要 pattern", grepView.variant === "search" && grepView.title === "搜索文件内容" && grepView.summary === "toolView");
+  const webView = toolView({ id: "t7", title: "web_search", status: "completed", rawInput: { queries: ["第一问\n第二行", "第二问"] } });
+  check("web_search：标题「网页搜索」、多 query 用逗号拼接且各取首行", webView.variant === "search" && webView.title === "网页搜索" && webView.summary === "第一问, 第二问");
+
+  // apply_patch：edit 变体，摘要由补丁里的文件路径组成，支持 Move to
+  const patchView = toolView({
+    id: "t8",
+    title: "apply_patch",
+    status: "completed",
+    rawInput: {
+      input: "*** Begin Patch\n*** Add File: a.ts\n+x\n*** Update File: b.ts\n*** Move to: c.ts\n*** End Patch",
+    },
+  });
+  check(
+    "apply_patch：标题「编辑」、摘要列出补丁文件（含 Move to）",
+    patchView.variant === "edit" && patchView.title === "编辑" && patchView.summary === "a.ts, b.ts → c.ts",
+    JSON.stringify(patchView),
+  );
+  const editView = toolView({ id: "t9", title: "edit", status: "pending", rawInput: { file_path: "x.ts", old_string: "a", new_string: "b" } });
+  check("edit：标题「编辑」、摘要取 file_path", editView.variant === "edit" && editView.title === "编辑" && editView.summary === "x.ts");
+  const writeView = toolView({ id: "t10", title: "write", status: "completed", rawInput: { file_path: "y.md", content: "hi" } });
+  check("write：标题「写入」、摘要取 file_path", writeView.variant === "write" && writeView.title === "写入" && writeView.summary === "y.md");
+
+  // 代码工具：IN 只显示 code 本身，不再把整包 JSON 摊开
+  const codeView = toolView({ id: "t11", title: "run_code", status: "in_progress", rawInput: { description: "算一下", code: "const a = 1;" } });
+  check(
+    "run_code：标题「源代码」、摘要 description、IN 只给 code",
+    codeView.variant === "code" && codeView.title === "源代码" && codeView.summary === "算一下" && codeView.input === "const a = 1;",
+  );
+  const cuView = toolView({ id: "t12", title: "cua_run_code", status: "completed", rawInput: { code: "console.log(1)" } });
+  check("cua_run_code 也走 code 变体", cuView.variant === "code" && cuView.title === "源代码" && cuView.input === "console.log(1)");
+
+  // 字符串原始参数：能解析就格式化，不能解析就原样当 IN
+  const rawString = toolView({ id: "t13", title: "read", status: "completed", rawInput: '{"file_path":"z.ts"}' });
+  check("字符串 rawInput 解析后抽取摘要与格式化 IN", rawString.summary === "z.ts" && rawString.input === JSON.stringify({ file_path: "z.ts" }, null, 2));
+  const badRaw = toolView({ id: "t14", title: "read", status: "completed", rawInput: "not-json{", output: "o" });
+  check("无法解析的 rawInput 原样当 IN、摘要取首行", badRaw.input === "not-json{" && badRaw.summary === "not-json{");
+
+  // 失败：摘要换成输出首行，OUT 也保留全文
+  const failed = toolView({ id: "t15", title: "pwsh", status: "failed", rawInput: { description: "跑测试", command: "x" }, output: "断言失败：期望 1\n堆栈第二行" });
+  check(
+    "失败调用：摘要换成错误首行、状态 error、OUT 保留全文",
+    failed.state === "error" && failed.summary === "断言失败：期望 1" && failed.output === "断言失败：期望 1\n堆栈第二行",
+  );
+  const cancelled = toolView({ id: "t16", title: "pwsh", status: "cancelled", rawInput: { description: "跑测试", command: "x" } });
+  check("取消调用：状态 stopped、摘要仍是 description", cancelled.state === "stopped" && cancelled.summary === "跑测试");
+
+  // 老记录：只有原始名没参数，仍然给出中文标题与可识别（不再显示「工具调用 · read」）
+  const legacyKnown = toolView({ id: "t17", title: "read", status: "completed" });
+  check(
+    "老记录（无参数）：已知工具仍显示中文标题、摘要为空、无 IN/OUT",
+    legacyKnown.title === "读取" && legacyKnown.summary === "" && legacyKnown.input === null && legacyKnown.output === null,
+  );
+  const legacyUnknown = toolView({ id: "t18", title: "some_mystery_tool", status: "completed" });
+  check(
+    "未知工具：按 DSH generic 规则显示「工具调用 · 原始名」",
+    legacyUnknown.variant === "others" && legacyUnknown.title === "工具调用" && legacyUnknown.summary === "some_mystery_tool" && legacyUnknown.input === null,
+  );
+  const unknownWithArgs = toolView({ id: "t19", title: "mystery_tool", status: "completed", rawInput: { plugin: "x" } });
+  check(
+    "完全未知的工具带参数：others 变体、标题「工具调用」、摘要首行参数、IN 可展开",
+    unknownWithArgs.variant === "others" &&
+      unknownWithArgs.title === "工具调用" &&
+      unknownWithArgs.summary === "mystery_tool · x" &&
+      unknownWithArgs.input !== null,
+  );
+  const cordisRun = toolView({ id: "t19b", title: "cordis_run", status: "completed", rawInput: { plugin: "x" } });
+  check(
+    "cordis_run：others 变体但有中文标题「运行 Cordis 插件」",
+    cordisRun.variant === "others" && cordisRun.title === "运行 Cordis 插件" && cordisRun.summary === "x",
+  );
+  const noTitle = toolView({ id: "t20", title: "", status: "" });
+  check("空标题兜底为「工具调用」且不炸", noTitle.title === "工具调用" && noTitle.summary === "");
+  check("空 output 不进 OUT", toolView({ id: "t21", title: "read", status: "completed", rawInput: { file_path: "a" }, output: "" }).output === null);
+
+  // 写进对话存储后重启（读回）仍保留 rawInput 与 output
+  const toolsStore = storage();
+  const toolSession = {
+    messages: [
+      { id: 1, role: "user", content: "看看" },
+      {
+        id: 2,
+        role: "assistant",
+        content: "好",
+        tools: [
+          { id: "call-9", title: "read", status: "completed", rawInput: { file_path: "a.ts" }, output: "内容" },
+        ],
+      },
+    ],
+    updatedAt: 9,
+  };
+  saveAgentChat("kn.agent-chat.v1:tools", toolSession, toolsStore);
+  const toolLoaded = loadAgentChat("kn.agent-chat.v1:tools", toolsStore);
+  check(
+    "工具参数与输出随对话持久化、读回不丢",
+    same(toolLoaded, toolSession) && toolView(toolLoaded.messages[1].tools[0]).summary === "a.ts",
+    JSON.stringify(toolLoaded),
+  );
+
+  // 更新事件带 rawInput=null 不能把已有参数冲掉
+  const rawFlow = applyAgentEvent(
+    applyAgentEvent(base, { kind: "tool", runId: 1, title: "read", status: "in_progress", toolCallId: "c9", rawInput: { file_path: "a.ts" } }),
+    { kind: "tool", runId: 1, status: null, toolCallId: "c9", rawInput: null, output: "结果" },
+  );
+  const rawTool = rawFlow[1].tools[0];
+  check(
+    "tool_call_update 的 rawInput=null 保留原参数，同时状态回到原值并写入输出",
+    rawTool.status === "in_progress" && rawTool.rawInput?.file_path === "a.ts" && rawTool.output === "结果",
+    JSON.stringify(rawTool),
+  );
 }
 
 if (failed > 0) {

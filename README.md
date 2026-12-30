@@ -280,7 +280,7 @@ pnpm smoke                 # 单独跑发布包冒烟（node scripts/smoke-relea
 pnpm package            # = tauri build + NSIS 完整性校验
 ```
 
-产物：`src-tauri/target/release/bundle/nsis/KN_0.4.0_x64-setup.exe`
+产物：`src-tauri/target/release/bundle/nsis/KN_0.5.0_x64-setup.exe`
 
 ### GitHub Actions 自动出包（Windows AMD64）
 
@@ -292,7 +292,7 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 步骤：检出 → `pnpm/action-setup@v6.1.1`（pnpm 12.8.1）→ `actions/setup-node@v7.2.0`（Node 22）→ `dtolnay/rust-toolchain@v1`（Rust 1.96.1 MSVC）→ `Swatinem/rust-cache@v2.9.3`（Cargo 缓存）→ `pnpm install --frozen-lockfile` → `pnpm package`（`tauri build` 出 NSIS + `scripts/verify-setup.mjs` 校验 CRC）→ 复制到 `src-tauri/target/ci-artifact/windows-amd64/`、生成 `SHA256SUMS.txt`、写运行摘要 → `actions/upload-artifact@v7.0.2` 上传 Artifact `kn-windows-amd64-setup`（保留 30 天，找不到安装包直接失败）。所有 action 固定在上面的版本标签，构建 job 权限只有 `contents: read`（发布 job 的权限见下），没有使用任何 secrets；`CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 沿用本机踩坑后的编译参数。
 
-**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.4.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
+**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.5.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
 
 下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；仓库已公开，无需登录即可下载）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
 
@@ -356,12 +356,12 @@ opt-level = 3
 
 除了上面这套自带的写作对话，KN 右侧还有一列 **Agent 面板**（快捷键 `Ctrl+Shift+A`，标题栏「更多」→「Agent 对话」，命令面板搜「Agent」也能开）。它不自己实现对话循环，而是把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 当子进程拉起来，通过 **Agent Client Protocol（ACP）** 的标准输入输出跟它说话：KN 负责界面、会话记录和把回答写进笔记，推理、工具、权限、模型路由都交给 Harness 自己的 profile 决定。默认命令是 `dsh --profile acp`，在 **更多菜单 → Agent 设置…** 里可以改成别的可执行程序与参数（进程以当前库根目录为工作目录启动）。
 
-- 面板里每一轮按「问—答」排：回答正文流式拼出来，模型的思考过程收在可展开的「思考过程」里，工具调用列成一排状态 chip（标题取自 Agent 的工具名如 `read`，状态显示「进行中 / 已完成 / 失败」；后续更新只带状态、不带标题时沿用原名，不会被覆盖成兜底文案）；`Esc` 收起，`Control+Enter` 发送。回复下面可以直接「插入到光标处」或「存为笔记」。
+- 面板里每一轮按「问—答」排：回答正文流式拼出来，模型的思考过程收在可展开的「思考过程」里；工具调用按 DeepSeek Harness 自己的 `ui-tool` ToolRow 样式排成折叠单行（24px 行高：16px 图标槽 + 悬停折展箭头 → 中文标题「读取 / 搜索 / 运行命令 / 写入 / 编辑 / 源代码 / …」→ 2×2 分隔点 → 单行省略的参数摘要，如 `读取 · D:\kn\README.md`、`编辑 · src/lib/agent.ts`），不再把原始工具名（`read`、`pwsh`、`glob`…）当成 chip 文本。点击或 Enter / Space 展开下方「输入 / 输出」卡片看完整参数与结果；运行中有文字流光，失败为错误色、停止为警示色。后续更新只带状态、不带标题或参数时沿用原值，不会被覆盖成兜底文案。`Esc` 收起，`Control+Enter` 发送。回复下面可以直接「插入到光标处」或「存为笔记」。
 - 生成中「发送」变成**停止**：点一下先发 `session/cancel`，不等就绪再直接收掉子进程，半截回答留在面板里标「已停止」；Agent 进程自己崩了就标「Agent 进程已退出」并回到「未连接」，下一条消息会自动重新拉起进程、开新会话。如果 DeepSeek Harness 的 ACP 桥被关闭（报错 `the ACP bridge has been disposed`，安装版也可能带大小写或空白差异），KN 会停掉旧进程、重新拉起并自动重试这次发送一次，不重复插入用户消息；重试仍失败才显示错误。
 - 对话按库存在本地（`kn.agent-chat.v1:` 前缀的 key，最多 80 条、单条 2 万字符），关掉面板、切库、重启应用后再打开还在；「清空对话」会删掉记录并重开会话。面板顶部状态行显示「已连接 · agentName agentVersion」或「未连接」。
 - Agent 的模型、密钥、沙箱都沿用 Harness 的 profile（默认 `~/.dsh/profiles/acp`），**KN 的设置文件不存模型密钥**，只存启动命令 `agent.command`。权限请求由 KN 自动应答「允许一次」（profile 里没配到对应选项时答取消）。
 - 协议细节：`initialize`（protocolVersion 1，声明不支持 fs / terminal）→ `session/new` → `session/prompt`，`session/update` 的 `agent_message_chunk` / `agent_thought_chunk` / `tool_call(_update)` / `usage_update` 转成前端事件；Rust 侧在 `src-tauri/src/agent.rs`，前端在 `src/lib/agent.ts` 与 `src/components/AgentPanel.tsx`。
-- 能力边界（照 Harness ACP 的现状）：ACP 只推正文与思考、工具调用是「有没有 / 状态」，看不到逐字增量与工具参数；`session/prompt` 一次只允许一轮进行中；KN 不把当前笔记正文自动塞进提示词——要让 Agent 读笔记，就把它当工作目录里的文件（工具能访问）。旧的手写 AI 写作面板原样保留，互不干扰。
+- 能力边界（照 Harness ACP 的现状）：正文与思考是分片到达；工具调用能拿到 Harness 的 `rawInput`（解析后的参数对象）与 `tool_call_update` 的 `content` 文本（多段按行拼接），但图片类结果、逐字增量不展示；`session/prompt` 一次只允许一轮进行中；KN 不把当前笔记正文自动塞进提示词——要让 Agent 读笔记，就把它当工作目录里的文件（工具能访问）。旧的手写 AI 写作面板原样保留，互不干扰。
 
 ## 冒烟测试
 
@@ -386,8 +386,8 @@ node scripts/m3-accept.mjs
 node scripts/m4-accept.mjs
 node scripts/m5-accept.mjs
 node scripts/ai-accept.mjs     # 起一个本机假接口扮模型，不用真的密钥
-node scripts/agent-check.mjs   # Agent 事件的纯函数自检（消息归并、思考、工具、中断与退出标记、本地存储）
-node scripts/agent-accept.mjs  # Agent 面板真窗口验收（假 ACP 起停 / 流式 / 工具 / 停止 / 退出重启 / ACP 桥 disposed 自动重启重试 / 设置落盘 / 对话持久化，29 项；加 KN_AGENT_ACCEPT_REAL=1 再跑真实 dsh --profile acp：回「好」、多轮记忆、工具读工作目录里的笔记、标题保留、生成中停止后再发）
+node scripts/agent-check.mjs   # Agent 事件的纯函数自检（消息归并、思考、工具行模型 toolView/toolState：中文标题、单行摘要、IN/OUT、失败/停止状态、旧记录兼容；rawInput/output 持久化；中断与退出标记、本地存储）
+node scripts/agent-accept.mjs  # Agent 面板真窗口验收（假 ACP 起停 / 流式 / 工具折叠行与 IN-OUT 展开 / 停止 / 退出重启 / ACP 桥 disposed 自动重启重试 / 设置落盘 / 对话持久化；加 KN_AGENT_ACCEPT_REAL=1 再跑真实 dsh --profile acp：回「好」、多轮记忆、工具读工作目录里的笔记、中文工具行与真实参数输出、生成中停止后再发）
 node scripts/organize-check.mjs   # 「整理笔记」的纯函数自检（解析、frontmatter 读写），不用起窗口
 node scripts/workspaces-accept.mjs
 node scripts/git-check.mjs         # 版本管理（Git）纯函数自检：配置校验 / 归一 / 按库存取 / 已有仓库推断默认（5 分钟、origin、分支）、自动提交计时、提交说明与前后端接线（102 项）

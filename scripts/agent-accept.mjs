@@ -144,7 +144,51 @@ try {
   check("发送后用户消息与回答各一条", messages.length === 2 && messages[0].role === "user" && messages[0].content === text && reply.role === "assistant");
   check("流式正文拼成 PONG", reply.content.includes("PONG"), JSON.stringify(reply.content));
   check("思考过程归入 thought、不混进正文", reply.thought === "先想一想" && !reply.content.includes("先想一想"));
-  check("工具调用与状态进了消息", Array.isArray(reply.tools) && reply.tools[0]?.title === "读文件" && reply.tools[0]?.status === "completed");
+  check(
+    "工具调用与状态进了消息（原始名、参数与输出都在）",
+    Array.isArray(reply.tools) &&
+      reply.tools[0]?.title === "read" &&
+      reply.tools[0]?.status === "completed" &&
+      reply.tools[0]?.rawInput?.file_path === "notes/示例.md" &&
+      reply.tools[0]?.output === "第一行内容\n第二行内容" &&
+      reply.tools.length === 2 &&
+      reply.tools[1]?.title === "pwsh",
+    JSON.stringify(reply.tools),
+  );
+  // 界面上不再是「原始名 + 状态」的 chip，而是 DSH 同款：中文标题 + 摘要 + 可展开 IN/OUT。
+  const toolRow = page.locator('.kn-agent-tool[data-tool="read"]').last();
+  await toolRow.waitFor({ timeout: 5000 });
+  const rowText = await toolRow.locator(".kn-agent-tool-row").innerText();
+  check("工具行显示中文标题与参数摘要，而不是原始名", rowText.includes("读取") && rowText.includes("notes/示例.md") && !rowText.includes("read"), rowText);
+  await page.screenshot({ path: path.join(reports, "agent-tool-rows-collapsed.png") });
+  check(
+    "工具行默认折叠、aria-expanded=false，可展开",
+    (await toolRow.locator(".kn-agent-tool-row").getAttribute("aria-expanded")) === "false" &&
+      (await toolRow.locator(".kn-agent-tool-body").count()) === 0,
+  );
+  await toolRow.locator(".kn-agent-tool-row").click();
+  await toolRow.locator(".kn-agent-tool-body").waitFor({ timeout: 3000 });
+  await page.screenshot({ path: path.join(reports, "agent-tool-rows-expanded.png") });
+  const bodyText = await toolRow.locator(".kn-agent-tool-body").innerText();
+  check(
+    "展开后显示「输入 / 输出」卡片与参数、结果全文",
+    bodyText.includes("输入") && bodyText.includes("输出") && bodyText.includes("notes/示例.md") && bodyText.includes("第一行内容"),
+    bodyText,
+  );
+  check("展开后 aria-expanded=true", (await toolRow.locator(".kn-agent-tool-row").getAttribute("aria-expanded")) === "true");
+  await toolRow.locator(".kn-agent-tool-row").click();
+  check("再次点击收起", (await toolRow.locator(".kn-agent-tool-body").count()) === 0);
+  // 键盘可达：聚焦工具行按 Enter 展开、Space 收起。
+  await toolRow.locator(".kn-agent-tool-row").focus();
+  await page.keyboard.press("Enter");
+  await toolRow.locator(".kn-agent-tool-body").waitFor({ timeout: 2000 });
+  check("键盘 Enter 可展开工具行", (await toolRow.locator(".kn-agent-tool-row").getAttribute("aria-expanded")) === "true");
+  await page.keyboard.press("Space");
+  await sleep(100);
+  check("键盘 Space 可收起工具行", (await toolRow.locator(".kn-agent-tool-body").count()) === 0);
+  const pwshRow = page.locator('.kn-agent-tool[data-tool="pwsh"]').last();
+  const pwshText = await pwshRow.locator(".kn-agent-tool-row").innerText();
+  check("pwsh 工具行显示「运行命令」与 description 摘要", pwshText.includes("运行命令") && pwshText.includes("列目录"), pwshText);
   const status = await page.evaluate(() => window.__kn.agent.status());
   check("ACP 子进程已连接，报告 agentInfo 与会话 id", status?.alive && status.agentName === "kn-fake-acp" && Boolean(status.sessionId));
 
@@ -267,6 +311,27 @@ try {
       Boolean(turn3Reply?.tools?.some((tool) => tool.title && tool.title !== "工具调用")),
       JSON.stringify(turn3Reply?.tools?.map((tool) => tool.title)),
     );
+    check(
+      "真实 DSH 工具栏：标题为原始工具名但界面映射成中文，摘要取真实参数，输出文字保留",
+      Boolean(
+        turn3Reply?.tools?.some(
+          (tool) =>
+            (tool.title === "read" || tool.title === "glob" || tool.title === "grep") &&
+            tool.rawInput &&
+            typeof tool.output === "string" &&
+            tool.output.length > 0,
+        ),
+      ),
+      JSON.stringify(turn3Reply?.tools?.map((tool) => ({ title: tool.title, hasRaw: Boolean(tool.rawInput), out: tool.output?.slice(0, 40) }))),
+    );
+    const realToolRowTexts = await page.locator(".kn-agent-tools .kn-agent-tool-row").allInnerTexts();
+    check(
+      "真实 DSH 面板工具行显示中文标题（读取/查找文件/搜索文件内容等），不出现原始工具名",
+      realToolRowTexts.length > 0 &&
+        realToolRowTexts.some((text) => /读取|查找文件|搜索文件内容|搜索|运行命令/.test(text)) &&
+        !realToolRowTexts.some((text) => /\b(read|glob|grep|pwsh|bash|web_search|web_fetch)\b/.test(text)),
+      JSON.stringify(realToolRowTexts),
+    );
 
     // 生成中停止：长任务发出去后点停止，半截回复标为已停止，进程仍可继续用。
     const beforeStop = await page.evaluate(() => window.__kn.agent.messages().length);
@@ -323,7 +388,11 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   if (app) {
-    spawn("taskkill", ["/pid", String(app.pid), "/T", "/F"], { shell: true, stdio: "ignore" });
+    await new Promise((resolve) => {
+      const killer = spawn("taskkill", ["/pid", String(app.pid), "/T", "/F"], { stdio: "ignore" });
+      killer.on("exit", resolve);
+      killer.on("error", resolve);
+    });
   }
   await sleep(400);
   if (previousSettings === null) {
@@ -332,6 +401,12 @@ try {
     mkdirSync(path.dirname(settingsFile), { recursive: true });
     writeFileSync(settingsFile, previousSettings);
   }
-  rmSync(vault, { recursive: true, force: true });
-  rmSync(TMP, { recursive: true, force: true });
+  // SQLite -shm/-wal 在进程刚退出时可能还锁着，给一会儿重试，别让收尾失败掩盖验收结果。
+  for (const dir of [vault, TMP]) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      /* 临时目录清不掉不影响验收结论 */
+    }
+  }
 }
