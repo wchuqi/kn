@@ -54,6 +54,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # 全局快捷键（PLAN §119）：系统级热键注册与剪贴板读取（Sip globalShortcuts.ts / globalClipper.ts 的 KN 适配）。
 tauri-plugin-global-shortcut = "2"
 arboard = { version = "3.7", default-features = false }
+# 摸鱼背单词发音（PLAN §136）：Windows SAPI 离线 TTS（美式 Zira 优先，英式回退），不联网。
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Media_Speech", "Win32_System_Com", "Win32_Foundation"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

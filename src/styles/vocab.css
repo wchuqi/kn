@@ -183,6 +183,21 @@ html.dark .kn-vocab {
   font-family: var(--kn-font-mono);
 }
 
+/* 单词发音按钮（PLAN §136）：和上一个 / 下一个同尺寸同圆角；朗读中给一圈强调色。 */
+.kn-vocab-speak.is-speaking {
+  color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+}
+
+.kn-vocab-speak-error {
+  width: 100%;
+  margin-top: -4px;
+  color: var(--kn-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .kn-vocab-meaning {
   width: 100%;
   min-height: 68px;
