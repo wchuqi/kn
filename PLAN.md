@@ -2986,6 +2986,32 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **预置库词条变化会撞验收**：`argument` 进入预置库后，原「生图回退」验收用 argument 作为非预置词会失败，改用 `vibrate`（不在预置库、4 条例句、首句日常、第 4 句词典例句带义项）。
 - **`apply_patch` 锚点**：vocab-check 的 hunk 因锚点不匹配被整体拒绝（未改动），需按精确行重改。
 
+## 136. 摸鱼背单词：单词发音（Windows 离线 SAPI TTS，2026-12-30）
+
+**背景**：用户反馈「背单词那个桌面窗口……每个单词没有发音，光有音标，没有发音，要配一个发音，美式优先，英式也可以」。
+
+**方案**：
+
+- **为什么用 Windows SAPI 而不是 WebView `speechSynthesis`**：Tauri 的 WebView2 不保证有可用监听人声（无 lang 匹配的语音 / 静默失败时界面无从察觉），也不能指定引擎；改用进程内 Windows 离线语音（`SpVoice` + `SpObjectTokenCategory` 枚举 `HKLM\SOFTWARE\Microsoft\Speech\Voices`），由 Rust 命令同步返回实际选中的语音名与语言，前端能把结果 / 报错显示出来。不联网、不下载任何音频、不上传。
+- **后端 `src-tauri/src/vocab_speech.rs`**：独立 worker 线程跑 COM（`CoInitializeEx(COINIT_APARTMENTTHREADED)`）+ `SpVoice`（`SF_ASYNC | SF_PURGEBEFORESPEAK | SF_IS_NOT_XML`，每次 `Speak` 前清空队列）；`OnceLock<Mutex<Option<Sender>>>` 懒启动，`vocab_speak(word, accent)` 返回 `SpeechInfo { voice, lang, accent }`（serde camelCase），`vocab_speak_stop()` 用 `Speak(null, SF_PURGEBEFORESPEAK)` 打断。`pick_voice`：口音 `us` 优先 `en-US`（如 `Microsoft Zira Desktop`），回退任意 `en-*`（英式 `en-GB`），再回退任意英语语音，只保留 `(lcid & 0x3ff) == 0x09` 的英语语音；`lang_label` 0x0409→`en-US`、0x0809→`en-GB`，其他英语 LCID 写 `en-<LCID>`。Voice 的 `Language` 缺失时按名称里是否含「English / Zira / David / Hazel / George / Susan」判英语（本机实测 `Microsoft Zira Desktop` + `Microsoft Huihui Desktop`，没有英式，`uk` 回退到 Zira 并回报 `en-US`）。
+- **配置**：`VocabSettings.speech_accent` 默认 `"us"`；`vocab_set_settings` 新增第 9 个可选参数 `speechAccent`，`"uk"` 以外一律归一为 `"us"`；前端 `vocabSetSettings(..., speechAccent)` 对应。
+- **前端**：`VocabWindow.tsx` 词卡单词行加喇叭按钮（`aria-label="朗读单词"`，26×26 圆角 6 与「‹ / ›」同款，朗读中用 `is-speaking` 强调色）；`speakCurrent()` 调 `vocabSpeak(word, snap.settings.speechAccent || "us")`，用 `speechSeqRef` 做序号防串词；切词 / 收起 / 卸载时 `vocabSpeakStop()` 打断；报错显示 `.kn-vocab-speak-error`。管理面板新增「单词发音」一节：口音下拉（美式 / 英式）+ 离线说明。
+- **验收**：`scripts/vocab-check.mjs` 新增发音接线断言（Rust 命令 / 注册 / 设置默认与归一口径 / 前端调用 / 文档锚点）；`scripts/vocab-accept.mjs` 新增真窗口断言：喇叭按钮存在、直接 `invoke("vocab_speak")` 成功并回报 `en-US` 与 `en-voice`、点按钮后无报错条、管理面板口音下拉切 `uk` / `us` 写回配置；另存 `samples/reports/vocab-accept-speech.png`。
+
+**实测**（2026-12-30，本机 Windows）：
+
+- 已装 SAPI 语音：`Microsoft Huihui Desktop`（zh-CN，Language=804）、`Microsoft Zira Desktop`（en-US，Language=409）；无英式语音，故 `accent=uk` 回退 Zira 并回报 `lang=en-US`。
+- `cargo test --lib vocab_`：**37 passed**（原 34 项 + `vocab_speech` 3 项：美式优先 / 英式回退 / 未知口音按美式）；`pnpm exec tsc --noEmit`、`pnpm build`、`pnpm exec tauri build --debug --no-bundle` 通过。
+- `node scripts/vocab-check.mjs`：**120/120** 通过（新增 7 项发音接线断言）。
+- `node scripts/vocab-accept.mjs`：**96/96** 通过（真窗口，新增 6 项：喇叭按钮存在、`vocab_speak` 回报 `Microsoft Zira Desktop / en-US`、点喇叭无报错条、管理面板口音下拉存在、切 `uk` 写回、切回 `us` 写回；全程 0 外部请求、0 控制台错误）。
+
+**踩坑**：
+
+- **`ISpVoice::SetVoice` 签名**：`windows` 0.62 里是 `SetVoice(&ISpObjectToken)` 单参数（不是两参 `&mut Option<ISpObjectToken>`），且 `GetStringValue(w!("Language"))` 返回 `PWSTR`，`to_string` 后必须 `CoTaskMemFree(Some(pw.0 as *const c_void))` 再释放，否则每枚举一次泄漏一小段。
+- **`Language` / `Name` 在 `Attributes` 子键下**：注册表里的语音 token 直接 `ISpObjectToken::GetStringValue(w!("Language"))` 返回 `SPCERR_NOATTRIBUTE`（0x8004503A），枚举结果为空、界面报「本机没有安装英语语音包」；必须先 `token.OpenKey(w!("Attributes"))` 再 `GetStringValue`（实测读到 `804` / `409` 与 `Microsoft Huihui Desktop` / `Microsoft Zira Desktop`），读不到再退到 token 本身。真窗口验收第一轮 94/96 就是栽在这里。
+- **枚举循环**：`IEnumSpObjectTokens::Next(1, &mut token, Some(&mut fetched))` 要在 `fetched == 1` 时 break；直接按 `hr` 判断会把 S_FALSE 当成功无限循环。
+- **朗读中切词**：异步 `Speak` 排队会把上一个词读完才轮到新词，必须用 `SPF_PURGEBEFORESPEAK` 在每次 `Speak` 前清队列，并在前端切词时 `vocabSpeakStop`；否则快速点下一词会听到两遍。
+- **worker 线程退出**：`send` 失败（线程异常结束）时 `reset_sender()` 清掉 OnceLock 内的 Sender，下次命令会重新起线程，而不是永远报「语音线程没有响应」。
 ## 137. 摸鱼背单词：右上角全屏与配图自适应（2026-12-30）
 
 **背景**：用户反馈背单词小窗默认很小，右上角只有「收起」图标，要求增加「全屏」图标：① 点击后整个背单词界面铺满整个桌面，不用先去设置里改大小；② 图片适配桌面软件大小，全屏时 1:1 图片不要那么小，按软件大小适应。
