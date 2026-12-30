@@ -236,6 +236,8 @@ pub struct VocabSettings {
     /// 同步生词到 Anki（PLAN §122）：AnkiConnect 地址与牌组名。
     pub anki_url: String,
     pub anki_deck: String,
+    /// 单词发音口音（PLAN §136）：`us` 美式优先，`uk` 英式优先。
+    pub speech_accent: String,
 }
 
 impl Default for VocabSettings {
@@ -249,6 +251,7 @@ impl Default for VocabSettings {
             image_auto: true,
             anki_url: crate::vocab_anki::default_anki_url(),
             anki_deck: crate::vocab_anki::default_anki_deck(),
+            speech_accent: "us".to_string(),
         }
     }
 }
@@ -1174,6 +1177,7 @@ pub fn vocab_set_settings(
     image_auto: Option<bool>,
     anki_url: Option<String>,
     anki_deck: Option<String>,
+    speech_accent: Option<String>,
 ) -> Result<VocabSnapshot, String> {
     let _guard = VOCAB_LOCK.lock().map_err(|_| "词库锁不可用".to_string())?;
     let mut state = read_state_raw();
@@ -1201,6 +1205,13 @@ pub fn vocab_set_settings(
     }
     if let Some(deck) = anki_deck {
         state.settings.anki_deck = deck.trim().to_string();
+    }
+    if let Some(accent) = speech_accent {
+        state.settings.speech_accent = if accent.trim().eq_ignore_ascii_case("uk") {
+            "uk".to_string()
+        } else {
+            "us".to_string()
+        };
     }
     write_state_raw(&state)?;
     Ok(snapshot_raw(&state, now_ms()))

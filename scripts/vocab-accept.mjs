@@ -27,13 +27,17 @@
  * 全屏与配图自适应（PLAN §137）：右上角「全屏」让系统窗口铺满当前显示器（inner = screen），
  * 1:1 预置图与生图回退图都按剩余空间等比放大（方形、远大于 150）；Esc 先关预览再退出全屏，
  * 退出后还原 380×560 / 用户尺寸 460×640；全屏里点「—」先退出全屏再缩成 44×44 小图标。
+ * 单词发音（PLAN §136）：词卡单词行带喇叭按钮（aria-label=朗读单词），点击调用本机 Windows
+ * 离线 SAPI 语音（vocab_speak，美式 en-US 优先、英式可回退），管理面板「单词发音」口音下拉
+ * 切 uk / us 写回配置；只断言接线与语音回报，不依赖扬声器是否出声。
  *
  * 用法：
  *   node scripts/vocab-accept.mjs
  *   KN_EXE=1 node scripts/vocab-accept.mjs   # 连已经启动的调试版，自己不再拉进程（需先打开一个库）
  *
  * 报告写到 samples/reports/vocab-accept.json，截图 samples/reports/vocab-accept.png /
- * vocab-accept-collapsed.png / vocab-accept-manager.png / vocab-accept-fullscreen.png。
+ * vocab-accept-collapsed.png / vocab-accept-manager.png / vocab-accept-fullscreen.png /
+ * vocab-accept-speech.png / vocab-accept-speech-settings.png。
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -1536,6 +1540,58 @@ async function main() {
     `${(await currentWord(vocabPage)).trim()} · ${emptyText}`,
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-empty.png") }).catch(() => undefined);
+
+  // 单词发音（PLAN §136）：词卡带喇叭按钮（aria-label=朗读单词）、点击调用本机 Windows 离线语音并回报
+  // 语音名与语言（美式 en-US 优先）；界面有「单词发音」口音设置，管理面板可切英式并写回配置。
+  // 只断言接线、真实语音与配置持久化，不依赖扬声器是否出声（CI 无音频设备也能过）。
+  const speakBtn = vocabPage.locator('button[aria-label="朗读单词"]');
+  check("词卡带朗读单词的喇叭按钮", (await speakBtn.count()) === 1, `按钮数 ${await speakBtn.count()}`);
+  const speech = await vocabPage.evaluate(async () => {
+    try {
+      const us = await window.__TAURI_INTERNALS__.invoke("vocab_speak", { word: "moyu", accent: "us" });
+      const uk = await window.__TAURI_INTERNALS__.invoke("vocab_speak", { word: "moyu", accent: "uk" });
+      await window.__TAURI_INTERNALS__.invoke("vocab_speak_stop");
+      return { ok: true, us, uk };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  });
+  check(
+    "本机 Windows 离线语音可朗读（美式 en-US 优先、英式可回退）",
+    speech.ok === true && speech.us && speech.uk && typeof speech.us.voice === "string" && speech.us.voice.length > 2 && speech.us.lang === "en-US" && /^en-/.test(speech.uk.lang),
+    JSON.stringify(speech),
+  );
+  // 点喇叭按钮：状态从 speaking → 失败或成功（成功时 info 是语音名）；这里只断按钮点击不抛错。
+  await speakBtn.click();
+  await sleep(220);
+  await vocabPage.evaluate(() => window.__TAURI_INTERNALS__.invoke("vocab_speak_stop")).catch(() => undefined);
+  const speechErrorVisible = await vocabPage.locator(".kn-vocab-speak-error").count();
+  check("点喇叭按钮后没有报错条", speechErrorVisible === 0, `报错条 ${speechErrorVisible}`);
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
+  const accentSelect = vocabPage.locator('select[aria-label="单词发音口音"]');
+  check("管理面板有单词发音口音设置", (await accentSelect.count()) === 1, `select 数 ${await accentSelect.count()}`);
+  await vocabPage.waitForSelector("#kn-vocab-speech-accent", { timeout: 5000 });
+  await vocabPage.locator("#kn-vocab-speech-accent").scrollIntoViewIfNeeded();
+  await sleep(150);
+  await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-speech-settings.png") }).catch(() => undefined);
+  const beforeAccent = (await snapshot(vocabPage)).settings.speechAccent;
+  await vocabPage.selectOption("#kn-vocab-speech-accent", "uk");
+  const accentSaved = await waitFor(async () => {
+    const s = await snapshot(vocabPage);
+    return s.settings.speechAccent === "uk" ? s : null;
+  });
+  check(
+    "切英式发音写回配置（speechAccent=uk）",
+    accentSaved?.settings.speechAccent === "uk" && beforeAccent !== "uk",
+    `前 ${beforeAccent} → 后 ${accentSaved?.settings.speechAccent}`,
+  );
+  await vocabPage.selectOption("#kn-vocab-speech-accent", "us");
+  await waitFor(async () => (await snapshot(vocabPage)).settings.speechAccent === "us");
+  check("切回美式发音写回配置（speechAccent=us）", (await snapshot(vocabPage)).settings.speechAccent === "us");
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 8000 });
+  await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-speech.png") }).catch(() => undefined);
 
   await settleImageRequests();
   check("全程没有任何外部网络请求", externalRequests.length === 0, externalRequests.join(" | "));

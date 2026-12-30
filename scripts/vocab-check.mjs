@@ -130,6 +130,8 @@ const controller = read("src/app/controller.ts");
 const vocabWindow = read("src/components/VocabWindow.tsx");
 const vocabLib = read("src/lib/vocab.ts");
 const vocabCss = read("src/styles/vocab.css");
+const vocabSpeech = read("src-tauri/src/vocab_speech.rs");
+const iconsTsx = read("src/components/icons.tsx");
 check("main.tsx 按 ?vocab=1 路由到 VocabWindow", mainTsx.includes("VocabWindow") && mainTsx.includes('has("vocab")'));
 check("标题栏「更多」菜单有摸鱼背单词入口", titleBar.includes("摸鱼背单词") && titleBar.includes("openVocabWindow"));
 check("controller 暴露 openVocabWindow 调试口", controller.includes("openVocabWindow") && controller.includes("vocabOpenWindow"));
@@ -610,6 +612,38 @@ check(
     plan.includes("100cqw") &&
     plan.includes("calc(100cqh - 44px)"),
 );
+/* ── §136 单词发音（Windows 离线 SAPI TTS）── */
+check("Rust 侧 vocab_speech.rs 存在（SAPI SpVoice + 英语语音枚举 + 美式优先回退）",
+  exists("src-tauri/src/vocab_speech.rs") &&
+    vocabSpeech.includes("SpVoice") &&
+    vocabSpeech.includes("SpObjectTokenCategory") &&
+    vocabSpeech.includes("HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\Microsoft\\\\Speech\\\\Voices") &&
+    vocabSpeech.includes("SPF_ASYNC") &&
+    vocabSpeech.includes("SPF_PURGEBEFORESPEAK") &&
+    vocabSpeech.includes("SPF_IS_NOT_XML") &&
+    vocabSpeech.includes("0x0409") &&
+    vocabSpeech.includes("0x0809") &&
+    vocabSpeech.includes("en-US") &&
+    vocabSpeech.includes("vocab_speak") &&
+    vocabSpeech.includes("vocab_speak_stop"));
+check("lib.rs 注册 vocab_speak / vocab_speak_stop 命令",
+  libRs.includes("vocab_speech::vocab_speak") && libRs.includes("vocab_speech::vocab_speak_stop") && libRs.includes("mod vocab_speech"));
+check("VocabSettings 默认 speech_accent=us，vocab_set_settings 归一 uk / us",
+  vocabRs.includes("speech_accent") && vocabRs.includes('speech_accent: "us"'));
+check("前端 lib/vocab.ts 有 vocabSpeak / vocabSpeakStop 并透传 speechAccent",
+  vocabLib.includes('"vocab_speak"') && vocabLib.includes('"vocab_speak_stop"') && vocabLib.includes("vocabSpeakStop") && vocabLib.includes("speechAccent"));
+check("VocabWindow 词卡有喇叭按钮并用 vocabSpeak，切词 / 收起时 vocabSpeakStop",
+  vocabWindow.includes('aria-label="朗读单词"') &&
+    vocabWindow.includes("Icon name=\"volume\"") &&
+    vocabWindow.includes("vocabSpeak(word") &&
+    vocabWindow.includes("vocabSpeakStop()") &&
+    vocabCss.includes(".kn-vocab-speak.is-speaking") &&
+    vocabCss.includes(".kn-vocab-speak-error") &&
+    iconsTsx.includes("volume"));
+check("vocab-accept.mjs 有发音真窗口断言（喇叭按钮、vocab_speak 回报、口音切换写回）",
+  vocabAccept.includes("朗读单词") && vocabAccept.includes('invoke("vocab_speak"') && vocabAccept.includes("speechAccent"));
+check("README 与 PLAN 有 §136 单词发音说明（SAPI 离线 / 美式优先回退 / 喇叭按钮 / 口音设置）",
+  readme.includes("单词发音") && readme.includes("Zira") && readme.includes("喇叭按钮") && /## 136\./.test(plan) && plan.includes("vocab_speech.rs"));
 
 console.log(`\nvocab-check：通过 ${passed}/${passed + failed}`);
 process.exit(failed === 0 ? 0 : 1);

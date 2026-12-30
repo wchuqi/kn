@@ -14,6 +14,7 @@ mod reader;
 mod transcript;
 mod books;
 mod vocab;
+mod vocab_speech;
 mod vocab_image;
 mod vocab_preset;
 mod vocab_anki;
@@ -953,6 +954,8 @@ pub fn run() {
             vocab::vocab_lookup,
             vocab::vocab_add_word,
             vocab::vocab_open_window,
+            vocab_speech::vocab_speak,
+            vocab_speech::vocab_speak_stop,
             vocab_image::vocab_image,
             vocab_image::vocab_image_config,
             vocab_image::vocab_image_key_get,

@@ -23,6 +23,8 @@ import {
   vocabRate,
   vocabSelectBook,
   vocabSetSettings,
+  vocabSpeak,
+  vocabSpeakStop,
   vocabState,
   type AnkiExportResult,
   type AnkiFileImportResult,
@@ -30,6 +32,7 @@ import {
   type ImageConfig,
   type PresetImage,
   type PresetStats,
+  type SpeechInfo,
   type VocabCard,
   type VocabExample,
   type VocabImage,
@@ -240,6 +243,46 @@ export default function VocabWindow() {
   useEffect(() => {
     setRevealed(false);
   }, [currentKey]);
+
+  // 单词发音（PLAN §136）：Windows 离线 SAPI，美式优先。切词 / 收起 / 关闭时打断上一词。
+  const [speechState, setSpeechState] = useState<
+    { key: string; status: "idle" } | { key: string; status: "speaking"; info: SpeechInfo } | { key: string; status: "error"; message: string }
+  >({ key: "", status: "idle" });
+  const speechRef = useRef<{ key: string; info: SpeechInfo } | null>(null);
+  const speechSeqRef = useRef(0);
+  const speakCurrent = () => {
+    if (!shown) return;
+    const word = shown.word;
+    const key = currentKey;
+    const accent = snap?.settings.speechAccent || "us";
+    const seq = ++speechSeqRef.current;
+    setSpeechState({ key, status: "speaking", info: speechRef.current?.info ?? { voice: "", lang: "", accent } });
+    void vocabSpeak(word, accent)
+      .then((info) => {
+        if (speechSeqRef.current !== seq) return;
+        speechRef.current = { key, info };
+        setSpeechState({ key, status: "speaking", info });
+      })
+      .catch((e) => {
+        if (speechSeqRef.current !== seq) return;
+        setSpeechState({ key, status: "error", message: String(e) });
+      });
+  };
+  // 切词 / 收起时打断当前朗读；别让上一个词的尾音盖到新词上。
+  useEffect(() => {
+    speechSeqRef.current += 1;
+    setSpeechState({ key: currentKey, status: "idle" });
+    void vocabSpeakStop().catch(() => undefined);
+  }, [currentKey]);
+  useEffect(() => {
+    if (collapsed) void vocabSpeakStop().catch(() => undefined);
+  }, [collapsed]);
+  useEffect(
+    () => () => {
+      void vocabSpeakStop().catch(() => undefined);
+    },
+    [],
+  );
 
   // 切卡时把例句也收回第一条，并向后端要这个词的例句与预置配图（都只读本机内嵌数据）。
   const currentWordText = shown?.word ?? "";
@@ -698,6 +741,19 @@ export default function VocabWindow() {
                   {shown.ipa ? <span className="kn-vocab-ipa">/{shown.ipa}/</span> : null}
                   <button
                     type="button"
+                    className={`kn-vocab-step kn-vocab-speak${speechState.key === currentKey && speechState.status === "speaking" ? " is-speaking" : ""}`}
+                    aria-label="朗读单词"
+                    title={
+                      speechState.key === currentKey && speechState.status === "error"
+                        ? speechState.message
+                        : `朗读单词（Windows 离线 ${snap.settings.speechAccent === "uk" ? "英式" : "美式"}发音）`
+                    }
+                    onClick={speakCurrent}
+                  >
+                    <Icon name="volume" size={15} />
+                  </button>
+                  <button
+                    type="button"
                     className="kn-vocab-step"
                     aria-label="下一个单词"
                     title="下一个单词"
@@ -706,6 +762,11 @@ export default function VocabWindow() {
                     <Icon name="arrow-right" size={14} />
                   </button>
                 </div>
+                {speechState.key === currentKey && speechState.status === "error" ? (
+                  <div className="kn-vocab-speak-error" role="alert">
+                    {speechState.message}
+                  </div>
+                ) : null}
                 <div className={`kn-vocab-image${hasPreset && presetImg ? " is-preset" : ""}`} aria-label="单词配图">
                   {!presetReady ? (
                     <div className="kn-vocab-image-state is-loading">
@@ -1089,6 +1150,10 @@ function VocabManager({
   // 同步生词到 Anki（PLAN §122）：地址与牌组随设置保存，测试连接 / 同步时才访问本机 AnkiConnect。
   const [ankiUrl, setAnkiUrl] = useState(snap.settings.ankiUrl);
   const [ankiDeck, setAnkiDeck] = useState(snap.settings.ankiDeck);
+  // 单词发音口音（PLAN §136）：默认美式，可切英式；只影响本机 Windows 离线语音的优先选择。
+  const [speechAccent, setSpeechAccent] = useState(snap.settings.speechAccent || "us");
+  const [speechBusy, setSpeechBusy] = useState(false);
+  const [speechMessage, setSpeechMessage] = useState<string | null>(null);
   const [ankiBusy, setAnkiBusy] = useState(false);
   const [ankiMessage, setAnkiMessage] = useState<string | null>(null);
   const [ankiExportMessage, setAnkiExportMessage] = useState<AnkiExportResult | null>(null);
@@ -1264,6 +1329,21 @@ function VocabManager({
       onError(String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const saveSpeechAccent = async (accent: string) => {
+    setSpeechAccent(accent);
+    setSpeechBusy(true);
+    onError(null);
+    setSpeechMessage(null);
+    try {
+      onSnap(await vocabSetSettings(null, null, null, null, null, null, null, null, accent));
+      setSpeechMessage(accent === "uk" ? "已改为优先英式发音（en-GB）" : "已改为优先美式发音（en-US）");
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setSpeechBusy(false);
     }
   };
 
@@ -1508,6 +1588,33 @@ function VocabManager({
         <p className="kn-vocab-hint">
           评分后按 FSRS-6 计算稳定度与下次复习时间：重来 1 分钟 · 困难 6 分钟 · 良好 10 分钟 · 简单直接进复习。
         </p>
+      </section>
+
+      <section className="kn-vocab-section">
+        <h2>单词发音</h2>
+        <div className="kn-vocab-setting-row">
+          <label htmlFor="kn-vocab-speech-accent">口音</label>
+          <select
+            id="kn-vocab-speech-accent"
+            className="kn-vocab-input"
+            value={speechAccent}
+            disabled={speechBusy}
+            aria-label="单词发音口音"
+            onChange={(e) => void saveSpeechAccent(e.target.value)}
+          >
+            <option value="us">美式（en-US，优先 Zira）</option>
+            <option value="uk">英式（en-GB，回退）</option>
+          </select>
+        </div>
+        <p className="kn-vocab-hint">
+          用 Windows 自带离线语音朗读单词，不联网、不上传、不下载音频。默认优先美式语音（如 Microsoft Zira
+          Desktop），本机没有美式时自动回退到英式或任意英语语音。词卡上的喇叭按钮随时可以再听一次；切词或收起小窗会自动打断上一词。
+        </p>
+        {speechMessage ? (
+          <div className="kn-vocab-message" role="status">
+            {speechMessage}
+          </div>
+        ) : null}
       </section>
 
       <section className="kn-vocab-section">
