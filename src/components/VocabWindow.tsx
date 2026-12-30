@@ -94,12 +94,15 @@ function presetForExample(list: PresetImage[], en: string | null | undefined, se
  * 摸鱼隐藏机制：右上角的「—」按钮（或 Esc）立刻把窗口缩成 44×44 的小图标，
  * 看起来只是一枚普通的小圆点；点它恢复单词卡。标题栏的「更多 → 摸鱼背单词」
  * 随时重新打开它，进度不丢。
+ * 全屏（PLAN §137）：右上角「全屏」切到系统无边框全屏铺满当前桌面，配图随剩余空间放大；
+ * 再点「退出全屏」或按 Esc 还原进入前的窗口尺寸。
  */
 export default function VocabWindow() {
   const [snap, setSnap] = useState<VocabSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [showManager, setShowManager] = useState(false);
   const [busy, setBusy] = useState(false);
   // 真人例句（PLAN §118）：跟着当前卡走；只读 Rust 内存里的内嵌例句库，不联网。
@@ -128,6 +131,8 @@ export default function VocabWindow() {
   const [zoom, setZoom] = useState(false);
   const prefetchedRef = useRef<Set<string>>(new Set());
   const rootRef = useRef<HTMLDivElement>(null);
+  // 系统全屏切换是异步 IPC：切完一帧前不接第二次点击，避免连点把「进入 / 退出」抵消掉。
+  const fullscreenBusyRef = useRef(false);
   // 窗口 API（收起 / 展开 / 拖动 / 缩放）调用失败时的轻提示，不打断背词。
   const [windowNotice, setWindowNotice] = useState<string | null>(null);
 
@@ -375,6 +380,25 @@ export default function VocabWindow() {
   };
 
   const collapse = () => {
+    if (fullscreen) {
+      // 全屏里点「—」：先退出系统全屏再缩成 44×44 小图标；不把桌面尺寸记成原小窗尺寸。
+      setCollapsed(true);
+      setShowManager(false);
+      setZoom(false);
+      setWindowNotice(null);
+      fullscreenBusyRef.current = true;
+      void getCurrentWindow()
+        .setFullscreen(false)
+        .then(() => {
+          setFullscreen(false);
+          return applySize(DOT);
+        })
+        .catch(() => setWindowNotice("窗口接口调用失败"))
+        .finally(() => {
+          fullscreenBusyRef.current = false;
+        });
+      return;
+    }
     if (window.innerWidth >= 200 && window.innerHeight >= 300) {
       expandedSizeRef.current = { width: window.innerWidth, height: window.innerHeight };
     }
@@ -387,6 +411,43 @@ export default function VocabWindow() {
     setCollapsed(false);
     setWindowNotice(null);
     void applySize(expandedSizeRef.current);
+  };
+
+  /** 退出系统全屏：tao 会还原进入全屏前保存的窗口位置与尺寸，不覆盖用户手动调好的小窗尺寸。 */
+  const exitFullscreen = async () => {
+    if (fullscreenBusyRef.current) return;
+    fullscreenBusyRef.current = true;
+    try {
+      setWindowNotice(null);
+      await getCurrentWindow().setFullscreen(false);
+      setFullscreen(false);
+    } catch {
+      setWindowNotice("窗口接口调用失败");
+    } finally {
+      fullscreenBusyRef.current = false;
+    }
+  };
+
+  const toggleFullscreen = async () => {
+    if (fullscreen) {
+      await exitFullscreen();
+      return;
+    }
+    if (fullscreenBusyRef.current) return;
+    fullscreenBusyRef.current = true;
+    try {
+      setWindowNotice(null);
+      // 进全屏前记下用户手动调好的小窗尺寸：全屏里点「—」收起后再点小图标，恢复的是这个尺寸。
+      if (window.innerWidth >= 200 && window.innerHeight >= 300) {
+        expandedSizeRef.current = { width: window.innerWidth, height: window.innerHeight };
+      }
+      await getCurrentWindow().setFullscreen(true);
+      setFullscreen(true);
+    } catch {
+      setWindowNotice("窗口接口调用失败");
+    } finally {
+      fullscreenBusyRef.current = false;
+    }
   };
 
   const rate = (grade: number) => {
@@ -419,6 +480,12 @@ export default function VocabWindow() {
           event.preventDefault();
           setZoom(false);
         }
+        return;
+      }
+      // 全屏时 Esc 先退出全屏（还原小窗），不收起成小图标；管理面板开着也一样。
+      if (fullscreen && event.key === "Escape") {
+        event.preventDefault();
+        void exitFullscreen();
         return;
       }
       if (showManager) return;
@@ -556,7 +623,7 @@ export default function VocabWindow() {
   };
 
   return (
-    <div className={`kn-vocab${error ? " has-error" : ""}`} ref={rootRef}>
+    <div className={`kn-vocab${error ? " has-error" : ""}${fullscreen ? " is-fullscreen" : ""}`} ref={rootRef}>
       <header className="kn-vocab-head" data-tauri-drag-region>
         <span className="kn-vocab-brand" data-tauri-drag-region>
           <Icon name="book" size={13} />
@@ -575,6 +642,18 @@ export default function VocabWindow() {
             }}
           >
             <Icon name="library" size={14} />
+          </button>
+          <button
+            type="button"
+            className={`kn-vocab-icon${fullscreen ? " is-on" : ""}`}
+            title={fullscreen ? "退出全屏（Esc）" : "全屏"}
+            aria-label={fullscreen ? "退出全屏" : "全屏"}
+            aria-pressed={fullscreen}
+            onClick={() => {
+              void toggleFullscreen();
+            }}
+          >
+            <Icon name={fullscreen ? "restore" : "maximize"} size={14} />
           </button>
           <button
             type="button"
@@ -964,7 +1043,7 @@ export default function VocabWindow() {
           <span className="kn-vocab-lightbox-hint">点击任意处或按 Esc 关闭</span>
         </div>
       ) : null}
-      {!zoom ? (
+      {!zoom && !fullscreen ? (
         <div className="kn-vocab-resize" aria-hidden="true">
           {RESIZE_DIRS.map((direction) => (
             <div

@@ -24,13 +24,16 @@
  * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 497 条 prompt 两两不同。
  * 生图提示词带当前主例句、场景与词典义项（v3-sense）：旧版只按释义生成的 v1 图不再命中
  * 缓存、自动重生成并删旧文件；「换一句」到词典例句后「换一张」用新例句 + 义项重写提示词。
+ * 全屏与配图自适应（PLAN §137）：右上角「全屏」让系统窗口铺满当前显示器（inner = screen），
+ * 1:1 预置图与生图回退图都按剩余空间等比放大（方形、远大于 150）；Esc 先关预览再退出全屏，
+ * 退出后还原 380×560 / 用户尺寸 460×640；全屏里点「—」先退出全屏再缩成 44×44 小图标。
  *
  * 用法：
  *   node scripts/vocab-accept.mjs
  *   KN_EXE=1 node scripts/vocab-accept.mjs   # 连已经启动的调试版，自己不再拉进程（需先打开一个库）
  *
  * 报告写到 samples/reports/vocab-accept.json，截图 samples/reports/vocab-accept.png /
- * vocab-accept-collapsed.png / vocab-accept-manager.png。
+ * vocab-accept-collapsed.png / vocab-accept-manager.png / vocab-accept-fullscreen.png。
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -293,6 +296,43 @@ const innerText = (page, selector) => page.locator(selector).first().innerText()
 const innerSize = (page) =>
   page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
 
+// 全屏验收（PLAN §137）：原生窗口是否全屏、内尺寸与屏幕尺寸、右上角按钮、配图框与容器尺寸。
+const fullscreenState = (page) =>
+  page.evaluate(async () => {
+    const rect = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    };
+    let native = null;
+    try {
+      native = await window.__TAURI_INTERNALS__.invoke("plugin:window|is_fullscreen", { label: "vocab" });
+    } catch (e) {
+      native = String(e);
+    }
+    const img = document.querySelector(".kn-vocab-image-img");
+    const ib = img?.getBoundingClientRect();
+    return {
+      inner: { w: window.innerWidth, h: window.innerHeight },
+      screen: { w: window.screen.width, h: window.screen.height },
+      native,
+      cls: document.querySelector(".kn-vocab")?.className ?? "",
+      buttons: [...document.querySelectorAll(".kn-vocab-head-actions .kn-vocab-icon")].map((b) => ({
+        label: b.getAttribute("aria-label"),
+        pressed: b.getAttribute("aria-pressed"),
+      })),
+      resizeHandles: document.querySelectorAll(".kn-vocab-resize").length,
+      image: rect(".kn-vocab-image"),
+      frame: rect(".kn-vocab-image-frame"),
+      img: ib
+        ? { w: Math.round(ib.width), h: Math.round(ib.height), natural: img.naturalWidth, fit: getComputedStyle(img).objectFit }
+        : null,
+      preset: Boolean(document.querySelector(".kn-vocab-image.is-preset")),
+      notice: document.querySelector(".kn-vocab-window-notice")?.textContent ?? "",
+    };
+  });
+
 async function findVocabPage(context) {
   return waitFor(() => context.pages().find((p) => p.url().includes("vocab=1")) ?? null, 25000);
 }
@@ -508,6 +548,148 @@ async function main() {
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
   check("Esc 关闭配图预览（不收起小窗）", (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0 && (await vocabPage.locator(".kn-vocab.is-collapsed").count()) === 0);
 
+  // 全屏与配图自适应（PLAN §137）：右上角「全屏」让系统窗口铺满当前显示器，
+  // 1:1 配图按剩余空间等比放大；Esc 先关预览、再退出全屏；退出后还原 380×560。
+  const fsButtons = await vocabPage.evaluate(() =>
+    [...document.querySelectorAll(".kn-vocab-head-actions .kn-vocab-icon")].map((b) => ({
+      label: b.getAttribute("aria-label"),
+      pressed: b.getAttribute("aria-pressed"),
+    })),
+  );
+  check(
+    "右上角新增「全屏」按钮：顺序为 词本与设置 → 全屏 → 收起，初始 aria-pressed=false",
+    fsButtons.length === 3 &&
+      fsButtons[0].label === "词本与设置" &&
+      fsButtons[1].label === "全屏" &&
+      fsButtons[1].pressed === "false" &&
+      fsButtons[2].label === "隐藏成小图标",
+    fsButtons.map((b) => `${b.label}${b.pressed === null ? "" : `(${b.pressed})`}`).join(" → "),
+  );
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  const fsEntered = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true &&
+      s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - s.screen.w) <= 2 &&
+      Math.abs(s.inner.h - s.screen.h) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "点「全屏」：系统窗口铺满当前显示器（inner = screen、原生 is_fullscreen=true、按钮变「退出全屏」、缩放手柄隐藏）",
+    Boolean(fsEntered) &&
+      fsEntered.buttons[1]?.label === "退出全屏" &&
+      fsEntered.buttons[1]?.pressed === "true" &&
+      fsEntered.resizeHandles === 0 &&
+      fsEntered.notice === "",
+    fsEntered
+      ? `${fsEntered.inner.w}×${fsEntered.inner.h} / screen ${fsEntered.screen.w}×${fsEntered.screen.h} · native=${fsEntered.native} · 按钮 ${fsEntered.buttons.map((b) => b.label).join("/")} · 手柄 ${fsEntered.resizeHandles}`
+      : "没有进入全屏",
+  );
+  const fsExpectedSide =
+    fsEntered?.image && fsEntered?.frame
+      ? Math.min(fsEntered.image.w, fsEntered.image.h - (fsEntered.preset ? 44 : 0))
+      : 0;
+  check(
+    "全屏配图自适应：1:1 预置图按剩余空间等比放大（方形、远大于 150、≈min(容器宽, 容器高−44)、object-fit: cover）",
+    Boolean(fsEntered?.frame && fsEntered?.img) &&
+      Math.abs(fsEntered.frame.w - fsEntered.frame.h) <= 2 &&
+      fsEntered.frame.w > 150 &&
+      Math.abs(fsEntered.frame.w - fsExpectedSide) <= 4 &&
+      fsEntered.img.w > 150 &&
+      fsEntered.img.w === fsEntered.img.h &&
+      fsEntered.img.fit === "cover",
+    fsEntered?.frame
+      ? `frame ${fsEntered.frame.w}×${fsEntered.frame.h} · img ${fsEntered.img?.w}×${fsEntered.img?.h} · 容器 ${fsEntered.image?.w}×${fsEntered.image?.h} · 期望 ${fsExpectedSide}`
+      : "没有配图框",
+  );
+  await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-fullscreen.png") }).catch(() => undefined);
+  // 全屏里点图放大：Esc 先关预览（仍全屏），再按 Esc 退出全屏并还原 380×560。
+  await vocabPage.click(".kn-vocab-image-open");
+  await vocabPage.waitForSelector(".kn-vocab-lightbox", { timeout: 5000 });
+  await vocabPage.keyboard.press("Escape");
+  await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
+  const fsAfterLightboxEsc = await fullscreenState(vocabPage);
+  check(
+    "全屏里点图放大：Esc 只关预览、仍保持全屏",
+    fsAfterLightboxEsc.native === true &&
+      fsAfterLightboxEsc.cls.includes("is-fullscreen") &&
+      (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0,
+    `native=${fsAfterLightboxEsc.native} · lightbox=${await vocabPage.locator(".kn-vocab-lightbox").count()}`,
+  );
+  await vocabPage.keyboard.press("Escape");
+  const fsExited = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "再按 Esc 退出全屏：还原 380×560、按钮回「全屏」、缩放手柄与 150×150 配图回来",
+    Boolean(fsExited) &&
+      fsExited.buttons[1]?.label === "全屏" &&
+      fsExited.buttons[1]?.pressed === "false" &&
+      fsExited.resizeHandles === 1 &&
+      Boolean(fsExited.frame) &&
+      Math.abs(fsExited.frame.w - 150) <= 2 &&
+      Math.abs(fsExited.frame.h - 150) <= 2 &&
+      fsExited.img?.w === 150 &&
+      fsExited.img?.h === 150,
+    fsExited
+      ? `${fsExited.inner.w}×${fsExited.inner.h} · frame ${fsExited.frame?.w}×${fsExited.frame?.h} · img ${fsExited.img?.w}×${fsExited.img?.h} · 手柄 ${fsExited.resizeHandles}`
+      : "没有退出全屏",
+  );
+  // 再进一次，用右上角「退出全屏」按钮退出。
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true && s.cls.includes("is-fullscreen") ? s : null;
+  }, 8000);
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="退出全屏"]');
+  const fsExitedByButton = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "再进全屏后点右上角「退出全屏」按钮：同样还原 380×560",
+    Boolean(fsExitedByButton) && fsExitedByButton.buttons[1]?.label === "全屏",
+    fsExitedByButton ? `${fsExitedByButton.inner.w}×${fsExitedByButton.inner.h}` : "没有还原",
+  );
+  // 全屏里打开管理面板：Esc 先退出全屏，管理面板保持打开。
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true && s.cls.includes("is-fullscreen") ? s : null;
+  }, 8000);
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
+  await vocabPage.keyboard.press("Escape");
+  const fsManagerEsc = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
+  const managerStillOpen = (await vocabPage.locator(".kn-vocab-manager").count()) === 1;
+  check(
+    "全屏里打开管理面板按 Esc：退出全屏并还原 380×560，管理面板保持打开",
+    Boolean(fsManagerEsc) && managerStillOpen,
+    fsManagerEsc ? `${fsManagerEsc.inner.w}×${fsManagerEsc.inner.h} · manager=${managerStillOpen}` : "没有退出全屏",
+  );
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
+
   // 释义区显示当前例句的义项（配图、例句、义项 / 释义联动）：当前是第 4 句「年老的」，
   // 点开释义后先显示该义项，再显示完整中文释义。
   await vocabPage.click(".kn-vocab-meaning");
@@ -700,6 +882,63 @@ async function main() {
     userResize.ok
       ? `收起 ${collapsedAgain ? `${collapsedAgain.w}×${collapsedAgain.h}` : "未收起"} → 恢复 ${restoredUser ? `${restoredUser.w}×${restoredUser.h}` : "不是 460×640"}`
       : `set_size 失败：${userResize.error}`,
+  );
+  // 还原到默认 380×560，后面的验收步骤按默认尺寸布局。
+  await vocabPage.evaluate(async () => {
+    await window.__TAURI_INTERNALS__.invoke("plugin:window|set_size", {
+      label: "vocab",
+      value: { Logical: { width: 380, height: 560 } },
+    });
+  });
+  await waitFor(async () => {
+    const s = await innerSize(vocabPage);
+    return Math.abs(s.w - 380) <= 2 && Math.abs(s.h - 560) <= 2 ? s : null;
+  }, 5000);
+
+  // 全屏与用户尺寸（PLAN §137）：460×640 进全屏 → 点「—」收起 44×44（先退出全屏）→ 点小图标恢复 460×640（不是全屏）。
+  await vocabPage.evaluate(async () => {
+    await window.__TAURI_INTERNALS__.invoke("plugin:window|set_size", {
+      label: "vocab",
+      value: { Logical: { width: 460, height: 640 } },
+    });
+  });
+  await waitFor(async () => {
+    const s = await innerSize(vocabPage);
+    return Math.abs(s.w - 460) <= 2 && Math.abs(s.h - 640) <= 2 ? s : null;
+  }, 5000);
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  const fsFrom460 = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true &&
+      s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - s.screen.w) <= 2 &&
+      Math.abs(s.inner.h - s.screen.h) <= 2
+      ? s
+      : null;
+  }, 8000);
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="隐藏成小图标"]');
+  await vocabPage.waitForSelector(".kn-vocab.is-collapsed", { timeout: 5000 });
+  const fsCollapsed = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false && !s.cls.includes("is-fullscreen") && s.inner.w <= 46 && s.inner.h <= 46 ? s : null;
+  }, 8000);
+  await vocabPage.click(".kn-vocab-dot");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 8000 });
+  const fsDotRestored = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 460) <= 2 &&
+      Math.abs(s.inner.h - 640) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "460×640 进全屏后点「—」：先退出全屏再缩成 44×44 小图标；点小图标恢复 460×640（不是全屏）",
+    Boolean(fsFrom460) && Boolean(fsCollapsed) && Boolean(fsDotRestored),
+    fsFrom460
+      ? `全屏 ${fsFrom460.inner.w}×${fsFrom460.inner.h} → 收起 ${fsCollapsed ? `${fsCollapsed.inner.w}×${fsCollapsed.inner.h}` : "未收起"} → 恢复 ${fsDotRestored ? `${fsDotRestored.inner.w}×${fsDotRestored.inner.h}` : "不是 460×640"}`
+      : "没有进入全屏",
   );
   // 还原到默认 380×560，后面的验收步骤按默认尺寸布局。
   await vocabPage.evaluate(async () => {
@@ -1115,6 +1354,41 @@ async function main() {
     vibrateWord === "vibrate" && vibrateEx === vibrateExample1 && Boolean(vibrateImg),
     `${vibrateWord} · ${vibrateEx} · ${vibrateImg ? `${vibrateImg.natural}px` : "没出图"}`,
   );
+  // 生图回退的非预置 1:1 图在全屏下同样按剩余空间放大（PLAN §137）。
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  const fsVibrate = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true &&
+      s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - s.screen.w) <= 2 &&
+      Math.abs(s.inner.h - s.screen.h) <= 2
+      ? s
+      : null;
+  }, 8000);
+  const vibrateExpected = fsVibrate?.image && fsVibrate?.frame ? Math.min(fsVibrate.image.w, fsVibrate.image.h) : 0;
+  check(
+    "全屏配图自适应（生图回退的非预置 1:1 图）：方形、远大于 150、≈min(容器宽, 容器高)、object-fit: cover",
+    Boolean(fsVibrate?.frame && fsVibrate?.img) &&
+      Math.abs(fsVibrate.frame.w - fsVibrate.frame.h) <= 2 &&
+      fsVibrate.frame.w > 150 &&
+      Math.abs(fsVibrate.frame.w - vibrateExpected) <= 4 &&
+      fsVibrate.img.w > 150 &&
+      fsVibrate.img.w === fsVibrate.img.h &&
+      fsVibrate.img.fit === "cover",
+    fsVibrate?.frame
+      ? `frame ${fsVibrate.frame.w}×${fsVibrate.frame.h} · img ${fsVibrate.img?.w}×${fsVibrate.img?.h} · 容器 ${fsVibrate.image?.w}×${fsVibrate.image?.h} · 期望 ${vibrateExpected}`
+      : "没有配图框",
+  );
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="退出全屏"]');
+  await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
   const vibrateEntry = readImageIndex().vibrate;
   const vibrateFile = vibrateEntry ? path.join(imagesDir, vibrateEntry.file) : "";
   const vibrateBytes = vibrateFile && existsSync(vibrateFile) ? readFileSync(vibrateFile) : Buffer.alloc(0);
