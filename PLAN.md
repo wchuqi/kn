@@ -2798,6 +2798,8 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **踩坑**：`toolView` 最早写成「只有已知工具才推导摘要」，导致未知工具（`mystery_tool`）带参数时摘要只剩名字、`x` 丢失；改成任何有 rawInput 的工具都推导摘要，未知工具按 DSH generic 规则显示「工具调用 · 原始名 · 摘要首行」。`readTool` 原来用 `!== undefined` 判断，JS 里 `null !== undefined` 为真，会把旧参数覆盖成 null，改为一并判断 null。验收脚本收尾 `taskkill` 是异步 spawn、只 sleep 400ms 就 `rmSync(vault)`，SQLite `memory.db-shm` 还锁着会 EBUSY 让整轮退出码 1（断言本身 29/29 全绿）；改为 await taskkill 退出 + `rmSync` 重试容错。
 - **边界**：图片类工具结果不显示；历史旧记录没有参数，展开按钮不出现，只能看到标题；KN 的图标用了近似替身（没有 DSH 的 browse/api/edit 三个线稿图标）；Toast / 自动化任务等 DSH 工具的中文名取自 DSH 资源文件，若 DSH 后续改名需同步 `TOOL_TITLES`。
 
+- **版本与发布**：本项原先占用 `0.4.0`，但并行 PR #17 已合并并发布 `v0.4.0`，所以合并最新 `origin/main`（`70c39fc`）后把版本号统一升到 **0.5.0**（`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的 `kn` 条目），`scripts/ci-check.mjs` 与 README 同步 `KN_0.5.0_x64-setup.exe` / `v0.5.0`；合入 `main` 后由 `publish-release` 自动发布 `v0.5.0`（`KN_0.5.0_x64-setup.exe` 与 `SHA256SUMS.txt`）。`ci-check` 40/40。
+
 ## 127. 多分支 PR 流程与 GitHub Actions Windows AMD64 自动出包（2026-12-27）
 
 - **用户要求**：主分支是 `main`；新功能都在临时分支开发，向 GitHub 提 PR，通过 GitHub Actions 自动出包；先打通 Windows AMD64 的 `setup.exe`。

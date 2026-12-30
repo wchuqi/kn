@@ -147,7 +147,7 @@ check(
 );
 const productName = tauri?.productName ?? "";
 const setupName = `${productName}_${tauri?.version ?? ""}_x64-setup.exe`;
-check("按当前配置推出的安装包名符合 Tauri NSIS 命名", setupName === "KN_0.4.0_x64-setup.exe", setupName);
+check("按当前配置推出的安装包名符合 Tauri NSIS 命名", setupName === "KN_0.5.0_x64-setup.exe", setupName);
 check(
   "CI 从 bundle/nsis 取最新 *-setup.exe，而不是写死文件名",
   workflow !== null &&
@@ -287,7 +287,7 @@ check(
 check(
   "README 与 AGENTS 写明 GitHub Release 自动发布（v<版本>、附件、写权限只在发布 job）",
   readme.includes("GitHub Release") &&
-    readme.includes("v0.4.0") &&
+    readme.includes("v0.5.0") &&
     readme.includes("publish-release") &&
     agents.includes("GitHub Release") &&
     agents.includes("publish-release"),
