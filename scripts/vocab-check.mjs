@@ -251,29 +251,29 @@ const briefSamples = db.prepare("SELECT word, example_en, scene_brief FROM image
 const bookRows = db.prepare("SELECT COUNT(*) AS n FROM images WHERE book = 'Oxford3000'").get().n;
 db.close();
 check(
-  "images.db 内嵌 9,261,056 字节，images 表 21 列（含 scene_brief）+ idx_images_word + UNIQUE(word, example_en, prompt_version)，meta 齐全",
-  presetDbBytes.length === 9261056 &&
+  "images.db 内嵌 14,721,024 字节，images 表 21 列（含 scene_brief）+ idx_images_word + UNIQUE(word, example_en, prompt_version)，meta 齐全",
+  presetDbBytes.length === 14721024 &&
     imagesColumns.every((c) => new RegExp(`^\\s*${c}\\s+(INTEGER|TEXT|BLOB)`, "m").test(imagesSql)) &&
     hasIndex &&
     hasUnique &&
     metaMap.schema_version === "1" &&
     metaMap.prompt_version === "v5-scene" &&
     metaMap.generator === "tools/gen-vocab-images.py" &&
-    metaMap.model === "gpt-image-2.6-sunburst" &&
+    metaMap.model === "xiadeng-image-1" &&
     metaMap.size === "1*1",
   `${presetDbBytes.length} 字节 · meta ${JSON.stringify(metaMap)}`,
 );
 check(
-  "images.db 497 张 / 125 词 / 1 套词本（Oxford3000）、全部 v5-scene JPEG 256×256，497 条逐图场景简述各不相同且都写进各自的 prompt",
-  dbStats.images === 497 &&
-    dbStats.words === 125 &&
+  "images.db 799 张 / 200 词 / 1 套词本（Oxford3000）、全部 v5-scene JPEG 256×256，799 条逐图场景简述各不相同且都写进各自的 prompt",
+  dbStats.images === 799 &&
+    dbStats.words === 200 &&
     dbStats.books === 1 &&
-    versionRows === 497 &&
-    bookRows === 497 &&
-    jpegRows === 497 &&
-    briefRows === 497 &&
-    distinctPrompts === 497 &&
-    distinctBriefs === 497 &&
+    versionRows === 799 &&
+    bookRows === 799 &&
+    jpegRows === 799 &&
+    briefRows === 799 &&
+    distinctPrompts === 799 &&
+    distinctBriefs === 799 &&
     dbStats.minW === 256 &&
     dbStats.maxW === 256 &&
     dbStats.minH === 256 &&
@@ -295,11 +295,14 @@ check(
 );
 const genPy = read("tools/gen-vocab-images.py");
 check(
-  "tools/gen-vocab-images.py 存在：v5-scene 逐图简述提示词、256×256 质量 78、pick_examples 与限速重试，默认 aixoras / gpt-image-2.6-sunburst 并带浏览器 UA",
+  "tools/gen-vocab-images.py 存在：v5-scene 逐图简述提示词、256×256 质量 78、pick_examples 与限速重试，默认 teleapi / xiadeng-image-1 并带浏览器 UA，且只允许该接口与模型",
   exists("tools/gen-vocab-images.py") &&
     genPy.includes('PROMPT_VERSION = "v5-scene"') &&
-    genPy.includes('DEFAULT_BASE_URL = "https://aixoras.com/v1"') &&
-    genPy.includes('DEFAULT_MODEL = "gpt-image-2.6-sunburst"') &&
+    genPy.includes('DEFAULT_BASE_URL = "https://ai01.teleapi.top/draw-api/v1"') &&
+    genPy.includes('DEFAULT_MODEL = "xiadeng-image-1"') &&
+    genPy.includes('expected_base = "https://ai01.teleapi.top/draw-api/v1"') &&
+    genPy.includes("if args.base_url.rstrip(\"/\") != expected_base:") &&
+    genPy.includes("if args.model != DEFAULT_MODEL:") &&
     genPy.includes("USER_AGENT") &&
     genPy.includes("DEFAULT_BRIEFS = os.path.join(ROOT, \"tools\", \"vocab-scene-briefs.json\")") &&
     genPy.includes("def load_briefs(") &&
@@ -317,10 +320,13 @@ check(
     genPy.includes("--book") &&
     genPy.includes("e.code in (401, 403)") &&
     genPy.includes("e.code == 429 or 500 <= e.code < 600") &&
-    genPy.includes("UNIQUE(word, example_en, prompt_version)"),
+    genPy.includes("UNIQUE(word, example_en, prompt_version)") &&
+    genPy.includes("class ContentBlockedError") &&
+    genPy.includes("alt_scene_brief") &&
+    genPy.includes("[fallback]"),
 );
 check(
-  "tools/vocab-scene-briefs.json 有 599 条逐图简述（word + example_en + sense + scene_brief），覆盖库内每一张图",
+  "tools/vocab-scene-briefs.json 有 799 条逐图简述（word + example_en + sense + scene_brief），覆盖库内每一张图，其中 3 条带 alt_scene_brief 备选场景",
   !(() => {
     const p = path.join(root, "tools", "vocab-scene-briefs.json");
     if (!exists("tools/vocab-scene-briefs.json")) return true;
@@ -333,7 +339,8 @@ check(
       if (keys.has(k)) return true;
       keys.add(k);
     }
-    return list.length !== 599 || keys.size !== 599;
+    const alts = list.filter((b) => typeof b.alt_scene_brief === "string" && b.alt_scene_brief.split(/\s+/).length >= 30);
+    return list.length !== 799 || keys.size !== 799 || alts.length !== 3;
   })(),
   (() => {
     try {
@@ -407,24 +414,29 @@ check(
     vocabCss.includes(".kn-vocab-idea"),
 );
 check(
-  "README 与 PLAN 有 §124 离线预置配图库、§134 逐图场景简述与 §135 第二批说明（497 张 / 599 条简述 / v5-scene / gen-vocab-images.py）",
+  "README 与 PLAN 有 §124 离线预置配图库、§134 逐图场景简述、§135 第二批与 §139 第三批说明（799 张 / 799 条简述 / v5-scene / gen-vocab-images.py / 只用 teleapi xiadeng-image-1）",
   readme.includes("离线预置配图库") &&
     readme.includes("images.db") &&
-    readme.includes("497 张") &&
-    readme.includes("599 条") &&
+    readme.includes("799 张") &&
+    readme.includes("799 条") &&
     readme.includes("v5-scene") &&
     readme.includes("逐图场景简述") &&
     readme.includes("gen-vocab-images.py") &&
+    readme.includes("ai01.teleapi.top") &&
+    readme.includes("xiadeng-image-1") &&
     /^## 124\./m.test(plan) &&
     plan.includes("离线预置配图库") &&
-    plan.includes("497 张") &&
+    plan.includes("799 张") &&
     plan.includes("v5-scene") &&
     /^## 134\./m.test(plan) &&
     plan.includes("vocab-scene-briefs.json") &&
     plan.includes("vocab_preset.rs") &&
     /^## 135\./m.test(plan) &&
     plan.includes("aixoras") &&
-    plan.includes("gpt-image-2.6-sunburst"),
+    plan.includes("gpt-image-2.6-sunburst") &&
+    /^## 139\./m.test(plan) &&
+    plan.includes("ai01.teleapi.top") &&
+    plan.includes("xiadeng-image-1"),
 );
 check(
   "third_party/sip/README.md 注明离线预置配图库与 images.db 为 KN 自有、非 Sip 来源",
