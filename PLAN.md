@@ -2985,3 +2985,37 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **旧接口 key 失效**：`teleapi` 的旧 key 401；`ai01.teleapi.top` 的 `xiadeng-image-1` 仍可用但需换 key；最终采用 aixoras `gpt-image-2.6-sunburst`。
 - **预置库词条变化会撞验收**：`argument` 进入预置库后，原「生图回退」验收用 argument 作为非预置词会失败，改用 `vibrate`（不在预置库、4 条例句、首句日常、第 4 句词典例句带义项）。
 - **`apply_patch` 锚点**：vocab-check 的 hunk 因锚点不匹配被整体拒绝（未改动），需按精确行重改。
+
+## 137. 摸鱼背单词：右上角全屏与配图自适应（2026-12-30）
+
+**背景**：用户反馈背单词小窗默认很小，右上角只有「收起」图标，要求增加「全屏」图标：① 点击后整个背单词界面铺满整个桌面，不用先去设置里改大小；② 图片适配桌面软件大小，全屏时 1:1 图片不要那么小，按软件大小适应。
+
+**方案**：
+
+- **系统全屏**：`VocabWindow.tsx` 用 `getCurrentWindow().setFullscreen(true/false)`（Tauri 2 / tao 的 borderless fullscreen，按当前显示器尺寸铺满、盖住任务栏；退出时 tao 恢复进入前的 placement）。`capabilities/default.json` 的 `vocab` 窗口加 `core:window:allow-set-fullscreen`（`is-fullscreen` 已由 `core:window:default` 提供，验收用 `plugin:window|is_fullscreen` 查原生状态）。进入前把当前窗口尺寸写进 `expandedSizeRef`（仅当 innerWidth ≥ 200 且 innerHeight ≥ 300），退出后保留用户拖好的 380×560 / 460×640 等尺寸；`fullscreenBusyRef` 防重入。
+- **按钮**：右上角 `.kn-vocab-head-actions` 在「词本与设置」与「—」之间插入全屏按钮，`aria-label` 全屏 / 退出全屏、`aria-pressed={fullscreen}`、`title` 全屏 / 退出全屏（Esc），图标复用 `icons.tsx` 的 `maximize` / `restore`（与主窗最大化 / 还原同一套）；全屏时按钮加 `.is-on`。
+- **交互顺序**：`Esc` 在放大预览分支之后、管理面板分支之前处理——全屏时先 `exitFullscreen()`（不收起），非全屏才走原来的收起；全屏里点「—」先 `setFullscreen(false)` 再 `applySize(DOT)` 缩成 44×44；全屏时隐藏 8 向缩放手柄（`{!zoom && !fullscreen ? ...}`）。
+- **配图自适应（纯 CSS container query）**：全屏时 `.kn-vocab-image` 改为 `flex: 1 1 0; min-height: 0; height: auto; container-type: size;`，占满卡面剩余高度；1:1 配图框按容器查询单位取 `min(100cqw, 100cqh)`（非预置图）或 `min(100cqw, calc(100cqh - 44px))`（预置图，44px = 缩略图条 22 + 义项说明 13.65 + 上下 gap 8），宽高同值保持方形，`object-fit: cover` 不变。全屏根样式去圆角 / 边框透明 / 无阴影，标题栏 34px、正文 padding 10px 28px gap 14px、单词 36px、释义 14px、例句 14px / 12.5px、评分按钮 36px 高；小窗（非全屏）保持原 150×150 与全部既有尺寸。
+
+**实测**（2026-12-30，调试版 `src-tauri/target/debug/kn.exe`，屏幕 1494×934 逻辑像素 / DPR 1.5）：
+
+- 初始 380×560；点全屏后 `innerWidth×innerHeight = 1494×934 = screen`，`outer_size = 2240×1400`（物理像素）、`outer_position = (0,0)`，`plugin:window|is_fullscreen = true`，根节点 `kn-vocab is-fullscreen`，按钮变「退出全屏」且 `aria-pressed=true`，缩放手柄 0 个。
+- 预置 1:1 图（aged，256×256）：图片容器 1437×521，配图框 479×479（含边框，img 477×477），是 150×150 的 3.2 倍；期望 `min(1437, 521−44)=477`，误差 ≤2px。截图 `samples/reports/vocab-accept-fullscreen.png`。
+- Esc 退出后还原 380×560（outer 592×853、位置不变），配图框回 151×151（img 150×150），手柄回来；460×640 进全屏再 Esc 还原 460×640。
+- 全屏里点图放大 → Esc 只关预览仍全屏 → 再 Esc 退出全屏；全屏里开管理面板 → Esc 退出全屏且管理面板保持；全屏里点「—」→ 44×44 且 `is_fullscreen=false` → 点小图标恢复 460×640（非全屏）。
+- 生图回退的非预置 1:1 图（vibrate）全屏下同样按 `min(容器宽, 容器高)` 放大：容器 1437×521，配图框 523×523（含边框，img 521×521），期望 521。
+
+**验收**：
+
+- `node scripts/vocab-check.mjs`：**121/121**（新增 8 条：allow-set-fullscreen、全屏状态与 API、按钮位置与 aria/图标、Esc/收起/手柄顺序、全屏根样式、container query 配图自适应、vocab-accept 覆盖、README/PLAN §137）。
+- `node scripts/vocab-accept.mjs`：**99/99**（新增 9 条：按钮顺序、铺满当前显示器、预置图放大、全屏预览 Esc 顺序、Esc 退出还原、退出按钮还原、管理面板 Esc、460×640 全屏收起恢复、生图回退图放大）。
+- `pnpm exec tsc --noEmit` 通过；`pnpm build` 通过（3.17s，仅既有 chunk 体积 / 动态导入警告）；`node scripts/space-check.mjs` **556/556**；`node scripts/geometry-accept.mjs` **109/109**；`node tools/agents-check.mjs` **9/9**；`node scripts/ci-check.mjs` **40/40**。
+- **版本与发布**：版本号 0.3.0 → **0.4.0**（`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`），`scripts/ci-check.mjs` 与 README 同步 `KN_0.4.0_x64-setup.exe` / `v0.4.0`；合并到 `main` 后由 `publish-release` 自动发布 `v0.4.0`。
+
+**踩坑**：
+
+- **`is-fullscreen` 权限**：`core:window:default` 已含 `allow-is-fullscreen`，但 `allow-set-fullscreen` 不在默认集里，漏加会在点全屏时被 ACL 拒绝；验收脚本用 `plugin:window|is_fullscreen` 查原生状态，不依赖前端 state。
+- **全屏里点「—」**：直接 `applySize(DOT)` 会被全屏状态吞掉或留下全屏窗口，必须先 `setFullscreen(false)` 再缩成 44×44；`expandedSizeRef` 在进全屏前已记录用户尺寸，所以点小图标恢复的是 460×640 而不是 380×560。
+- **配图放大不能写死像素**：用 `container-type: size` + `cqw/cqh` 让 1:1 图取可用宽高较小者；预置图下方还有缩略图条与义项说明，必须扣掉 44px，否则会溢出或把释义区挤出卡面。
+- **`pnpm install` 与 junction**：worktree 里把 `node_modules` 做成指向主检出的 Junction 会让 `pnpm exec` 报 workspace hoist 目录不是真实目录，删掉后 `pnpm install --offline --frozen-lockfile` 即可。
+- **PLAN 编号避开并行分支**：并行分支 `feat/vocab-pronunciation`（PR #16）已占用 §136，本项改用 **§137**，避免合并时再顺延。
