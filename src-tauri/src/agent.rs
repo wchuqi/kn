@@ -268,11 +268,14 @@ fn forward_update(app: &AppHandle, run_id: u64, params: Value) {
         }
         "tool_call" | "tool_call_update" => {
             let (title, status) = tool_fields(update);
+            let (raw_input, output) = tool_details(update);
             emit_event(
                 app,
                 json!({"kind": "tool", "runId": run_id, "sessionId": session,
                        "title": title,
                        "status": status,
+                       "rawInput": raw_input,
+                       "output": output,
                        "toolCallId": update.get("toolCallId").cloned().unwrap_or(Value::Null)}),
             );
         }
@@ -292,6 +295,32 @@ fn tool_fields(update: &Value) -> (Option<String>, Option<String>) {
             .map(str::to_string)
     };
     (field("title"), field("status"))
+}
+
+/// 工具调用的参数与返回文本：真实 DeepSeek Harness 的 `tool_call` 带 `rawInput`
+/// （解析后的参数对象；解析失败时是原样字符串），`tool_call_update` 带
+/// `content`（ACP 的 `{type:"content", content:{type:"text", text}}`，图片等类型
+/// KN 暂不展示）。`rawInput` 原样转给前端，`content` 只取文本片段按行拼起来。
+fn tool_details(update: &Value) -> (Option<Value>, Option<String>) {
+    let raw_input = update
+        .get("rawInput")
+        .filter(|value| !value.is_null())
+        .cloned();
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(items) = update.get("content").and_then(Value::as_array) {
+        for item in items {
+            let inner = item.get("content").unwrap_or(item);
+            if inner.get("type").and_then(Value::as_str) == Some("text") {
+                if let Some(text) = inner.get("text").and_then(Value::as_str) {
+                    if !text.is_empty() {
+                        parts.push(text.to_string());
+                    }
+                }
+            }
+        }
+    }
+    let output = if parts.is_empty() { None } else { Some(parts.join("\n")) };
+    (raw_input, output)
 }
 
 async fn handle_line(app: &AppHandle, conn: &Conn, line: &str, run_id: u64) {
@@ -811,6 +840,42 @@ mod tests {
         assert_eq!(tool_fields(&created), (Some("read".to_string()), Some("in_progress".to_string())));
         let empty = json!({"title": "", "status": ""});
         assert_eq!(tool_fields(&empty), (None, None));
+    }
+
+    #[test]
+    fn tool_details_keeps_raw_input_and_collects_text_output() {
+        let call = json!({
+            "sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "read",
+            "kind": "other", "status": "in_progress",
+            "rawInput": {"file_path": "D:\\kn\\README.md"}
+        });
+        let (input, output) = tool_details(&call);
+        assert_eq!(input, Some(json!({"file_path": "D:\\kn\\README.md"})));
+        assert_eq!(output, None);
+
+        let done = json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed",
+            "content": [
+                {"type": "content", "content": {"type": "text", "text": "第一段"}},
+                {"type": "content", "content": {"type": "image", "data": "…"}}
+            ]
+        });
+        let (input, output) = tool_details(&done);
+        assert_eq!(input, None);
+        assert_eq!(output.as_deref(), Some("第一段"));
+    }
+
+    #[test]
+    fn tool_details_accepts_plain_text_blocks_and_string_input() {
+        let update = json!({
+            "rawInput": "{\"description\":\"看看 README\"}",
+            "content": [{"type": "text", "text": "a"}, {"type": "text", "text": "b"}]
+        });
+        let (input, output) = tool_details(&update);
+        assert_eq!(input, Some(json!("{\"description\":\"看看 README\"}")));
+        assert_eq!(output.as_deref(), Some("a\nb"));
+        let empty = json!({"content": [], "rawInput": null});
+        assert_eq!(tool_details(&empty), (None, None));
     }
 
     #[test]
