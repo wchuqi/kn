@@ -2399,7 +2399,7 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
   - `src-tauri/capabilities/default.json`：`windows` 加 `vocab`，放行 `core:window:allow-set-size` / `show` / `hide` / `set-focus` 等窗口权限。
   - `src/lib/vocab.ts`（新文件）：类型（`VocabBook` 带 `category` 分组、`VocabExample`）与 `vocabState` / `vocabSelectBook` / `vocabRate` / `vocabImport` / `vocabSetSettings` / `vocabExamples` / `exampleSourceLabel` / `splitHit`（例句查询与高亮切分，见 §118），只走本机 `invoke`，无任何网络请求。
   - `src/components/VocabWindow.tsx`（新文件）+ `src/styles/vocab.css`（新文件）：
-    - 单词卡：大字单词 + 音标，点释义区或空格显示中文释义；底部四色按钮「重来 1 / 困难 2 / 良好 3 / 简单 4」，数字键 1–4 评分；顶部显示词本名与「新 / 待复习 / 学过」进度。
+    - 单词卡：大字单词 + 音标，中文释义默认直接显示（§138 起改为常显，不再点释义区或按空格揭示）；底部四色按钮「重来 1 / 困难 2 / 良好 3 / 简单 4」，数字键 1–4 评分；顶部显示词本名与「新 / 待复习 / 学过」进度。
     - 隐藏：右上角「—」或 `Esc` 把窗口缩成 44×44 小图标（`.kn-vocab-dot`，一个不起眼的小圆点），点它恢复 380×400（§118 前为 380×286）；只调本机 `getCurrentWindow().setSize(new LogicalSize(...))`。真人例句区见 §118。
     - 词本管理面板：按 `category` 分 14 组列出 41 套预置词本与「我的词本」，组标题带「N 套」计数、组间细线分隔（`.kn-vocab-book-group` / `.kn-vocab-book-group-title`）；顶部搜索框按名称 / 分组 / id 过滤（`aria-label="搜索词本"`）；点选切换；粘贴导入（textarea + 「导入为新词本」）或「选文件…」（`openDialog` 读本地文本）；每日新词与目标保留率设置（`#kn-vocab-daily` 等）。
     - `document.title = "KN · 生词"`（否则页面标题 KN 覆盖窗口标题）；引入 `../App.css` 与 `../styles/vocab.css`。
@@ -3059,3 +3059,20 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **配图放大不能写死像素**：用 `container-type: size` + `cqw/cqh` 让 1:1 图取可用宽高较小者；预置图下方还有缩略图条与义项说明，必须扣掉 44px，否则会溢出或把释义区挤出卡面。
 - **`pnpm install` 与 junction**：worktree 里把 `node_modules` 做成指向主检出的 Junction 会让 `pnpm exec` 报 workspace hoist 目录不是真实目录，删掉后 `pnpm install --offline --frozen-lockfile` 即可。
 - **PLAN 编号避开并行分支**：并行分支 `feat/vocab-pronunciation`（PR #16）已占用 §136，本项改用 **§137**，避免合并时再顺延。
+
+## 138. 摸鱼背单词：中文释义常显（不再点击或按空格揭示，2026-12-31）
+
+**背景**：用户反馈「背单词那个桌面窗口……每个单词（中文释义）要直接显示出来啊，不要点击一下或者空格才显示」。
+
+**方案**：
+
+- **去掉揭示状态**：`VocabWindow.tsx` 删除 `revealed` / `setRevealed` 状态与 `currentKey` 变化时 `setRevealed(false)` 的重置；释义区由 `<button className="kn-vocab-meaning…">` 改成常显 `<div className="kn-vocab-meaning" aria-label="释义">`，直接渲染 `example?.sense` 义项与 `shown.meaning || "（这个词本没有释义）"`，不再出现「点击或空格显示释义」提示与眼睛图标（`.kn-vocab-meaning-hint` / `name="eye"`）。
+- **键盘与评分**：空格键不再 `setRevealed(true)`，只 `event.preventDefault()` 拦掉页面滚动 / 触发聚焦按钮；`rate()` 去掉 `if (!revealed && grade !== 1) return;`，四个评分按钮去掉 `gated` 禁用与「先显示释义，再选这个评分」title，保持 `disabled={busy}`。
+- **样式**：`src/styles/vocab.css` 删除 `.kn-vocab-meaning.is-open` 与 `.kn-vocab-meaning-hint`（含全屏 hint 规则），`.kn-vocab-meaning` 保持虚线边框 / 背景 / 字号 / 内边距不变，`cursor` 从 `pointer` 改为 `default`。
+- **验证**：`scripts/vocab-check.mjs` 更新空格断言并新增 6 条 §138 断言（常显 div、无 revealed/is-open/hint、评分不门控、CSS 去样式、vocab-accept 覆盖、README/PLAN §138、其它真窗口脚本无 `.is-open` 依赖）；`scripts/vocab-accept.mjs` 去掉「未揭示时 .is-open 为 0」与「点释义区」前置，改为**首屏不点任何地方**直接断言 `.kn-vocab-meaning` 是 DIV、`meaning-full` 与 `meaning-sense` 有内容、无 hint / 无 `.is-open` / 无按钮与 svg、四个评分按钮全部可用；空格断言改为按空格前后 `meaning-full` 文本相同且无 `.is-open` / `.kn-vocab-meaning-hint`；`scripts/vocab-apkg-accept.mjs` 的等待条件从 `.kn-vocab-meaning.is-open` 改为 `.kn-vocab-meaning-full` 非空。
+
+**验收**：
+
+- `node scripts/vocab-check.mjs`：**134/134**（新增 6 项 §138 断言）。
+- `node scripts/vocab-accept.mjs`：**107/107**（真窗口，`pnpm tauri build --debug --no-bundle` 重打内嵌前端后运行；新增/改写 4 条：首屏不点任何地方即见释义与当前义项且无提示 / 无 is-open / 无按钮与 svg、四个评分按钮首屏全部可用、例句与释义独立、空格前后释义文本不变且无 is-open / 提示节点；截图 `samples/reports/vocab-accept.png` 可见释义区直接显示「v. 振动, 颤动, 震动 / 震动」）。
+- `pnpm exec tsc --noEmit`、`pnpm build`、`pnpm tauri build --debug --no-bundle` 通过；`node scripts/space-check.mjs` **556/556**、`node scripts/geometry-accept.mjs` **109/109**、`node tools/agents-check.mjs` **9/9**。

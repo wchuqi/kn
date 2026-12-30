@@ -211,21 +211,7 @@ html.dark .kn-vocab {
   font-size: 13px;
   line-height: 1.55;
   text-align: center;
-  cursor: pointer;
-}
-
-.kn-vocab-meaning.is-open {
-  border-style: solid;
-  border-color: var(--kn-border);
   cursor: default;
-}
-
-.kn-vocab-meaning-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--kn-muted);
-  font-size: 12px;
 }
 
 .kn-vocab-empty {
@@ -1072,10 +1058,6 @@ html.dark .kn-vocab {
   max-height: 140px;
   padding: 12px 16px;
   font-size: 14px;
-}
-
-.kn-vocab.is-fullscreen .kn-vocab-meaning-hint {
-  font-size: 13px;
 }
 
 .kn-vocab.is-fullscreen .kn-vocab-examples {
