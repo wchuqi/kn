@@ -3010,6 +3010,7 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - `node scripts/vocab-check.mjs`：**121/121**（新增 8 条：allow-set-fullscreen、全屏状态与 API、按钮位置与 aria/图标、Esc/收起/手柄顺序、全屏根样式、container query 配图自适应、vocab-accept 覆盖、README/PLAN §137）。
 - `node scripts/vocab-accept.mjs`：**99/99**（新增 9 条：按钮顺序、铺满当前显示器、预置图放大、全屏预览 Esc 顺序、Esc 退出还原、退出按钮还原、管理面板 Esc、460×640 全屏收起恢复、生图回退图放大）。
 - `pnpm exec tsc --noEmit` 通过；`pnpm build` 通过（3.17s，仅既有 chunk 体积 / 动态导入警告）；`node scripts/space-check.mjs` **556/556**；`node scripts/geometry-accept.mjs` **109/109**；`node tools/agents-check.mjs` **9/9**；`node scripts/ci-check.mjs` **40/40**。
+- **版本与发布**：版本号 0.3.0 → **0.4.0**（`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`），`scripts/ci-check.mjs` 与 README 同步 `KN_0.4.0_x64-setup.exe` / `v0.4.0`；合并到 `main` 后由 `publish-release` 自动发布 `v0.4.0`。
 
 **踩坑**：
 
