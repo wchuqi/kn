@@ -3087,7 +3087,7 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **只用指定接口重生成**：库内原有 98 张 `gpt-image-2.6-sunburst` 旧图（第二批 aixoras 生成）全部删除，用指定接口重新生成；最终库内全部 `xiadeng-image-1`，`meta.model = xiadeng-image-1`。
 - **审核拦截与备选场景**：`actress #3`、`actually #3`、`arms #3` 的原提示词被上游审核拦截（HTTP 502 `content_blocked`），重试同一提示词无效；`tools/vocab-scene-briefs.json` 给这 3 条各加可选 `alt_scene_brief`，`tools/gen-vocab-images.py` 遇 `content_blocked` 立即改用备选场景重发（`ContentBlockedError` + `[fallback]` 日志），按实际使用的简述与提示词入库。
 - **数据库**：`src-tauri/assets/vocab/images.db` 重新生成并 VACUUM：**14721024 字节 ≈ 14.0 MB**，**799 张 / 200 词 / 1 套词本（Oxford3000）**，全部 `v5-scene`、256×256 JPEG，单张 8944–24674 字节、图像数据合计 12842406 字节；799 条 prompt 与 799 条 `scene_brief` 两两不同且都嵌在各自 prompt；`PRAGMA integrity_check` = ok。新增 75 词（第二批剩余 25 词 + 第三批 50 词：active … basketball）。
-- **版本号**：本项开发时把 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 从 0.3.0 升到 0.4.0；rebase 到最新 `origin/main` 后并行 PR #18 已把版本升到 **0.5.0**，本 PR 不再改版本文件，`scripts/ci-check.mjs` 断言 `KN_0.5.0_x64-setup.exe` / `v0.5.0` 通过。
+- **版本号**：本项开发时把 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 从 0.3.0 升到 0.4.0；rebase 到最新 `origin/main` 后并行 PR #18 已把版本升到 0.5.0 并发布 `v0.5.0`，所以本 PR 再把版本统一升到 **0.6.0**（`scripts/ci-check.mjs` 断言 `KN_0.6.0_x64-setup.exe` / `v0.6.0`，README 发布章节同步），合并后由 `publish-release` 发布 `v0.6.0`。
 - **验收**：`scripts/vocab-check.mjs` 更新 DB 字节、799 张 / 200 词、`meta.model`、briefs 799、README/PLAN 含 799 张 / 799 条 / §139、genPy 断言 teleapi / xiadeng-image-1 / 守卫；`scripts/vocab-accept.mjs` 更新管理面板 799 张 / 200 词 / 14.0 MB、内嵌库 14721024 字节、799 张图。
 
 **实测**（2026-12-30）：
