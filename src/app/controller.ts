@@ -72,6 +72,8 @@ import {
   type OrganizePick,
 } from "../lib/organize";
 import * as bridge from "../lib/bridge";
+import { cleanReaderUrl, feedDisplayTitle } from "../lib/reader";
+import { normalizeFeedUrl } from "../lib/feedDirectory";
 import { buildBilingualMessages, parseTranslationResponse } from "../lib/bilingual";
 import {
   buildSelectionPrompt,
@@ -1883,10 +1885,10 @@ export function closeGitDialog(): void {
 
 /* ── 阅读收件箱（RSS / Atom 订阅 + 网页剪藏，PLAN §110） ── */
 
-/** 打开「阅读收件箱」对话框。 */
-export function openReaderDialog(): void {
+/** 打开「阅读收件箱」对话框；可带一个要聚焦的条目 id（从今日简报点「阅读」进来）。 */
+export function openReaderDialog(itemId?: string | null): void {
   if (!getState().vault) return;
-  setState({ readerOpen: true, readerClipSeed: null });
+  setState({ readerOpen: true, readerClipSeed: null, readerOpenItemId: itemId ?? null });
 }
 
 /** 打开「摸鱼背单词」小窗（独立 Webview 窗口，PLAN §113）。 */
@@ -1900,7 +1902,7 @@ export async function openVocabWindow(): Promise<void> {
 
 /** 关掉「阅读收件箱」对话框。 */
 export function closeReaderDialog(): void {
-  setState({ readerOpen: false, readerClipSeed: null });
+  setState({ readerOpen: false, readerClipSeed: null, readerOpenItemId: null });
 }
 
 /* ── 书架（电子书与 PDF，PLAN §132） ── */
@@ -1914,6 +1916,51 @@ export function openBooksDialog(): void {
 /** 关掉「书架」对话框。 */
 export function closeBooksDialog(): void {
   setState({ booksOpen: false });
+}
+
+/* ── 今日阅读（简报 + 探索目录，PLAN §136） ── */
+
+/** 打开「今日阅读」对话框。 */
+export function openBriefingDialog(): void {
+  if (!getState().vault) return;
+  setState({ briefingOpen: true });
+}
+
+/** 关掉「今日阅读」对话框。 */
+export function closeBriefingDialog(): void {
+  setState({ briefingOpen: false });
+}
+
+export interface SubscribeFeedResult {
+  state: bridge.ReaderState;
+  added: boolean;
+  title: string;
+}
+
+/**
+ * 订阅一个地址（今日阅读的探索目录用）：先看订阅列表里是否已有同一地址
+ * （归一后比较，并同时看 siteUrl），再调 `reader_add_feed` 抓取与自动发现。
+ * 返回订阅后的状态、是否新增、以及解析出的显示名。
+ */
+export async function subscribeReaderUrl(url: string): Promise<SubscribeFeedResult> {
+  const vault = getState().vault;
+  if (!vault) throw new Error("没有打开的库");
+  const cleaned = cleanReaderUrl(url).url;
+  const before = await bridge.readerState(vault);
+  const target = normalizeFeedUrl(cleaned);
+  const existed = before.feeds.some(
+    (feed) => normalizeFeedUrl(feed.url) === target || normalizeFeedUrl(feed.siteUrl ?? "") === target,
+  );
+  const next = await bridge.readerAddFeed(vault, cleaned);
+  const feed = next.feeds.find(
+    (candidate) =>
+      normalizeFeedUrl(candidate.url) === target || normalizeFeedUrl(candidate.siteUrl ?? "") === target,
+  );
+  return {
+    state: next,
+    added: !existed,
+    title: feed ? feedDisplayTitle(feed) : cleaned,
+  };
 }
 
 /** 刷新当前库的 Git 状态（对话框里的仓库 / 分支 / 改动 / 上次提交）。 */
@@ -6387,6 +6434,12 @@ interface KnDebug {
   /** 书架（电子书与 PDF）：打开 / 关闭对话框（验收脚本用）。 */
   openBooksDialog: typeof openBooksDialog;
   closeBooksDialog: typeof closeBooksDialog;
+  /** 今日阅读（简报 + 探索目录）：打开 / 关闭对话框与目录订阅（验收脚本用）。 */
+  openBriefingDialog: typeof openBriefingDialog;
+  closeBriefingDialog: typeof closeBriefingDialog;
+  briefing: {
+    subscribe: (url: string) => Promise<SubscribeFeedResult>;
+  };
   /** 摸鱼背单词：打开小窗 + 本地词库命令（验收脚本用；界面走 VocabWindow）。 */
   openVocabWindow: typeof openVocabWindow;
   vocab: {
@@ -6652,6 +6705,11 @@ window.__kn = {
   closeReaderDialog,
   openBooksDialog,
   closeBooksDialog,
+  openBriefingDialog,
+  closeBriefingDialog,
+  briefing: {
+    subscribe: (url) => subscribeReaderUrl(url),
+  },
   openVocabWindow,
   vocab: {
     state: (offsetMs) => vocab.vocabState(offsetMs),

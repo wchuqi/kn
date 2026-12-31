@@ -294,6 +294,10 @@ export interface AppState {
   readerOpen: boolean;
   /** 「书架」（电子书与 PDF）对话框是否打开（PLAN §132）。 */
   booksOpen: boolean;
+  /** 「今日阅读」（简报 + 探索目录）对话框是否打开（PLAN §136）。 */
+  briefingOpen: boolean;
+  /** 打开阅读收件箱时要聚焦的条目 id（从今日简报点「阅读」进来）；null 表示不指定。 */
+  readerOpenItemId: string | null;
   /** 剪贴板链接直读：打开阅读收件箱时预填并自动抓取的链接（seq 递增触发）。 */
   readerClipSeed: { url: string; seq: number } | null;
   /** 「在所有文档中查找和替换」对话框是否打开（ArcMD replace.go:32-44 openReplaceAll）。 */
@@ -431,6 +435,8 @@ const initialState: AppState = {
   gitBusy: false,
   readerOpen: false,
   booksOpen: false,
+  briefingOpen: false,
+  readerOpenItemId: null,
   readerClipSeed: null,
   replaceOpen: false,
   replaceSeed: "",

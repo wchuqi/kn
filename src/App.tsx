@@ -21,6 +21,7 @@ import { ReplaceAllDialog } from "./components/ReplaceAllDialog";
 import { GitDialog } from "./components/GitDialog";
 import { ReaderDialog } from "./components/ReaderDialog";
 import { BooksDialog } from "./components/BooksDialog";
+import { BriefingDialog } from "./components/BriefingDialog";
 import { PageZoomPill } from "./components/PageZoomPill";
 import { ExternalConflictDialog } from "./components/ExternalConflictDialog";
 const GraphView = lazy(() => import("./components/GraphView").then((module) => ({ default: module.GraphView })));
@@ -48,6 +49,7 @@ import "./styles/space.css";
 import "./styles/git.css";
 import "./styles/reader.css";
 import "./styles/books.css";
+import "./styles/briefing.css";
 
 /** 鼠标离窗口右边缘这么近就临时浮出右侧面板（像素）。 */
 const EDGE_REVEAL = 6;
@@ -218,6 +220,7 @@ export default function App() {
       <GitDialog />
       <ReaderDialog />
       <BooksDialog />
+      <BriefingDialog />
       <Dialog />
       <ExternalConflictDialog />
       <AppearanceDialog />

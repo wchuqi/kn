@@ -1,0 +1,510 @@
+/* ── 今日阅读（PLAN §136）──
+   外壳沿用 `.kn-dialog` 的 10、按钮 / 输入 / 页签 6、卡片 / 条目 8；
+   圆角只落在 ArcMD 允许的族里（见 scripts/geometry-accept.mjs RADIUS_FAMILY）。
+   颜色全部走 App.css 的主题变量，浅色 / 深色 / 空间主题自动跟随。 */
+
+.kn-dialog.kn-briefing {
+  box-sizing: border-box;
+  width: min(1040px, calc(100% - 48px));
+  height: min(760px, calc(100vh - 56px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kn-briefing-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-briefing-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kn-briefing-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.kn-briefing-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-briefing-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-briefing-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-surface);
+}
+
+.kn-briefing-tab {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.kn-briefing-tab:hover {
+  color: var(--kn-text);
+  background: var(--kn-hover);
+}
+
+.kn-briefing-tab.is-on {
+  color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+  font-weight: 600;
+}
+
+.kn-briefing-close {
+  flex: none;
+}
+
+.kn-briefing-error {
+  margin: 10px 18px 0;
+}
+
+.kn-briefing-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+}
+
+.kn-briefing-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.kn-briefing-date-wrap {
+  min-width: 0;
+}
+
+.kn-briefing-date {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--kn-text);
+}
+
+.kn-briefing-sub {
+  margin-top: 3px;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-briefing-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-briefing-actions .kn-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kn-briefing-saved {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font-size: 12.5px;
+}
+
+.kn-briefing-saved .kn-btn {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.kn-briefing-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(240px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.kn-briefing-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+}
+
+.kn-briefing-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.kn-briefing-card-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kn-text);
+}
+
+.kn-briefing-count {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.kn-briefing-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.kn-briefing-empty .kn-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.kn-briefing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kn-briefing-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-raised);
+}
+
+.kn-briefing-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.kn-briefing-item-title {
+  color: var(--kn-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.kn-briefing-item-meta {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-briefing-item-summary {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.kn-briefing-item-open {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.kn-briefing-more {
+  padding: 2px 2px 0;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-briefing-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kn-briefing-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kn-briefing-note-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-briefing-note-item:hover {
+  background: var(--kn-hover);
+}
+
+.kn-briefing-note-title {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--kn-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-briefing-note-meta {
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-briefing-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-briefing-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font-size: 12px;
+}
+
+.kn-briefing-tag-count {
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+/* ── 探索目录 ── */
+
+.kn-briefing-directory {
+  gap: 10px;
+}
+
+.kn-briefing-dir-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kn-briefing-search {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+}
+
+.kn-briefing-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-briefing-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kn-briefing-cat:hover {
+  color: var(--kn-text);
+  background: var(--kn-hover);
+}
+
+.kn-briefing-cat.is-on {
+  color: var(--kn-accent);
+  border-color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+  font-weight: 600;
+}
+
+.kn-briefing-cat-count {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.kn-briefing-dir-meta {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-briefing-subscribe-error {
+  margin: 0;
+}
+
+.kn-briefing-dir-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kn-briefing-dir-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+}
+
+.kn-briefing-dir-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.kn-briefing-dir-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.kn-briefing-dir-name {
+  color: var(--kn-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kn-briefing-dir-kind {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.kn-briefing-dir-host {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-briefing-dir-desc {
+  margin-top: 4px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.kn-briefing-subscribe {
+  flex: none;
+  min-width: 64px;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.kn-briefing-subscribe:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.kn-briefing-dir-empty {
+  align-items: center;
+  padding: 18px 0;
+  text-align: center;
+}
+
+@media (max-width: 860px) {
+  .kn-briefing-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kn-briefing-head {
+    flex-wrap: wrap;
+  }
+}
