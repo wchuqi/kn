@@ -101,9 +101,9 @@ PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + �
 标题栏「更多」菜单里的「今日阅读（简报 / 探索目录）…」打开今日阅读对话框（参考软件 Sip 的「今日简报」思路，由 KN 自研，没有复制 Sip 源码；决策与踩坑见 `PLAN.md` §140）。它把阅读收件箱的未读条目与库内笔记、标签汇总成一个「今日」视图；全程不联网，只有点「订阅」才会抓取订阅源。
 
 - **今日简报**：顶部状态行给出「未读 N 条 · 今日新到 N 条 · 今日修改 N 篇」（有抓取失败的订阅时追加「订阅异常 N 个」；还没有订阅时换成「还没有订阅 · 今日修改 N 篇笔记」）。下面依次是：未读精选（按发布时间倒序最多 10 条，没时间的排最后，每条显示来源 · 日期，播客附「播客 时长」，带摘要；每条可点「阅读」关掉简报并打开阅读收件箱聚焦该条）、最近笔记（按修改时间倒序最多 5 篇，排除 `读报/` 下自动生成的简报自身，点整条笔记直接关掉简报并打开这篇笔记）、热门标签（按篇数倒序最多 8 个，同数按名称）。
-- **存为笔记**：把当前简报写成当前库 `读报/今日阅读 YYYY-MM-DD.md`（日期按本机时区，不用 UTC；目录没有就自动创建）。文件带 frontmatter `title` / `date` / `tags: [今日简报, 读报]`，正文是 `# 今日阅读 · YYYY-MM-DD`、一行摘要引用、`## 未读精选`（链接、来源日期与摘要，超出 10 条时提示「另有 N 条未读在阅读收件箱里」）、`## 最近笔记`（`[[双链]]` 与修改日期、字数）、`## 热门标签`。**同一天再存会覆盖**这份自动生成的派生笔记（要留自己的版本请另存）；保存成功给 toast「已存为笔记：读报 / 今日阅读 …」并刷新文件树。
+- **存为笔记**：把当前简报写成当前库 `读报/今日阅读 YYYY-MM-DD.md`（日期按本机时区，不用 UTC；目录没有就自动创建）。文件带 frontmatter `title` / `date` / `tags: [今日简报, 读报]`，正文是 `# 今日阅读 · YYYY-MM-DD`、一行摘要引用、`## 未读精选`（链接、来源日期与摘要，超出 10 条时提示「另有 N 条未读在阅读收件箱里」）、`## 最近笔记`（`[[双链]]` 与修改日期、字数）、`## 热门标签`。**同一天再存会覆盖**这份自动生成的派生笔记（要留自己的版本请另存）；保存成功给 toast「已存为笔记：读报 / 今日阅读 …」并刷新文件树。当天已经存过时，重开对话框仍会显示「已存为笔记：读报 / 今日阅读 …」条与「打开笔记」按钮，点它直接打开这份简报。
 - **探索目录**：离线内置 50 个订阅源，分八类（全部 / 技术与工程 12 / AI 与大模型 9 / 中文与写作 8 / 设计与产品 5 / 科学与思考 6 / 播客 6 / 效率与工具 4），每张卡片显示名称、主机名、类型（RSS / Atom / JSON Feed / 播客）、简介。搜索框按名称、主机、标签、分类与简介匹配（多个词都要命中，大小写不敏感）。点「订阅」才联网抓取：已订阅的源显示「已订阅」不可再点；订阅成功后 toast「已订阅「标题」」（已经在列表里时 toast「「标题」已经在订阅列表里」）。目录数据在 `src/lib/feedDirectory.ts`，纯数据、离线可用。**社交连接器（登录态 / Cookie）、HN 精读与 Obsidian 本地库订阅仍待做**。
-- **验收**：`node scripts/briefing-check.mjs`（纯计算与接线自检）、`node scripts/briefing-accept.mjs`（真窗口验收，支持 `KN_EXE=1`）。
+- **验收**：`node scripts/briefing-check.mjs`（纯计算与接线自检，90/90）、`node scripts/briefing-accept.mjs`（真窗口验收，53/53，支持 `KN_EXE=1`）。
 
 ## 界面布局
 
@@ -289,7 +289,7 @@ pnpm smoke                 # 单独跑发布包冒烟（node scripts/smoke-relea
 pnpm package            # = tauri build + NSIS 完整性校验
 ```
 
-产物：`src-tauri/target/release/bundle/nsis/KN_0.6.0_x64-setup.exe`
+产物：`src-tauri/target/release/bundle/nsis/KN_0.7.0_x64-setup.exe`
 
 ### GitHub Actions 自动出包（Windows AMD64）
 
@@ -301,7 +301,7 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 步骤：检出 → `pnpm/action-setup@v6.1.1`（pnpm 12.8.1）→ `actions/setup-node@v7.2.0`（Node 22）→ `dtolnay/rust-toolchain@v1`（Rust 1.96.1 MSVC）→ `Swatinem/rust-cache@v2.9.3`（Cargo 缓存）→ `pnpm install --frozen-lockfile` → `pnpm package`（`tauri build` 出 NSIS + `scripts/verify-setup.mjs` 校验 CRC）→ 复制到 `src-tauri/target/ci-artifact/windows-amd64/`、生成 `SHA256SUMS.txt`、写运行摘要 → `actions/upload-artifact@v7.0.2` 上传 Artifact `kn-windows-amd64-setup`（保留 30 天，找不到安装包直接失败）。所有 action 固定在上面的版本标签，构建 job 权限只有 `contents: read`（发布 job 的权限见下），没有使用任何 secrets；`CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 沿用本机踩坑后的编译参数。
 
-**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.6.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
+**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.7.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
 
 下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；仓库已公开，无需登录即可下载）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
 
@@ -438,7 +438,7 @@ node scripts/books-accept.mjs      # 书架真窗口验收（54 项）：EPUB / 
 node scripts/transcript-check.mjs  # 音视频与播客纯计算自检：`transcript.rs` 六个解析入口 / 断句 / 清洗与幻觉词 / 时间戳 Markdown / 13 条 Rust 单测，`reader.rs` 播客字段与转写稿命令、`bridge` / `controller` 接线、`reader.ts` 6 个纯函数、`ReaderDialog` 播放条与转写稿入口、`reader.css` 与文档（33 项）
 node scripts/podcast-accept.mjs    # 音视频与播客真窗口验收：本机 HTTP 假播客 RSS + `<audio>` 资源 + 转写稿端点，订阅后条目带 enclosure / transcript 字段、列表标「播客 01:05」、预览头部原生 audio 播放条可加载、抓取 VTT 与本地导入 SRT / 播客 JSON 存成时间戳笔记、无字幕内容中文报错、PDF 转写稿拒绝、重开持久化（31 项；KN_EXE=1 连已启动的调试版）
 node scripts/briefing-check.mjs   # 今日阅读纯计算自检：`briefing.ts` 全部纯函数（日期键、阅读分钟、未读排序、统计与状态行、最近笔记、热门标签、条目元信息、简报 Markdown）、`feedDirectory.ts` 50 个内置源 / 分类 / 搜索 / 归一 URL / 订阅判定、`controller` / `store` / `TitleBar` / `App` / `ReaderDialog` 接线、离线边界、`briefing.css` 圆角族与主题变量、文档状态（90 项）
-node scripts/briefing-accept.mjs  # 今日阅读真窗口验收：更多菜单打开、状态行、未读精选点阅读聚焦收件箱条目、最近笔记点打开、热门标签、存为笔记写 `读报/今日阅读 YYYY-MM-DD.md` 与同日覆盖、探索目录搜索 / 分类 / 订阅与已订阅标记、Esc 关闭、重开持久化、0 外部请求、0 控制台错误（支持 KN_EXE=1 连已启动的调试版）
+node scripts/briefing-accept.mjs  # 今日阅读真窗口验收：更多菜单打开、状态行、未读精选点阅读聚焦收件箱条目、最近笔记点打开、热门标签、存为笔记写 `读报/今日阅读 YYYY-MM-DD.md` 与同日覆盖、重开仍显示「已存为笔记」条与「打开笔记」、探索目录搜索 / 分类 / 订阅（本机替身 RSS 拦截 `reader_add_feed`，不连外网）与已订阅标记、Esc 关闭、重开持久化、0 外部请求、0 控制台错误（支持 KN_EXE=1 连已启动的调试版）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 

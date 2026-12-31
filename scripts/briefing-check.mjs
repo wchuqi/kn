@@ -290,7 +290,7 @@ check("briefing.css 圆角都在 ArcMD 允许的族里", radiusValues.length > 0
 
 /* ── 文档 ── */
 
-check("PLAN.md 有 §140 标题（## 136.）并记录决策与验收", /^## 136\./m.test(plan));
+check("PLAN.md 有 §140 标题（## 140. 今日阅读）并记录决策与验收", /^## 140\.\s*今日阅读/m.test(plan));
 check("README 有今日阅读行为说明与 briefing-check / briefing-accept 脚本条目", readme.includes("今日阅读") && readme.includes("探索目录") && readme.includes("briefing-check") && readme.includes("briefing-accept"));
 check(
   "Sip 路线图 P5 行不再是「待做」",

@@ -90,6 +90,14 @@ function BriefingPanel({ vault }: { vault: string }) {
     if (nextTags.status === "fulfilled") setTags(nextTags.value);
     const failed = [nextReader, nextNotes, nextTags].find((result) => result.status === "rejected");
     setLoadError(failed ? errText(failed.reason) : null);
+    // 今天已经存过简报时，重开对话框仍显示「已存为笔记」条与「打开笔记」按钮。
+    try {
+      const todayPath = briefingNotePath(vault, localDateKey(Date.now()));
+      const exists = await bridge.pathExists(todayPath);
+      if (aliveRef.current && exists) setSavedPath(todayPath);
+    } catch {
+      /* 读不到文件状态时只是不显示「打开笔记」，不影响简报本身 */
+    }
   }, [vault]);
 
   useEffect(() => {

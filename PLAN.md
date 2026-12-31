@@ -3121,11 +3121,11 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
   - 对话框：`role="dialog"`、`aria-modal="true"`、`aria-labelledby="kn-briefing-title"`，Esc 与点遮罩关闭，关闭钮 aria-label=关闭今日阅读。
 - **接线**：store 新增 `briefingOpen`、`readerOpenItemId`；controller 新增 `openBriefingDialog` / `closeBriefingDialog` / `subscribeReaderUrl` 与 `window.__kn` 的 `openBriefingDialog` / `closeBriefingDialog` / `briefing.subscribe(url)`；`openReaderDialog(itemId?)` 带条目 id，`closeReaderDialog` 清掉它；TitleBar「更多」菜单加入口；App 挂载并引入样式。**不新增 Rust 命令、不新增依赖、不联网**（订阅复用 `reader_add_feed`，保存复用 `writeTextFile`）。
 
-**验收**（2026-12-30）：
+**验收**（2026-12-31）：
 
-- `node scripts/briefing-check.mjs`：通过（纯计算：briefing.ts 全部纯函数、feedDirectory.ts 目录与搜索 / 订阅判定、接线与离线边界、样式圆角族与主题变量、文档状态）。
-- `node scripts/briefing-accept.mjs`：真窗口验收（内嵌 dist 的调试版 + 本机假订阅源）：更多菜单打开今日阅读、状态行、未读精选点阅读聚焦条目、最近笔记点打开、热门标签、存为笔记写 `读报/今日阅读 2026-12-30.md` 且内容为简报 Markdown、同日再存覆盖、探索目录搜索 / 分类 / 订阅、已订阅标记与 toast、Esc 关闭、重开持久化、0 外部请求、0 控制台错误（`KN_EXE=1` 连已启动的调试版）。
-- `pnpm exec tsc --noEmit`、`node scripts/space-check.mjs`、`node scripts/geometry-accept.mjs`、`pnpm build` 见提交前记录。
+- `node scripts/briefing-check.mjs`：**90/90 通过**（纯计算：briefing.ts 全部纯函数、feedDirectory.ts 目录与搜索 / 订阅判定、接线与离线边界、样式圆角族与主题变量、文档状态；其中 PLAN 标题断言已改为 `/^## 140\.\s*今日阅读/m`，不再误匹配 main 的 §136）。
+- `node scripts/briefing-accept.mjs`：**53/53 通过**（内嵌 dist 的调试版 + 本机假订阅源）：更多菜单打开今日阅读、状态行、未读精选点阅读聚焦条目、最近笔记点打开、热门标签、存为笔记写 `读报/今日阅读 YYYY-MM-DD.md` 且内容为简报 Markdown、同日再存覆盖、重开仍显示「已存为笔记」条与「打开笔记」、探索目录搜索 / 分类 / 订阅、已订阅标记与 toast、Esc 关闭、重开持久化、0 外部请求、0 控制台错误（`KN_EXE=1` 连已启动的调试版）。目录里的 Hacker News 订阅在验收里由页面内 `window.fetch` 拦截 `POST http://ipc.localhost/reader_add_feed`，把 URL 换成本机 `/rss-hn` 替身源，再把 `reader_state` 响应里的订阅源 URL / 标题 / 站点地址与条目标题改写回外部源，因此不连外网；截图 `samples/reports/briefing-accept-briefing.png`、`briefing-accept-directory.png`。
+- `node scripts/reader-accept.mjs` **68/68**、`node scripts/geometry-accept.mjs` **109/109**、`pnpm exec tsc --noEmit` 0、`node scripts/space-check.mjs` **556/556**、`node tools/agents-check.mjs` **9/9**、`node scripts/ci-check.mjs` **40/40**、`node scripts/agent-check.mjs` **68/68**、`node scripts/vocab-check.mjs` **134/134**、`pnpm build` 0、`pnpm tauri build --debug --no-bundle` 0。
 
 **踩坑**：
 
@@ -3135,3 +3135,7 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **topTags 的同数排序**：`AI` 与 `工具` 都是 5 篇时，用 `localeCompare` 在中文环境下顺序随 ICU 版本变；改用码点比较 `a.tag < b.tag` 稳定。同理 `recentNotes` 同时间按 rel 码点排序。
 - **worktree 里 `pnpm exec tsc` 会去装依赖**：node_modules 是指向主工作树的 Junction，pnpm 认定 hoist 目录不是真目录而报 `workspace hoist directory is not a real directory`；直接 `node node_modules\typescript\bin\tsc --noEmit` 即可。
 - **PowerShell 的 here-string 会吃掉反引号**：`Add-Content` 写含 `` ` `` 的 Markdown 时反引号被当转义符，`` `code` `` 会变成 `\code\`、`\n` 变成裸换行、`role` 的 r 被吃掉；文档正文一律走 `apply_patch`，不要用 PowerShell 字符串拼写反引号。
+- **验收里点目录「订阅」不能真连外网**：目录条目是真实 URL，直接点会走 Rust 的 `reader_add_feed` 联网；验收脚本在页面里包一层 `window.fetch`，只拦 `POST http://ipc.localhost/reader_add_feed`（Tauri 2.13 的 IPC 体是参数本身 `{vault,url}`，也兼容 `{payload:{...}}`），把 Hacker News 的 URL 换成本机 `/rss-hn` 替身源，再把 `reader_state` 响应里的 `feed.url` / `title` / `siteUrl` 与该 feedId 的条目标题改写回外部源。最初把 HN 重定向到已订阅的同一个 `/rss` 地址，Rust 去重后订阅列表不新增，验收因此失败；替身源必须用独立路径。响应 `content-type` 可能带 `; charset`，判断 JSON 前要 `split(";")[0]`。
+- **重开对话框要记得「今天已存过」**：`savedPath` 只在本次会话点「存为笔记」时设置，重开对话框会丢；`loadAll` 里用 `bridge.pathExists(briefingNotePath(vault, localDateKey(Date.now())))` 补回，重开仍显示「已存为笔记」条与「打开笔记」按钮。
+
+**版本与发布**（2026-12-31）：`package.json` / `src-tauri/tauri.conf.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` 版本号 0.6.0 → **0.7.0**，`scripts/ci-check.mjs` 的产物名与 README 版本断言、`README.md` 产物名同步为 `KN_0.7.0_x64-setup.exe`；分支 `feat/sip-p5-briefing` 合并 `origin/main`（02b212c）后提 PR，等 `windows-amd64` 绿灯 squash merge 到 `main`，由 `publish-release` 发布 `v0.7.0`。
