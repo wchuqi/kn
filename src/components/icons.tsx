@@ -100,7 +100,8 @@ export type IconName =
   | "coffee"
   | "trophy"
   | "truck"
-  | "git";
+  | "git"
+  | "volume";
 
 const paths: Record<IconName, ReactNode> = {
   file: (
@@ -628,6 +629,13 @@ const paths: Record<IconName, ReactNode> = {
       <circle cx="6" cy="19" r="2.5" />
       <circle cx="18" cy="7" r="2.5" />
       <path d="M6 7.5v9M18 9.5c0 5-6 7-9.5 7.5" />
+    </>
+  ),
+  volume: (
+    <>
+      <path d="M11 5 6 9H2v6h4l5 4z" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
     </>
   ),
 };

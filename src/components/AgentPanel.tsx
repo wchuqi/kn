@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   agentSend,
   cancelAgent,
@@ -7,9 +7,9 @@ import {
   refreshAgentStatus,
   saveAgentAnswerAsNote,
 } from "../app/controller";
-import type { AgentMessage, AgentStatus } from "../lib/agent";
+import { toolView, type AgentMessage, type AgentStatus, type AgentTool, type AgentToolVariant } from "../lib/agent";
 import { useStore } from "../lib/store";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 
 function statusLabel(status: AgentStatus | null, busy: boolean): string {
   if (busy) return "正在回复…";
@@ -86,14 +86,129 @@ function renderBlocks(text: string): React.ReactNode[] {
   return nodes;
 }
 
-/** 一条 assistant 回复：正文、折叠的思考过程、工具调用、终止说明与错误。 */
-const TOOL_STATUS_TEXT: Record<string, string> = {
-  pending: "等待",
-  in_progress: "进行中",
-  completed: "已完成",
-  failed: "失败",
-  cancelled: "已取消",
+/** 工具行的图标变体，对齐 DSH `VARIANT_ICONS`（search / read / bash / write / edit / code / others）。 */
+const TOOL_ICON: Record<AgentToolVariant, IconName> = {
+  search: "search",
+  read: "eye",
+  bash: "terminal",
+  write: "pencil",
+  edit: "pencil",
+  code: "code-xml",
+  others: "sparkles",
 };
+
+/** DSH `stateStatus` 的读屏文案（视觉上由图标与流光承担）。 */
+const TOOL_SR_STATUS: Record<string, string> = {
+  pending: "正在准备调用",
+  in_progress: "运行中",
+  failed: "失败",
+  cancelled: "已停止",
+};
+
+/**
+ * 一条工具调用，按 DeepSeek Harness `ui-tool` 的 ToolRow + DisclosureRow 画：
+ * 24px 单行（16px 引导槽 → 图标 / 悬停折展箭头、中文标题、2px 分隔点、截断摘要），
+ * 点击或 Enter / Space 展开下方 IN / OUT 卡片。DSH 规范见
+ * `ui-tool__src__client__tool__components__ToolRow.module.css` 与
+ * `dsh-client-ui-primitives__src__client__DisclosureRow.module.css`。
+ */
+function ToolRow({ tool }: { tool: AgentTool }) {
+  const view = toolView(tool);
+  const [open, setOpen] = useState(false);
+  const expandable = view.input !== null || view.output !== null;
+  const expanded = open && expandable;
+  const toggle = () => {
+    if (expandable) setOpen((value) => !value);
+  };
+  const onRowClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!expandable) return;
+    // 在行内拖选文字时不切换（DisclosureRow 的 toggleFromRow 规则）。
+    const selection = event.currentTarget.ownerDocument.getSelection();
+    if (
+      event.detail > 0 &&
+      selection &&
+      !selection.isCollapsed &&
+      event.currentTarget.contains(selection.anchorNode)
+    ) {
+      return;
+    }
+    toggle();
+  };
+  const onRowKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!expandable || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    toggle();
+  };
+  const srStatus = TOOL_SR_STATUS[tool.status];
+  return (
+    <div className="kn-agent-tool" data-tool={tool.title} data-state={view.state}>
+      {srStatus && <span className="kn-agent-tool-sr">{srStatus}</span>}
+      <div
+        className="kn-agent-tool-row"
+        data-expandable={expandable ? "" : undefined}
+        role={expandable ? "button" : undefined}
+        tabIndex={expandable ? 0 : undefined}
+        aria-expanded={expandable ? expanded : undefined}
+        onClick={onRowClick}
+        onKeyDown={onRowKeyDown}
+      >
+        <span className="kn-agent-tool-leading">
+          {expanded ? (
+            <Icon name="chevron-up" size={14} />
+          ) : (
+            <>
+              <Icon name={TOOL_ICON[view.variant]} size={14} className="kn-agent-tool-icon" />
+              {expandable && <Icon name="chevron-down" size={14} className="kn-agent-tool-chevron" />}
+            </>
+          )}
+        </span>
+        <span className="kn-agent-tool-content">
+          <span className="kn-agent-tool-title">{view.title}</span>
+          {view.summary && (
+            <>
+              <span className="kn-agent-tool-sep" aria-hidden="true" />
+              <span
+                className={`kn-agent-tool-summary${view.state === "error" ? " is-error" : ""}${
+                  view.state === "stopped" ? " is-stopped" : ""
+                }`}
+              >
+                {view.summary}
+              </span>
+            </>
+          )}
+        </span>
+      </div>
+      {expanded && (
+        <div className="kn-agent-tool-body">
+          <div className="kn-agent-tool-io">
+            {view.input !== null && (
+              <div className="kn-agent-tool-io-section">
+                <span className="kn-agent-tool-io-label">输入</span>
+                <span className="kn-agent-tool-io-text">{view.input}</span>
+              </div>
+            )}
+            {view.input !== null && view.output !== null && (
+              <span className="kn-agent-tool-io-divider" aria-hidden="true" />
+            )}
+            {view.output !== null && (
+              <div className="kn-agent-tool-io-section">
+                <span className="kn-agent-tool-io-label">输出</span>
+                <span
+                  className="kn-agent-tool-io-text"
+                  data-error={view.state === "error" ? "" : undefined}
+                >
+                  {view.output}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 一条 assistant 回复：正文、折叠的思考过程、工具调用、终止说明与错误。 */
 
 function ReplyBody({ message }: { message: AgentMessage }) {
   const empty = !message.content && !message.streaming && !message.error;
@@ -112,11 +227,8 @@ function ReplyBody({ message }: { message: AgentMessage }) {
       )}
       {message.tools && message.tools.length > 0 && (
         <div className="kn-agent-tools">
-          {message.tools.map((tool, index) => (
-            <span key={index} className="kn-agent-tool" title={tool.title}>
-              {tool.title}
-              {tool.status ? ` · ${TOOL_STATUS_TEXT[tool.status] ?? tool.status}` : ""}
-            </span>
+          {message.tools.map((tool) => (
+            <ToolRow key={tool.id} tool={tool} />
           ))}
         </div>
       )}

@@ -294,7 +294,7 @@ export interface AppState {
   readerOpen: boolean;
   /** 「书架」（电子书与 PDF）对话框是否打开（PLAN §132）。 */
   booksOpen: boolean;
-  /** 「今日阅读」（简报 + 探索目录）对话框是否打开（PLAN §136）。 */
+  /** 「今日阅读」（简报 + 探索目录）对话框是否打开（PLAN §140）。 */
   briefingOpen: boolean;
   /** 打开阅读收件箱时要聚焦的条目 id（从今日简报点「阅读」进来）；null 表示不指定。 */
   readerOpenItemId: string | null;

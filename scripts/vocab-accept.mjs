@@ -1,6 +1,6 @@
 /**
  * 摸鱼背单词（PLAN §113）真窗口验收：
- * 主窗口「更多 → 摸鱼背单词」打开独立小窗 → 单词卡 / 显示释义 / 评分写进本地状态 →
+ * 主窗口「更多 → 摸鱼背单词」打开独立小窗 → 单词卡 / 中文释义默认直接显示 / 评分写进本地状态 →
  * 一键缩成 44×44 小图标、点图标恢复 → 词本管理：41 套预置词本分 14 组、搜索过滤、
  * 切预置词本（牛津 3000 / 雅思 7000）、粘贴导入自建词本、改每日新词 →
  * 检查全程没有外部网络请求、状态只落在本机配置目录。
@@ -14,23 +14,30 @@
  * 收起态的 44×44 图标按住拖动（位移 ≥4px）不会误触展开。
  * 离线预置配图库（PLAN §124）：不配生图 Key 时，预置库里的词（aged / attend）直接显示
  * 256×256 离线预置图，带 4 张缩略图条、预置配图 i/N 标注，点缩略图 / 「换一张」离线切换，
- * 点图放大、Esc 关闭；管理面板显示 497 张 / 125 词 / v5-scene / 8.8 MB 并把内嵌库
+ * 点图放大、Esc 关闭；管理面板显示 799 张 / 200 词 / v5-scene / 14.0 MB 并把内嵌库
  * 落到本机 vocab/preset/。预置库里没有的词（beginning、kubernetes）才回退：未配 Key 时提示
  * 「这个词没有离线预置图，且还没配置生图密钥」，配了 Key 后走本机假生图接口。
  * 单词配图（PLAN §120 生图回退）：请求只发往用户配置的接口，图片只缓存在本机
  * vocab/images/；一个单词对应一张图（不区分词本）：index.json 以归一化单词为键，接口
  * 返回的 1×1 PNG 落盘前缩成 256×256 JPEG 小图；同一单词在另一本词本里直接复用。
- * 逐图场景简述（PLAN §134）：预置库 v5-scene 的 497 张图每张各有自己的 scene_brief 并写进
- * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 497 条 prompt 两两不同。
+ * 逐图场景简述（PLAN §134）：预置库 v5-scene 的 799 张图每张各有自己的 scene_brief 并写进
+ * 各自的 prompt（同一单词的几张图 prompt 互不相同），库内 799 条 prompt 两两不同。
  * 生图提示词带当前主例句、场景与词典义项（v3-sense）：旧版只按释义生成的 v1 图不再命中
  * 缓存、自动重生成并删旧文件；「换一句」到词典例句后「换一张」用新例句 + 义项重写提示词。
+ * 全屏与配图自适应（PLAN §137）：右上角「全屏」让系统窗口铺满当前显示器（inner = screen），
+ * 1:1 预置图与生图回退图都按剩余空间等比放大（方形、远大于 150）；Esc 先关预览再退出全屏，
+ * 退出后还原 380×560 / 用户尺寸 460×640；全屏里点「—」先退出全屏再缩成 44×44 小图标。
+ * 单词发音（PLAN §136）：词卡单词行带喇叭按钮（aria-label=朗读单词），点击调用本机 Windows
+ * 离线 SAPI 语音（vocab_speak，美式 en-US 优先、英式可回退），管理面板「单词发音」口音下拉
+ * 切 uk / us 写回配置；只断言接线与语音回报，不依赖扬声器是否出声。
  *
  * 用法：
  *   node scripts/vocab-accept.mjs
  *   KN_EXE=1 node scripts/vocab-accept.mjs   # 连已经启动的调试版，自己不再拉进程（需先打开一个库）
  *
  * 报告写到 samples/reports/vocab-accept.json，截图 samples/reports/vocab-accept.png /
- * vocab-accept-collapsed.png / vocab-accept-manager.png。
+ * vocab-accept-collapsed.png / vocab-accept-manager.png / vocab-accept-fullscreen.png /
+ * vocab-accept-speech.png / vocab-accept-speech-settings.png。
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -293,6 +300,43 @@ const innerText = (page, selector) => page.locator(selector).first().innerText()
 const innerSize = (page) =>
   page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
 
+// 全屏验收（PLAN §137）：原生窗口是否全屏、内尺寸与屏幕尺寸、右上角按钮、配图框与容器尺寸。
+const fullscreenState = (page) =>
+  page.evaluate(async () => {
+    const rect = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    };
+    let native = null;
+    try {
+      native = await window.__TAURI_INTERNALS__.invoke("plugin:window|is_fullscreen", { label: "vocab" });
+    } catch (e) {
+      native = String(e);
+    }
+    const img = document.querySelector(".kn-vocab-image-img");
+    const ib = img?.getBoundingClientRect();
+    return {
+      inner: { w: window.innerWidth, h: window.innerHeight },
+      screen: { w: window.screen.width, h: window.screen.height },
+      native,
+      cls: document.querySelector(".kn-vocab")?.className ?? "",
+      buttons: [...document.querySelectorAll(".kn-vocab-head-actions .kn-vocab-icon")].map((b) => ({
+        label: b.getAttribute("aria-label"),
+        pressed: b.getAttribute("aria-pressed"),
+      })),
+      resizeHandles: document.querySelectorAll(".kn-vocab-resize").length,
+      image: rect(".kn-vocab-image"),
+      frame: rect(".kn-vocab-image-frame"),
+      img: ib
+        ? { w: Math.round(ib.width), h: Math.round(ib.height), natural: img.naturalWidth, fit: getComputedStyle(img).objectFit }
+        : null,
+      preset: Boolean(document.querySelector(".kn-vocab-image.is-preset")),
+      notice: document.querySelector(".kn-vocab-window-notice")?.textContent ?? "",
+    };
+  });
+
 async function findVocabPage(context) {
   return waitFor(() => context.pages().find((p) => p.url().includes("vocab=1")) ?? null, 25000);
 }
@@ -367,7 +411,7 @@ async function main() {
   );
   check("默认每日新词 20、目标保留率 0.9", snap0.settings.dailyNew === 20 && snap0.settings.targetRetention === 0.9);
 
-  // 第一张卡：显示释义、评分「良好」→ 进学习队列、newToday +1。
+  // 第一张卡：释义常显、评分「良好」→ 进学习队列、newToday +1。
   const firstWord = (await currentWord(vocabPage)).trim();
   check("显示当前单词", firstWord.length > 0, firstWord);
   // 真人例句库（PLAN §118）：首词 aged 的例句来自本机内嵌 gzip，卡面直接显示并与释义独立。
@@ -425,11 +469,33 @@ async function main() {
     Boolean(agedPreset) && agedPreset.thumbs === 4 && agedPreset.note.startsWith("预置配图 1/4 · 日常"),
     agedPreset ? `${agedPreset.thumbs} 张 · ${agedPreset.note}` : "没有缩略图条",
   );
+  // 释义常显真窗口首屏（PLAN §138）：不点击 — 不按空格，释义区已经直接显示中文释义与当前例句的义项，
+  // 没有「点击或空格显示释义」提示 / 眼睛图标 / is-open 状态，也不是可点击折叠的按钮。
+  const firstMeaning = await innerText(vocabPage, ".kn-vocab-meaning-full");
+  const firstSense = await innerText(vocabPage, ".kn-vocab-meaning-sense");
+  const firstHintCount = await vocabPage.locator(".kn-vocab-meaning-hint").count();
   check(
-    "未揭示释义时例句已经可见，且例句区不被释义区包含",
-    (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 0 &&
-      (await vocabPage.locator(".kn-vocab-meaning .kn-vocab-examples").count()) === 0 &&
-      (await vocabPage.locator(".kn-vocab-body > .kn-vocab-examples").count()) === 1,
+    "首屏不点任何地方，释义区已经直接显示中文释义与当前义项，没有「点击或空格显示释义」提示",
+    (await vocabPage.locator(".kn-vocab-meaning").count()) === 1 &&
+      firstMeaning.length > 0 &&
+      firstSense.length > 0 &&
+      firstHintCount === 0 &&
+      (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-meaning button").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-meaning svg").count()) === 0,
+    `${firstSense} · ${firstMeaning.slice(0, 30)}`,
+  );
+  const gradesDisabledFirst = await vocabPage.locator(".kn-vocab-grade:disabled").count();
+  check(
+    "释义常显后评分不被揭示状态门控：首屏四个评分按钮全部可用",
+    (await vocabPage.locator(".kn-vocab-grade").count()) === 4 && gradesDisabledFirst === 0,
+    `disabled=${gradesDisabledFirst}`,
+  );
+  check(
+    "例句与释义独立：未做任何揭示操作时例句已经可见，且例句区不被释义区包含",
+    (await vocabPage.locator(".kn-vocab-meaning .kn-vocab-examples").count()) === 0 &&
+      (await vocabPage.locator(".kn-vocab-body > .kn-vocab-examples").count()) === 1 &&
+      (await vocabPage.locator(".kn-vocab-body > .kn-vocab-meaning").count()) === 1,
   );
 
   // 「换一句」先切到第 2 句（middle-aged，2/4），配图按例句跟着切到第 2 张。
@@ -508,16 +574,161 @@ async function main() {
   await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
   check("Esc 关闭配图预览（不收起小窗）", (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0 && (await vocabPage.locator(".kn-vocab.is-collapsed").count()) === 0);
 
-  // 释义区显示当前例句的义项（配图、例句、义项 / 释义联动）：当前是第 4 句「年老的」，
-  // 点开释义后先显示该义项，再显示完整中文释义。
-  await vocabPage.click(".kn-vocab-meaning");
-  const meaningOpen = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
+  // 全屏与配图自适应（PLAN §137）：右上角「全屏」让系统窗口铺满当前显示器，
+  // 1:1 配图按剩余空间等比放大；Esc 先关预览、再退出全屏；退出后还原 380×560。
+  const fsButtons = await vocabPage.evaluate(() =>
+    [...document.querySelectorAll(".kn-vocab-head-actions .kn-vocab-icon")].map((b) => ({
+      label: b.getAttribute("aria-label"),
+      pressed: b.getAttribute("aria-pressed"),
+    })),
+  );
+  check(
+    "右上角新增「全屏」按钮：顺序为 词本与设置 → 全屏 → 收起，初始 aria-pressed=false",
+    fsButtons.length === 3 &&
+      fsButtons[0].label === "词本与设置" &&
+      fsButtons[1].label === "全屏" &&
+      fsButtons[1].pressed === "false" &&
+      fsButtons[2].label === "隐藏成小图标",
+    fsButtons.map((b) => `${b.label}${b.pressed === null ? "" : `(${b.pressed})`}`).join(" → "),
+  );
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  const fsEntered = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true &&
+      s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - s.screen.w) <= 2 &&
+      Math.abs(s.inner.h - s.screen.h) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "点「全屏」：系统窗口铺满当前显示器（inner = screen、原生 is_fullscreen=true、按钮变「退出全屏」、缩放手柄隐藏）",
+    Boolean(fsEntered) &&
+      fsEntered.buttons[1]?.label === "退出全屏" &&
+      fsEntered.buttons[1]?.pressed === "true" &&
+      fsEntered.resizeHandles === 0 &&
+      fsEntered.notice === "",
+    fsEntered
+      ? `${fsEntered.inner.w}×${fsEntered.inner.h} / screen ${fsEntered.screen.w}×${fsEntered.screen.h} · native=${fsEntered.native} · 按钮 ${fsEntered.buttons.map((b) => b.label).join("/")} · 手柄 ${fsEntered.resizeHandles}`
+      : "没有进入全屏",
+  );
+  const fsExpectedSide =
+    fsEntered?.image && fsEntered?.frame
+      ? Math.min(fsEntered.image.w, fsEntered.image.h - (fsEntered.preset ? 44 : 0))
+      : 0;
+  check(
+    "全屏配图自适应：1:1 预置图按剩余空间等比放大（方形、远大于 150、≈min(容器宽, 容器高−44)、object-fit: cover）",
+    Boolean(fsEntered?.frame && fsEntered?.img) &&
+      Math.abs(fsEntered.frame.w - fsEntered.frame.h) <= 2 &&
+      fsEntered.frame.w > 150 &&
+      Math.abs(fsEntered.frame.w - fsExpectedSide) <= 4 &&
+      fsEntered.img.w > 150 &&
+      fsEntered.img.w === fsEntered.img.h &&
+      fsEntered.img.fit === "cover",
+    fsEntered?.frame
+      ? `frame ${fsEntered.frame.w}×${fsEntered.frame.h} · img ${fsEntered.img?.w}×${fsEntered.img?.h} · 容器 ${fsEntered.image?.w}×${fsEntered.image?.h} · 期望 ${fsExpectedSide}`
+      : "没有配图框",
+  );
+  await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-fullscreen.png") }).catch(() => undefined);
+  // 全屏里点图放大：Esc 先关预览（仍全屏），再按 Esc 退出全屏并还原 380×560。
+  await vocabPage.click(".kn-vocab-image-open");
+  await vocabPage.waitForSelector(".kn-vocab-lightbox", { timeout: 5000 });
+  await vocabPage.keyboard.press("Escape");
+  await waitFor(async () => (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0, 5000);
+  const fsAfterLightboxEsc = await fullscreenState(vocabPage);
+  check(
+    "全屏里点图放大：Esc 只关预览、仍保持全屏",
+    fsAfterLightboxEsc.native === true &&
+      fsAfterLightboxEsc.cls.includes("is-fullscreen") &&
+      (await vocabPage.locator(".kn-vocab-lightbox").count()) === 0,
+    `native=${fsAfterLightboxEsc.native} · lightbox=${await vocabPage.locator(".kn-vocab-lightbox").count()}`,
+  );
+  await vocabPage.keyboard.press("Escape");
+  const fsExited = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "再按 Esc 退出全屏：还原 380×560、按钮回「全屏」、缩放手柄与 150×150 配图回来",
+    Boolean(fsExited) &&
+      fsExited.buttons[1]?.label === "全屏" &&
+      fsExited.buttons[1]?.pressed === "false" &&
+      fsExited.resizeHandles === 1 &&
+      Boolean(fsExited.frame) &&
+      Math.abs(fsExited.frame.w - 150) <= 2 &&
+      Math.abs(fsExited.frame.h - 150) <= 2 &&
+      fsExited.img?.w === 150 &&
+      fsExited.img?.h === 150,
+    fsExited
+      ? `${fsExited.inner.w}×${fsExited.inner.h} · frame ${fsExited.frame?.w}×${fsExited.frame?.h} · img ${fsExited.img?.w}×${fsExited.img?.h} · 手柄 ${fsExited.resizeHandles}`
+      : "没有退出全屏",
+  );
+  // 再进一次，用右上角「退出全屏」按钮退出。
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true && s.cls.includes("is-fullscreen") ? s : null;
+  }, 8000);
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="退出全屏"]');
+  const fsExitedByButton = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "再进全屏后点右上角「退出全屏」按钮：同样还原 380×560",
+    Boolean(fsExitedByButton) && fsExitedByButton.buttons[1]?.label === "全屏",
+    fsExitedByButton ? `${fsExitedByButton.inner.w}×${fsExitedByButton.inner.h}` : "没有还原",
+  );
+  // 全屏里打开管理面板：Esc 先退出全屏，管理面板保持打开。
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true && s.cls.includes("is-fullscreen") ? s : null;
+  }, 8000);
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
+  await vocabPage.keyboard.press("Escape");
+  const fsManagerEsc = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
+  const managerStillOpen = (await vocabPage.locator(".kn-vocab-manager").count()) === 1;
+  check(
+    "全屏里打开管理面板按 Esc：退出全屏并还原 380×560，管理面板保持打开",
+    Boolean(fsManagerEsc) && managerStillOpen,
+    fsManagerEsc ? `${fsManagerEsc.inner.w}×${fsManagerEsc.inner.h} · manager=${managerStillOpen}` : "没有退出全屏",
+  );
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 5000 });
+
+  // 释义区常显当前例句的义项（配图、例句、义项 / 释义联动）：当前是第 4 句「年老的」，
+  // 不点击也直接显示该义项，再显示完整中文释义；释义区本身是常显 div，不是可点击折叠的按钮。
+  const meaningCount = await vocabPage.locator(".kn-vocab-meaning").count();
+  const meaningTagName = await vocabPage.locator(".kn-vocab-meaning").evaluate((el) => el.tagName);
   const meaningSense = await innerText(vocabPage, ".kn-vocab-meaning-sense");
   const meaningFull = await innerText(vocabPage, ".kn-vocab-meaning-full");
   check(
-    "点击释义区显示中文释义，义项区先显示当前例句的义项“adj. 年老的, 年迈的, 高龄的”",
-    meaningOpen === 1 && meaningSense === "adj. 年老的, 年迈的, 高龄的" && meaningFull.includes("年老的"),
-    `${meaningSense || "（没显示义项）"} · ${meaningFull.slice(0, 40)}`,
+    "词卡释义区是常显 div（不是可点击折叠的按钮），当前例句义项“adj. 年老的, 年迈的, 高龄的”直接可见",
+    meaningCount === 1 &&
+      meaningTagName === "DIV" &&
+      meaningSense === "adj. 年老的, 年迈的, 高龄的" &&
+      meaningFull.includes("年老的"),
+    `${meaningTagName} · ${meaningSense || "（没显示义项）"} · ${meaningFull.slice(0, 40)}`,
   );
 
   // 「换一句」回到第 1 句（1/4）：图跟随回第 1 张（日常），义项区跟着变成合并后的义项。
@@ -537,12 +748,12 @@ async function main() {
       backTo1Sense === "adj. 年龄为, 时年",
     `${backTo1Index} · ${backTo1Note} · ${backTo1Sense}`,
   );
-  // 第 2 句（middle-aged）没有义项：释义区虽已展开，义项区不再显示上一条的义项。
+  // 第 2 句（middle-aged）没有义项：释义区仍然常显，义项区不再显示上一条的义项。
   await vocabPage.click(".kn-vocab-ex-next");
   await waitFor(async () => (await innerText(vocabPage, ".kn-vocab-ex-en")) === "She's a middle-aged fat woman.", 4000);
   check(
     "例句没有义项时释义区不残留上一条的义项（.kn-vocab-meaning-sense 消失）",
-    (await vocabPage.locator(".kn-vocab-meaning.is-open").count()) === 1 &&
+    (await vocabPage.locator(".kn-vocab-meaning").count()) === 1 &&
       (await vocabPage.locator(".kn-vocab-meaning-sense").count()) === 0 &&
       (await innerText(vocabPage, ".kn-vocab-ex-index")) === "2/4",
     `义项节点 ${await vocabPage.locator(".kn-vocab-meaning-sense").count()} 个`,
@@ -713,12 +924,80 @@ async function main() {
     return Math.abs(s.w - 380) <= 2 && Math.abs(s.h - 560) <= 2 ? s : null;
   }, 5000);
 
-  // 键盘背词：空格翻释义，数字 3 评分下一张。
+  // 全屏与用户尺寸（PLAN §137）：460×640 进全屏 → 点「—」收起 44×44（先退出全屏）→ 点小图标恢复 460×640（不是全屏）。
+  await vocabPage.evaluate(async () => {
+    await window.__TAURI_INTERNALS__.invoke("plugin:window|set_size", {
+      label: "vocab",
+      value: { Logical: { width: 460, height: 640 } },
+    });
+  });
+  await waitFor(async () => {
+    const s = await innerSize(vocabPage);
+    return Math.abs(s.w - 460) <= 2 && Math.abs(s.h - 640) <= 2 ? s : null;
+  }, 5000);
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  const fsFrom460 = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true &&
+      s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - s.screen.w) <= 2 &&
+      Math.abs(s.inner.h - s.screen.h) <= 2
+      ? s
+      : null;
+  }, 8000);
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="隐藏成小图标"]');
+  await vocabPage.waitForSelector(".kn-vocab.is-collapsed", { timeout: 5000 });
+  const fsCollapsed = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false && !s.cls.includes("is-fullscreen") && s.inner.w <= 46 && s.inner.h <= 46 ? s : null;
+  }, 8000);
+  await vocabPage.click(".kn-vocab-dot");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 8000 });
+  const fsDotRestored = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 460) <= 2 &&
+      Math.abs(s.inner.h - 640) <= 2
+      ? s
+      : null;
+  }, 8000);
+  check(
+    "460×640 进全屏后点「—」：先退出全屏再缩成 44×44 小图标；点小图标恢复 460×640（不是全屏）",
+    Boolean(fsFrom460) && Boolean(fsCollapsed) && Boolean(fsDotRestored),
+    fsFrom460
+      ? `全屏 ${fsFrom460.inner.w}×${fsFrom460.inner.h} → 收起 ${fsCollapsed ? `${fsCollapsed.inner.w}×${fsCollapsed.inner.h}` : "未收起"} → 恢复 ${fsDotRestored ? `${fsDotRestored.inner.w}×${fsDotRestored.inner.h}` : "不是 460×640"}`
+      : "没有进入全屏",
+  );
+  // 还原到默认 380×560，后面的验收步骤按默认尺寸布局。
+  await vocabPage.evaluate(async () => {
+    await window.__TAURI_INTERNALS__.invoke("plugin:window|set_size", {
+      label: "vocab",
+      value: { Logical: { width: 380, height: 560 } },
+    });
+  });
+  await waitFor(async () => {
+    const s = await innerSize(vocabPage);
+    return Math.abs(s.w - 380) <= 2 && Math.abs(s.h - 560) <= 2 ? s : null;
+  }, 5000);
+
+  // 键盘背词：释义常显（空格不再揭示、也不再改变释义显示），数字 3 评分下一张。
   const secondWord = (await currentWord(vocabPage)).trim();
+  const meaningBeforeSpace = await innerText(vocabPage, ".kn-vocab-meaning-full");
   await vocabPage.keyboard.press(" ");
   await sleep(200);
-  const revealedBySpace = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
-  check("空格键显示释义", revealedBySpace === 1 && Boolean(secondWord), secondWord);
+  const meaningAfterSpace = await innerText(vocabPage, ".kn-vocab-meaning-full");
+  const spaceIsOpen = await vocabPage.locator(".kn-vocab-meaning.is-open").count();
+  const spaceHint = await vocabPage.locator(".kn-vocab-meaning-hint").count();
+  check(
+    "空格不再揭示释义（释义区没有 is-open / 提示节点，释义仍然显示）",
+    Boolean(secondWord) &&
+      spaceIsOpen === 0 &&
+      spaceHint === 0 &&
+      meaningBeforeSpace.length > 0 &&
+      meaningAfterSpace === meaningBeforeSpace,
+    `${secondWord} · ${meaningBeforeSpace.slice(0, 30)}`,
+  );
   await vocabPage.keyboard.press("3");
   const afterKey = await waitFor(async () => {
     const s = await snapshot(vocabPage);
@@ -776,30 +1055,30 @@ async function main() {
 
   const presetStatsText = await waitFor(async () => {
     const t = await innerText(vocabPage, "[data-preset-stats]");
-    return t.includes("497 张 / 125 个单词") ? t : null;
+    return t.includes("799 张 / 200 个单词") ? t : null;
   }, 5000);
   const managerText = await innerText(vocabPage, ".kn-vocab-manager");
   check(
-    "管理面板「离线预置配图库」显示 497 张 / 125 词 / 1 套词本 / v5-scene / 8.8 MB（生图区仅补充词）",
+    "管理面板「离线预置配图库」显示 799 张 / 200 词 / 1 套词本 / v5-scene / 14.0 MB（生图区仅补充词）",
     Boolean(presetStatsText) &&
       presetStatsText.includes("覆盖 1 套词本") &&
       presetStatsText.includes("提示词版本 v5-scene") &&
-      presetStatsText.includes("库体积 8.8 MB") &&
+      presetStatsText.includes("库体积 14.0 MB") &&
       managerText.includes("单词配图（生图接口，仅补充词）") &&
       managerText.includes("离线预置图优先"),
     presetStatsText ?? "没读出来",
   );
   const cacheFiles = existsSync(presetCacheDir) ? readdirSync(presetCacheDir).filter((f) => f.endsWith(".jpg")) : [];
   check(
-    "内嵌预置库落到本机 vocab/preset/images.db（与仓库内嵌库同为 9,261,056 字节）并解出 JPEG 缓存",
+    "内嵌预置库落到本机 vocab/preset/images.db（与仓库内嵌库同为 14721024 字节）并解出 JPEG 缓存",
     existsSync(presetDbFile) &&
       statSync(presetDbFile).size === statSync(embeddedPresetDb).size &&
-      statSync(presetDbFile).size === 9261056 &&
+      statSync(presetDbFile).size === 14721024 &&
       cacheFiles.length >= 2 &&
       existsSync(path.join(presetCacheDir, "1.jpg")),
     `${existsSync(presetDbFile) ? statSync(presetDbFile).size : 0} 字节 · ${cacheFiles.length} 张缓存`,
   );
-  // 逐图场景简述（PLAN §134）：内嵌库的 497 张图每张各有自己的 scene_brief 且写进各自的 prompt，
+  // 逐图场景简述（PLAN §134）：内嵌库的 799 张图每张各有自己的 scene_brief 且写进各自的 prompt，
   // 同一单词的不同用例 prompt 互不相同（不再一套通用模板、不再几张图共用同一句）。
   const presetDb = new DatabaseSync(embeddedPresetDb, { readOnly: true });
   const presetPromptVersion = presetDb.prepare("SELECT value AS v FROM meta WHERE key = 'prompt_version'").get()?.v;
@@ -818,14 +1097,14 @@ async function main() {
     .all();
   presetDb.close();
   check(
-    "内嵌预置库 meta 记 prompt_version=v5-scene，images 表 21 列含 scene_brief；497 张图的 scene_brief 各不相同且都嵌在自己的 prompt 里",
+    "内嵌预置库 meta 记 prompt_version=v5-scene，images 表 21 列含 scene_brief；799 张图的 scene_brief 各不相同且都嵌在自己的 prompt 里",
     presetPromptVersion === "v5-scene" &&
       presetCols.length === 21 &&
       presetCols.includes("scene_brief") &&
-      presetImgStats.images === 497 &&
-      presetImgStats.prompts === 497 &&
-      presetImgStats.briefs === 497 &&
-      presetImgStats.embedded === 497,
+      presetImgStats.images === 799 &&
+      presetImgStats.prompts === 799 &&
+      presetImgStats.briefs === 799 &&
+      presetImgStats.embedded === 799,
     `meta ${presetPromptVersion} · ${presetCols.length} 列 · ${JSON.stringify(presetImgStats)}`,
   );
   const agedBriefOk =
@@ -1115,6 +1394,41 @@ async function main() {
     vibrateWord === "vibrate" && vibrateEx === vibrateExample1 && Boolean(vibrateImg),
     `${vibrateWord} · ${vibrateEx} · ${vibrateImg ? `${vibrateImg.natural}px` : "没出图"}`,
   );
+  // 生图回退的非预置 1:1 图在全屏下同样按剩余空间放大（PLAN §137）。
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="全屏"]');
+  const fsVibrate = await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === true &&
+      s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - s.screen.w) <= 2 &&
+      Math.abs(s.inner.h - s.screen.h) <= 2
+      ? s
+      : null;
+  }, 8000);
+  const vibrateExpected = fsVibrate?.image && fsVibrate?.frame ? Math.min(fsVibrate.image.w, fsVibrate.image.h) : 0;
+  check(
+    "全屏配图自适应（生图回退的非预置 1:1 图）：方形、远大于 150、≈min(容器宽, 容器高)、object-fit: cover",
+    Boolean(fsVibrate?.frame && fsVibrate?.img) &&
+      Math.abs(fsVibrate.frame.w - fsVibrate.frame.h) <= 2 &&
+      fsVibrate.frame.w > 150 &&
+      Math.abs(fsVibrate.frame.w - vibrateExpected) <= 4 &&
+      fsVibrate.img.w > 150 &&
+      fsVibrate.img.w === fsVibrate.img.h &&
+      fsVibrate.img.fit === "cover",
+    fsVibrate?.frame
+      ? `frame ${fsVibrate.frame.w}×${fsVibrate.frame.h} · img ${fsVibrate.img?.w}×${fsVibrate.img?.h} · 容器 ${fsVibrate.image?.w}×${fsVibrate.image?.h} · 期望 ${vibrateExpected}`
+      : "没有配图框",
+  );
+  await vocabPage.click('.kn-vocab-head-actions .kn-vocab-icon[aria-label="退出全屏"]');
+  await waitFor(async () => {
+    const s = await fullscreenState(vocabPage);
+    return s.native === false &&
+      !s.cls.includes("is-fullscreen") &&
+      Math.abs(s.inner.w - 380) <= 2 &&
+      Math.abs(s.inner.h - 560) <= 2
+      ? s
+      : null;
+  }, 8000);
   const vibrateEntry = readImageIndex().vibrate;
   const vibrateFile = vibrateEntry ? path.join(imagesDir, vibrateEntry.file) : "";
   const vibrateBytes = vibrateFile && existsSync(vibrateFile) ? readFileSync(vibrateFile) : Buffer.alloc(0);
@@ -1262,6 +1576,58 @@ async function main() {
     `${(await currentWord(vocabPage)).trim()} · ${emptyText}`,
   );
   await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-empty.png") }).catch(() => undefined);
+
+  // 单词发音（PLAN §136）：词卡带喇叭按钮（aria-label=朗读单词）、点击调用本机 Windows 离线语音并回报
+  // 语音名与语言（美式 en-US 优先）；界面有「单词发音」口音设置，管理面板可切英式并写回配置。
+  // 只断言接线、真实语音与配置持久化，不依赖扬声器是否出声（CI 无音频设备也能过）。
+  const speakBtn = vocabPage.locator('button[aria-label="朗读单词"]');
+  check("词卡带朗读单词的喇叭按钮", (await speakBtn.count()) === 1, `按钮数 ${await speakBtn.count()}`);
+  const speech = await vocabPage.evaluate(async () => {
+    try {
+      const us = await window.__TAURI_INTERNALS__.invoke("vocab_speak", { word: "moyu", accent: "us" });
+      const uk = await window.__TAURI_INTERNALS__.invoke("vocab_speak", { word: "moyu", accent: "uk" });
+      await window.__TAURI_INTERNALS__.invoke("vocab_speak_stop");
+      return { ok: true, us, uk };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  });
+  check(
+    "本机 Windows 离线语音可朗读（美式 en-US 优先、英式可回退）",
+    speech.ok === true && speech.us && speech.uk && typeof speech.us.voice === "string" && speech.us.voice.length > 2 && speech.us.lang === "en-US" && /^en-/.test(speech.uk.lang),
+    JSON.stringify(speech),
+  );
+  // 点喇叭按钮：状态从 speaking → 失败或成功（成功时 info 是语音名）；这里只断按钮点击不抛错。
+  await speakBtn.click();
+  await sleep(220);
+  await vocabPage.evaluate(() => window.__TAURI_INTERNALS__.invoke("vocab_speak_stop")).catch(() => undefined);
+  const speechErrorVisible = await vocabPage.locator(".kn-vocab-speak-error").count();
+  check("点喇叭按钮后没有报错条", speechErrorVisible === 0, `报错条 ${speechErrorVisible}`);
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-manager", { timeout: 5000 });
+  const accentSelect = vocabPage.locator('select[aria-label="单词发音口音"]');
+  check("管理面板有单词发音口音设置", (await accentSelect.count()) === 1, `select 数 ${await accentSelect.count()}`);
+  await vocabPage.waitForSelector("#kn-vocab-speech-accent", { timeout: 5000 });
+  await vocabPage.locator("#kn-vocab-speech-accent").scrollIntoViewIfNeeded();
+  await sleep(150);
+  await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-speech-settings.png") }).catch(() => undefined);
+  const beforeAccent = (await snapshot(vocabPage)).settings.speechAccent;
+  await vocabPage.selectOption("#kn-vocab-speech-accent", "uk");
+  const accentSaved = await waitFor(async () => {
+    const s = await snapshot(vocabPage);
+    return s.settings.speechAccent === "uk" ? s : null;
+  });
+  check(
+    "切英式发音写回配置（speechAccent=uk）",
+    accentSaved?.settings.speechAccent === "uk" && beforeAccent !== "uk",
+    `前 ${beforeAccent} → 后 ${accentSaved?.settings.speechAccent}`,
+  );
+  await vocabPage.selectOption("#kn-vocab-speech-accent", "us");
+  await waitFor(async () => (await snapshot(vocabPage)).settings.speechAccent === "us");
+  check("切回美式发音写回配置（speechAccent=us）", (await snapshot(vocabPage)).settings.speechAccent === "us");
+  await vocabPage.click(".kn-vocab-head-actions .kn-vocab-icon:first-child");
+  await vocabPage.waitForSelector(".kn-vocab-word", { timeout: 8000 });
+  await vocabPage.screenshot({ path: path.join(reports, "vocab-accept-speech.png") }).catch(() => undefined);
 
   await settleImageRequests();
   check("全程没有任何外部网络请求", externalRequests.length === 0, externalRequests.join(" | "));

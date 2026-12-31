@@ -64,6 +64,15 @@ export interface VocabSettings {
   /** 同步生词到 Anki（PLAN §122）：AnkiConnect 地址与牌组名。 */
   ankiUrl: string;
   ankiDeck: string;
+  /** 单词发音口音（PLAN §136）：`us` 美式优先，`uk` 英式优先。 */
+  speechAccent: string;
+}
+
+/** 一次朗读实际使用的语音（PLAN §136）：Windows SAPI 离线 TTS，美式优先。 */
+export interface SpeechInfo {
+  voice: string;
+  lang: string;
+  accent: string;
 }
 
 /** 同步生词到 Anki 的结果：测试连接时 version 是 AnkiConnect 版本，同步时 added/skipped 是新增与已存在数。 */
@@ -219,6 +228,7 @@ export function vocabSetSettings(
   imageAuto?: boolean | null,
   ankiUrl?: string | null,
   ankiDeck?: string | null,
+  speechAccent?: string | null,
 ): Promise<VocabSnapshot> {
   return invoke<VocabSnapshot>("vocab_set_settings", {
     dailyNew: dailyNew ?? null,
@@ -229,6 +239,7 @@ export function vocabSetSettings(
     imageAuto: imageAuto ?? null,
     ankiUrl: ankiUrl ?? null,
     ankiDeck: ankiDeck ?? null,
+    speechAccent: speechAccent ?? null,
   });
 }
 
@@ -290,6 +301,16 @@ export function vocabAnkiTsvExport(path: string): Promise<TsvExportResult> {
 
 export function vocabOpenWindow(): Promise<void> {
   return invoke<void>("vocab_open_window");
+}
+
+/** 朗读一个单词（PLAN §136）：Windows SAPI 离线 TTS，默认美式，可传 `uk`。 */
+export function vocabSpeak(word: string, accent?: string | null): Promise<SpeechInfo> {
+  return invoke<SpeechInfo>("vocab_speak", { word, accent: accent ?? null });
+}
+
+/** 停止当前朗读（PLAN §136）：切换单词或关闭小窗时调用。 */
+export function vocabSpeakStop(): Promise<void> {
+  return invoke<void>("vocab_speak_stop");
 }
 
 /**

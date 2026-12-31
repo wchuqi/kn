@@ -84,6 +84,6 @@ KN 对反向导入与 TSV 的适配：Sip 的 `to_csv` 用逗号，KN 导出用*
 
 ## KN 自有、非 Sip 来源
 
-- **今日阅读（今日简报与探索目录）**（PLAN §136）：`src/lib/briefing.ts`、`src/lib/feedDirectory.ts`、`src/components/BriefingDialog.tsx` 与 `src/styles/briefing.css` 是 KN 自研代码与数据，**没有复制或改写任何 Sip 代码**。Sip 路线图 P5 的「今日简报」在 Sip 侧靠订阅源与 AI 摘要驱动，KN 只落地了其中不依赖登录态、不联网抓取的部分：基于未读 RSS 与库内笔记汇总的简报、可存为 `读报/今日阅读 YYYY-MM-DD.md`，以及离线内置的 50 个订阅源探索目录；社交连接器、HN 精读与 Obsidian 本地库订阅均未移植。目录中的地址只是公开订阅源入口，点「订阅」前不会发起请求。
+- **今日阅读（今日简报与探索目录）**（PLAN §140）：`src/lib/briefing.ts`、`src/lib/feedDirectory.ts`、`src/components/BriefingDialog.tsx` 与 `src/styles/briefing.css` 是 KN 自研代码与数据，**没有复制或改写任何 Sip 代码**。Sip 路线图 P5 的「今日简报」在 Sip 侧靠订阅源与 AI 摘要驱动，KN 只落地了其中不依赖登录态、不联网抓取的部分：基于未读 RSS 与库内笔记汇总的简报、可存为 `读报/今日阅读 YYYY-MM-DD.md`，以及离线内置的 50 个订阅源探索目录；社交连接器、HN 精读与 Obsidian 本地库订阅均未移植。目录中的地址只是公开订阅源入口，点「订阅」前不会发起请求。
 - **离线预置配图库**（PLAN §124 / §134 / §135）：`src-tauri/src/vocab_preset.rs`、`src-tauri/assets/vocab/images.db`（内嵌 SQLite，497 张 / 125 个单词，`v5-scene` 提示词，每张图自带一条逐图场景简述 `scene_brief`）、`tools/vocab-scene-briefs.json`（599 条简述，按单词 + 例句手写，已入库 497 条）与 `tools/gen-vocab-images.py` 是 KN 自有的数据、生成脚本与渲染逻辑，**没有复制或改写任何 Sip 代码**（Sip 的生词卡不内嵌离线预置配图库，配图走生图接口的只有 §120 的 `vocab_image.rs`）。
 - `src-tauri/src/vocab_image.rs` 的 `build_prompt`（`v3-sense`）与 `tools/gen-vocab-images.py` 的同构模板同样是 KN 自有实现，生成脚本的提示词与它保持一致（有逐图简述时以简述为画面主体）；它不来自 Sip。

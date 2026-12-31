@@ -2399,7 +2399,7 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
   - `src-tauri/capabilities/default.json`：`windows` 加 `vocab`，放行 `core:window:allow-set-size` / `show` / `hide` / `set-focus` 等窗口权限。
   - `src/lib/vocab.ts`（新文件）：类型（`VocabBook` 带 `category` 分组、`VocabExample`）与 `vocabState` / `vocabSelectBook` / `vocabRate` / `vocabImport` / `vocabSetSettings` / `vocabExamples` / `exampleSourceLabel` / `splitHit`（例句查询与高亮切分，见 §118），只走本机 `invoke`，无任何网络请求。
   - `src/components/VocabWindow.tsx`（新文件）+ `src/styles/vocab.css`（新文件）：
-    - 单词卡：大字单词 + 音标，点释义区或空格显示中文释义；底部四色按钮「重来 1 / 困难 2 / 良好 3 / 简单 4」，数字键 1–4 评分；顶部显示词本名与「新 / 待复习 / 学过」进度。
+    - 单词卡：大字单词 + 音标，中文释义默认直接显示（§138 起改为常显，不再点释义区或按空格揭示）；底部四色按钮「重来 1 / 困难 2 / 良好 3 / 简单 4」，数字键 1–4 评分；顶部显示词本名与「新 / 待复习 / 学过」进度。
     - 隐藏：右上角「—」或 `Esc` 把窗口缩成 44×44 小图标（`.kn-vocab-dot`，一个不起眼的小圆点），点它恢复 380×400（§118 前为 380×286）；只调本机 `getCurrentWindow().setSize(new LogicalSize(...))`。真人例句区见 §118。
     - 词本管理面板：按 `category` 分 14 组列出 41 套预置词本与「我的词本」，组标题带「N 套」计数、组间细线分隔（`.kn-vocab-book-group` / `.kn-vocab-book-group-title`）；顶部搜索框按名称 / 分组 / id 过滤（`aria-label="搜索词本"`）；点选切换；粘贴导入（textarea + 「导入为新词本」）或「选文件…」（`openDialog` 读本地文本）；每日新词与目标保留率设置（`#kn-vocab-daily` 等）。
     - `document.title = "KN · 生词"`（否则页面标题 KN 覆盖窗口标题）；引入 `../App.css` 与 `../styles/vocab.css`。
@@ -2786,6 +2786,20 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
   - 前端 `src/lib/agent.ts` 新增 `isAcpBridgeDisposedError`（正则 `/acp\s+bridge\b.*\bdispos/i`）；`src/app/controller.ts` 的 `agentSend` 在 `agentPrompt` 抛此错时 toast「Agent 的 ACP 会话已失效，正在重启后重试」→ `ensureAgent(true)` 重开进程/会话 → 重发同一 prompt 一次；沿用同一 replyId、不重复插用户消息，旧 runId 的事件仍按 runId 过滤。
   - 验收：`scripts/agent-check.mjs` 43/43（新增 5 条 disposed 识别）；`cargo test --lib agent` 6/6（需 `CARGO_BUILD_JOBS=1`，并行构建曾因内存触发 rustc 0xc0000409）；`scripts/agent-accept-fake.mjs` 首次 DISPOSED 写一次性 marker 并回 disposed 错，新进程清掉 marker 回正常 PONG；`scripts/agent-accept.mjs` 增至 29 项，断言 post-exit 先重启一次、disposed 再重启一次（runId 至少 +2）、会话 id 改变、消息只多 2 条（不重复用户消息）、回答 PONG 且无 error。
 
+### Agent 工具行对齐 DeepSeek Harness ToolRow（2026-12-30）
+
+- **用户反馈**：Agent 面板里工具调用被列成一排原始名 chip（`pwsh · 失败`、`glob · 已完成`、`read · 已完成`…），和 DeepSeek Harness 自己的对话界面完全不一样，很难看。要求 KN 的工具行跟 Harness 对齐。
+- **DSH 规格出处**：解包 DSH 安装包的 `dsh-client-ui-tool` / `dsh-client-ui-primitives` / `dsh-client-ui-conversation`（0.4.0-rc.2）——`ui-tool/src/client/tool/components/ToolRow.module.css` 的 `.root` / `.title` / `.sep` / `.summary` / `.errorSummary` / `.stoppedSummary` / `.ioCard` / `.ioSection` / `.ioLabel` / `.ioDivider` / `.ioText` / `.visuallyHidden`，`ui-tool/src/client/tool/toolRowModel` 的 `classifyTool` / `toolTitleKey` / `deriveSummary` / `formatToolBody` / `patchSummary`；`dsh-client-ui-primitives/src/client/DisclosureRow.module.css` 的 `.row` / `.leading` / `.leading svg` / `.iconIdle` / `.chevronHover` / `.title` / hover 与 reduced-motion。取值：行高 24px、前导槽 16px（glyph 14px）、槽右距 6px、标题 13/24 `flex:none`、2×2 分隔点 `margin:0 8px`、摘要 13/24 单行省略、`.row` 默认 `label-tertiary`、hover `label-secondary`（100ms）、可展开行 `cursor:pointer`、IO 卡片 `margin:4px 0 4px 4px` + `0.5px border-l1` + `radius-lg`（DSH 应用里 16px）+ code-block 底色 + 2 列 gutter 网格 `column-gap:14px` + 每段 `padding:12px 16px` + `max-height:150px` 独立滚动、OUT 错误文字 error 色；中文文案 `row.input`「输入」、`row.output`「输出」、`row.running`「运行中」、`row.failed`「失败」、`row.stopped`「已停止」、`tool.title.*` 与 `VARIANT_TITLE_KEYS`（搜索 / 读取 / 运行命令 / 写入 / 编辑 / 源代码 / 工具调用）。
+- **后端**：`src-tauri/src/agent.rs` 新增 `tool_details(update)`，把 `tool_call` 的 `rawInput` 原样转发给前端、把 `tool_call_update` 的 `content` 里 `{type:"text"}` 文本（两种嵌套形状都认）按行拼成 `output`；空/缺失/null 一律 None，图片等其它类型暂时忽略。新增单测 `tool_details_keeps_raw_input_and_collects_text_output` 与 `tool_details_accepts_plain_text_blocks_and_string_input`。
+- **前端模型**：`src/lib/agent.ts` 新增 `AgentToolVariant`（`search|read|bash|write|edit|code|others`）、`AgentToolState`（`running|error|stopped|ok`）、`AgentToolView`（`variant/title/summary/state/input/output`）、`toolState(status)`（pending/in_progress→running，failed→error，cancelled→stopped，其余→ok）、`toolView(tool)`；常量 `TOOL_VARIANTS` / `VARIANT_TITLES` / `TOOL_TITLES` / `SUMMARY_KEYS` 与 DSH 同名规则对齐。`readTool`（读取存储）与 `applyAgentEvent`（事件归并）改为 `rawInput === undefined || null` 时沿用旧值，避免 `tool_call_update` 没带参数把已有参数冲掉；`rawInput` 与 `output` 随对话持久化，旧记录（只有 `title` 无参数）仍能显示中文标题、摘要为空、整行不可展开。
+- **前端组件**：`src/components/AgentPanel.tsx` 新增 `ToolRow`（替代原来的 chip 渲染）：单行 24px `<div className="kn-agent-tool-row">` 为可展开按钮（`role=button`、`tabIndex=0`、`aria-expanded`；点击行内拖选文字不切换；Enter/Space 切换），16px 前导槽里默认显示变体图标（`TOOL_ICON`：search→`search`、read→`eye`、bash→`terminal`、write/edit→`pencil`、code→`code-xml`、others→`sparkles`——KN 图标库没有 DSH 的 IconBrowse/IconApi/IconEdit/IconSearch/IconCode/IconSparkle，用同义图标近似），悬停时图标淡出换成 `chevron-down`（CSS `opacity` 过渡 100ms），展开后箭头换 `chevron-up`；标题后是 2×2 分隔点与单行摘要；展开显示 `.kn-agent-tool-body > .kn-agent-tool-io` 卡片（「输入」/「输出」标签列 + 内容列，二者都有时中间 0.5px 分隔线，OUT 失败时 `data-error` 红字）。失败时摘要改显示输出首行，已取消工具摘要保持原摘要并带 `is-stopped` 警示色。
+- **前端样式**：`src/styles/ai.css:1096-1348` 把旧的 `.kn-agent-tools`/`.kn-agent-tool` chip 样式换成 DSH 规范样式（`.kn-agent-tool-row` / `.kn-agent-tool-leading` / `.kn-agent-tool-icon` / `.kn-agent-tool-chevron` / `.kn-agent-tool-sep` / `.kn-agent-tool-summary` / `.kn-agent-tool-io*` / `.kn-agent-tool-sr`）；颜色 token 映射到 KN 的 `--kn-muted`/`--kn-text`/`--kn-border`/`--kn-hover`/`--kn-danger` 与告警 `#a86500`（深色 `#f2c14e`）；圆角取 KN 阶梯 `10px`（DSH 应用里 `--dsw-radius-lg` 是 16px，在 KN 的 12px 面板卡片里太满）；运行中用 `background-clip:text` 的 1.5s `steps(48)` 扫光动画近似 DSH TextShimmer，`prefers-reduced-motion: reduce` 时关闭 transition 与动画。
+- **验收**：`scripts/agent-check.mjs` **68/68**（新增 25 条：状态映射、read/pwsh/glob/grep/web_search/apply_patch/edit/write/run_code/cua_run_code 的中文标题与摘要、失败/取消、字符串与坏 rawInput、旧记录与未知工具兜底、持久化与 null 不覆盖）；`cargo test --lib agent` **8 passed**（`CARGO_BUILD_JOBS=1`，含 `tool_details` 两条新单测）；`tsc --noEmit`、`pnpm build`、`pnpm tauri build --debug` 均退出 0；`scripts/agent-accept-fake.mjs` 假 ACP 的 `read` 调用改为真实形状（`rawInput:{file_path:"notes/示例.md", offset:1, limit:20}` + `tool_call_update` 带 `content` 文本），并新增一个 `pwsh` 已完成的工具调用；`scripts/agent-accept.mjs` 假 ACP **31/31**：工具行显示「读取」「notes/示例.md」而不是 `read`，`pwsh` 行显示「运行命令 · 列目录」；默认折叠（aria-expanded=false、body 不存在）→ 点击展开看到「输入/输出」与全文 → 再点收起；键盘 Enter 展开、Space 收起；截图 `samples/reports/agent-tool-rows-collapsed.png` / `agent-tool-rows-expanded.png`；`KN_AGENT_ACCEPT_REAL=1` **37/37**（真实 `dsh --profile acp`：glob/read 的 `rawInput` 与 `output` 都在，面板工具行显示「查找文件 · **/笔记.md」「读取 · 笔记.md」）；`space-check` 556/556、`geometry-accept` 109/109、`agents-check` 9/9 通过。
+- **踩坑**：`toolView` 最早写成「只有已知工具才推导摘要」，导致未知工具（`mystery_tool`）带参数时摘要只剩名字、`x` 丢失；改成任何有 rawInput 的工具都推导摘要，未知工具按 DSH generic 规则显示「工具调用 · 原始名 · 摘要首行」。`readTool` 原来用 `!== undefined` 判断，JS 里 `null !== undefined` 为真，会把旧参数覆盖成 null，改为一并判断 null。验收脚本收尾 `taskkill` 是异步 spawn、只 sleep 400ms 就 `rmSync(vault)`，SQLite `memory.db-shm` 还锁着会 EBUSY 让整轮退出码 1（断言本身 29/29 全绿）；改为 await taskkill 退出 + `rmSync` 重试容错。
+- **边界**：图片类工具结果不显示；历史旧记录没有参数，展开按钮不出现，只能看到标题；KN 的图标用了近似替身（没有 DSH 的 browse/api/edit 三个线稿图标）；Toast / 自动化任务等 DSH 工具的中文名取自 DSH 资源文件，若 DSH 后续改名需同步 `TOOL_TITLES`。
+
+- **版本与发布**：本项原先占用 `0.4.0`，但并行 PR #17 已合并并发布 `v0.4.0`，所以合并最新 `origin/main`（`70c39fc`）后把版本号统一升到 **0.5.0**（`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的 `kn` 条目），`scripts/ci-check.mjs` 与 README 同步 `KN_0.5.0_x64-setup.exe` / `v0.5.0`；合入 `main` 后由 `publish-release` 自动发布 `v0.5.0`（`KN_0.5.0_x64-setup.exe` 与 `SHA256SUMS.txt`）。`ci-check` 40/40。
+
 ## 127. 多分支 PR 流程与 GitHub Actions Windows AMD64 自动出包（2026-12-27）
 
 - **用户要求**：主分支是 `main`；新功能都在临时分支开发，向 GitHub 提 PR，通过 GitHub Actions 自动出包；先打通 Windows AMD64 的 `setup.exe`。
@@ -2986,7 +3000,114 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **预置库词条变化会撞验收**：`argument` 进入预置库后，原「生图回退」验收用 argument 作为非预置词会失败，改用 `vibrate`（不在预置库、4 条例句、首句日常、第 4 句词典例句带义项）。
 - **`apply_patch` 锚点**：vocab-check 的 hunk 因锚点不匹配被整体拒绝（未改动），需按精确行重改。
 
-## 136. 今日阅读：简报与探索目录（KN 自研，2026-12-30）
+## 136. 摸鱼背单词：单词发音（Windows 离线 SAPI TTS，2026-12-30）
+
+**背景**：用户反馈「背单词那个桌面窗口……每个单词没有发音，光有音标，没有发音，要配一个发音，美式优先，英式也可以」。
+
+**方案**：
+
+- **为什么用 Windows SAPI 而不是 WebView `speechSynthesis`**：Tauri 的 WebView2 不保证有可用监听人声（无 lang 匹配的语音 / 静默失败时界面无从察觉），也不能指定引擎；改用进程内 Windows 离线语音（`SpVoice` + `SpObjectTokenCategory` 枚举 `HKLM\SOFTWARE\Microsoft\Speech\Voices`），由 Rust 命令同步返回实际选中的语音名与语言，前端能把结果 / 报错显示出来。不联网、不下载任何音频、不上传。
+- **后端 `src-tauri/src/vocab_speech.rs`**：独立 worker 线程跑 COM（`CoInitializeEx(COINIT_APARTMENTTHREADED)`）+ `SpVoice`（`SF_ASYNC | SF_PURGEBEFORESPEAK | SF_IS_NOT_XML`，每次 `Speak` 前清空队列）；`OnceLock<Mutex<Option<Sender>>>` 懒启动，`vocab_speak(word, accent)` 返回 `SpeechInfo { voice, lang, accent }`（serde camelCase），`vocab_speak_stop()` 用 `Speak(null, SF_PURGEBEFORESPEAK)` 打断。`pick_voice`：口音 `us` 优先 `en-US`（如 `Microsoft Zira Desktop`），回退任意 `en-*`（英式 `en-GB`），再回退任意英语语音，只保留 `(lcid & 0x3ff) == 0x09` 的英语语音；`lang_label` 0x0409→`en-US`、0x0809→`en-GB`，其他英语 LCID 写 `en-<LCID>`。Voice 的 `Language` 缺失时按名称里是否含「English / Zira / David / Hazel / George / Susan」判英语（本机实测 `Microsoft Zira Desktop` + `Microsoft Huihui Desktop`，没有英式，`uk` 回退到 Zira 并回报 `en-US`）。
+- **配置**：`VocabSettings.speech_accent` 默认 `"us"`；`vocab_set_settings` 新增第 9 个可选参数 `speechAccent`，`"uk"` 以外一律归一为 `"us"`；前端 `vocabSetSettings(..., speechAccent)` 对应。
+- **前端**：`VocabWindow.tsx` 词卡单词行加喇叭按钮（`aria-label="朗读单词"`，26×26 圆角 6 与「‹ / ›」同款，朗读中用 `is-speaking` 强调色）；`speakCurrent()` 调 `vocabSpeak(word, snap.settings.speechAccent || "us")`，用 `speechSeqRef` 做序号防串词；切词 / 收起 / 卸载时 `vocabSpeakStop()` 打断；报错显示 `.kn-vocab-speak-error`。管理面板新增「单词发音」一节：口音下拉（美式 / 英式）+ 离线说明。
+- **验收**：`scripts/vocab-check.mjs` 新增发音接线断言（Rust 命令 / 注册 / 设置默认与归一口径 / 前端调用 / 文档锚点）；`scripts/vocab-accept.mjs` 新增真窗口断言：喇叭按钮存在、直接 `invoke("vocab_speak")` 成功并回报 `en-US` 与 `en-voice`、点按钮后无报错条、管理面板口音下拉切 `uk` / `us` 写回配置；另存 `samples/reports/vocab-accept-speech.png`。
+
+**实测**（2026-12-30，本机 Windows）：
+
+- 已装 SAPI 语音：`Microsoft Huihui Desktop`（zh-CN，Language=804）、`Microsoft Zira Desktop`（en-US，Language=409）；无英式语音，故 `accent=uk` 回退 Zira 并回报 `lang=en-US`。
+- `cargo test --lib vocab_`：**37 passed**（原 34 项 + `vocab_speech` 3 项：美式优先 / 英式回退 / 未知口音按美式）；`pnpm exec tsc --noEmit`、`pnpm build`、`pnpm exec tauri build --debug --no-bundle` 通过。
+- `node scripts/vocab-check.mjs`：**120/120** 通过（新增 7 项发音接线断言）。
+- `node scripts/vocab-accept.mjs`：**96/96** 通过（真窗口，新增 6 项：喇叭按钮存在、`vocab_speak` 回报 `Microsoft Zira Desktop / en-US`、点喇叭无报错条、管理面板口音下拉存在、切 `uk` 写回、切回 `us` 写回；全程 0 外部请求、0 控制台错误）。
+
+**踩坑**：
+
+- **`ISpVoice::SetVoice` 签名**：`windows` 0.62 里是 `SetVoice(&ISpObjectToken)` 单参数（不是两参 `&mut Option<ISpObjectToken>`），且 `GetStringValue(w!("Language"))` 返回 `PWSTR`，`to_string` 后必须 `CoTaskMemFree(Some(pw.0 as *const c_void))` 再释放，否则每枚举一次泄漏一小段。
+- **`Language` / `Name` 在 `Attributes` 子键下**：注册表里的语音 token 直接 `ISpObjectToken::GetStringValue(w!("Language"))` 返回 `SPCERR_NOATTRIBUTE`（0x8004503A），枚举结果为空、界面报「本机没有安装英语语音包」；必须先 `token.OpenKey(w!("Attributes"))` 再 `GetStringValue`（实测读到 `804` / `409` 与 `Microsoft Huihui Desktop` / `Microsoft Zira Desktop`），读不到再退到 token 本身。真窗口验收第一轮 94/96 就是栽在这里。
+- **枚举循环**：`IEnumSpObjectTokens::Next(1, &mut token, Some(&mut fetched))` 要在 `fetched == 1` 时 break；直接按 `hr` 判断会把 S_FALSE 当成功无限循环。
+- **朗读中切词**：异步 `Speak` 排队会把上一个词读完才轮到新词，必须用 `SPF_PURGEBEFORESPEAK` 在每次 `Speak` 前清队列，并在前端切词时 `vocabSpeakStop`；否则快速点下一词会听到两遍。
+- **worker 线程退出**：`send` 失败（线程异常结束）时 `reset_sender()` 清掉 OnceLock 内的 Sender，下次命令会重新起线程，而不是永远报「语音线程没有响应」。
+## 137. 摸鱼背单词：右上角全屏与配图自适应（2026-12-30）
+
+**背景**：用户反馈背单词小窗默认很小，右上角只有「收起」图标，要求增加「全屏」图标：① 点击后整个背单词界面铺满整个桌面，不用先去设置里改大小；② 图片适配桌面软件大小，全屏时 1:1 图片不要那么小，按软件大小适应。
+
+**方案**：
+
+- **系统全屏**：`VocabWindow.tsx` 用 `getCurrentWindow().setFullscreen(true/false)`（Tauri 2 / tao 的 borderless fullscreen，按当前显示器尺寸铺满、盖住任务栏；退出时 tao 恢复进入前的 placement）。`capabilities/default.json` 的 `vocab` 窗口加 `core:window:allow-set-fullscreen`（`is-fullscreen` 已由 `core:window:default` 提供，验收用 `plugin:window|is_fullscreen` 查原生状态）。进入前把当前窗口尺寸写进 `expandedSizeRef`（仅当 innerWidth ≥ 200 且 innerHeight ≥ 300），退出后保留用户拖好的 380×560 / 460×640 等尺寸；`fullscreenBusyRef` 防重入。
+- **按钮**：右上角 `.kn-vocab-head-actions` 在「词本与设置」与「—」之间插入全屏按钮，`aria-label` 全屏 / 退出全屏、`aria-pressed={fullscreen}`、`title` 全屏 / 退出全屏（Esc），图标复用 `icons.tsx` 的 `maximize` / `restore`（与主窗最大化 / 还原同一套）；全屏时按钮加 `.is-on`。
+- **交互顺序**：`Esc` 在放大预览分支之后、管理面板分支之前处理——全屏时先 `exitFullscreen()`（不收起），非全屏才走原来的收起；全屏里点「—」先 `setFullscreen(false)` 再 `applySize(DOT)` 缩成 44×44；全屏时隐藏 8 向缩放手柄（`{!zoom && !fullscreen ? ...}`）。
+- **配图自适应（纯 CSS container query）**：全屏时 `.kn-vocab-image` 改为 `flex: 1 1 0; min-height: 0; height: auto; container-type: size;`，占满卡面剩余高度；1:1 配图框按容器查询单位取 `min(100cqw, 100cqh)`（非预置图）或 `min(100cqw, calc(100cqh - 44px))`（预置图，44px = 缩略图条 22 + 义项说明 13.65 + 上下 gap 8），宽高同值保持方形，`object-fit: cover` 不变。全屏根样式去圆角 / 边框透明 / 无阴影，标题栏 34px、正文 padding 10px 28px gap 14px、单词 36px、释义 14px、例句 14px / 12.5px、评分按钮 36px 高；小窗（非全屏）保持原 150×150 与全部既有尺寸。
+
+**实测**（2026-12-30，调试版 `src-tauri/target/debug/kn.exe`，屏幕 1494×934 逻辑像素 / DPR 1.5）：
+
+- 初始 380×560；点全屏后 `innerWidth×innerHeight = 1494×934 = screen`，`outer_size = 2240×1400`（物理像素）、`outer_position = (0,0)`，`plugin:window|is_fullscreen = true`，根节点 `kn-vocab is-fullscreen`，按钮变「退出全屏」且 `aria-pressed=true`，缩放手柄 0 个。
+- 预置 1:1 图（aged，256×256）：图片容器 1437×521，配图框 479×479（含边框，img 477×477），是 150×150 的 3.2 倍；期望 `min(1437, 521−44)=477`，误差 ≤2px。截图 `samples/reports/vocab-accept-fullscreen.png`。
+- Esc 退出后还原 380×560（outer 592×853、位置不变），配图框回 151×151（img 150×150），手柄回来；460×640 进全屏再 Esc 还原 460×640。
+- 全屏里点图放大 → Esc 只关预览仍全屏 → 再 Esc 退出全屏；全屏里开管理面板 → Esc 退出全屏且管理面板保持；全屏里点「—」→ 44×44 且 `is_fullscreen=false` → 点小图标恢复 460×640（非全屏）。
+- 生图回退的非预置 1:1 图（vibrate）全屏下同样按 `min(容器宽, 容器高)` 放大：容器 1437×521，配图框 523×523（含边框，img 521×521），期望 521。
+
+**验收**：
+
+- `node scripts/vocab-check.mjs`：**121/121**（新增 8 条：allow-set-fullscreen、全屏状态与 API、按钮位置与 aria/图标、Esc/收起/手柄顺序、全屏根样式、container query 配图自适应、vocab-accept 覆盖、README/PLAN §137）。
+- `node scripts/vocab-accept.mjs`：**99/99**（新增 9 条：按钮顺序、铺满当前显示器、预置图放大、全屏预览 Esc 顺序、Esc 退出还原、退出按钮还原、管理面板 Esc、460×640 全屏收起恢复、生图回退图放大）。
+- `pnpm exec tsc --noEmit` 通过；`pnpm build` 通过（3.17s，仅既有 chunk 体积 / 动态导入警告）；`node scripts/space-check.mjs` **556/556**；`node scripts/geometry-accept.mjs` **109/109**；`node tools/agents-check.mjs` **9/9**；`node scripts/ci-check.mjs` **40/40**。
+- **版本与发布**：版本号 0.3.0 → **0.4.0**（`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`），`scripts/ci-check.mjs` 与 README 同步 `KN_0.4.0_x64-setup.exe` / `v0.4.0`；合并到 `main` 后由 `publish-release` 自动发布 `v0.4.0`。
+
+**踩坑**：
+
+- **`is-fullscreen` 权限**：`core:window:default` 已含 `allow-is-fullscreen`，但 `allow-set-fullscreen` 不在默认集里，漏加会在点全屏时被 ACL 拒绝；验收脚本用 `plugin:window|is_fullscreen` 查原生状态，不依赖前端 state。
+- **全屏里点「—」**：直接 `applySize(DOT)` 会被全屏状态吞掉或留下全屏窗口，必须先 `setFullscreen(false)` 再缩成 44×44；`expandedSizeRef` 在进全屏前已记录用户尺寸，所以点小图标恢复的是 460×640 而不是 380×560。
+- **配图放大不能写死像素**：用 `container-type: size` + `cqw/cqh` 让 1:1 图取可用宽高较小者；预置图下方还有缩略图条与义项说明，必须扣掉 44px，否则会溢出或把释义区挤出卡面。
+- **`pnpm install` 与 junction**：worktree 里把 `node_modules` 做成指向主检出的 Junction 会让 `pnpm exec` 报 workspace hoist 目录不是真实目录，删掉后 `pnpm install --offline --frozen-lockfile` 即可。
+- **PLAN 编号避开并行分支**：并行分支 `feat/vocab-pronunciation`（PR #16）已占用 §136，本项改用 **§137**，避免合并时再顺延。
+
+## 138. 摸鱼背单词：中文释义常显（不再点击或按空格揭示，2026-12-31）
+
+**背景**：用户反馈「背单词那个桌面窗口……每个单词（中文释义）要直接显示出来啊，不要点击一下或者空格才显示」。
+
+**方案**：
+
+- **去掉揭示状态**：`VocabWindow.tsx` 删除 `revealed` / `setRevealed` 状态与 `currentKey` 变化时 `setRevealed(false)` 的重置；释义区由 `<button className="kn-vocab-meaning…">` 改成常显 `<div className="kn-vocab-meaning" aria-label="释义">`，直接渲染 `example?.sense` 义项与 `shown.meaning || "（这个词本没有释义）"`，不再出现「点击或空格显示释义」提示与眼睛图标（`.kn-vocab-meaning-hint` / `name="eye"`）。
+- **键盘与评分**：空格键不再 `setRevealed(true)`，只 `event.preventDefault()` 拦掉页面滚动 / 触发聚焦按钮；`rate()` 去掉 `if (!revealed && grade !== 1) return;`，四个评分按钮去掉 `gated` 禁用与「先显示释义，再选这个评分」title，保持 `disabled={busy}`。
+- **样式**：`src/styles/vocab.css` 删除 `.kn-vocab-meaning.is-open` 与 `.kn-vocab-meaning-hint`（含全屏 hint 规则），`.kn-vocab-meaning` 保持虚线边框 / 背景 / 字号 / 内边距不变，`cursor` 从 `pointer` 改为 `default`。
+- **验证**：`scripts/vocab-check.mjs` 更新空格断言并新增 6 条 §138 断言（常显 div、无 revealed/is-open/hint、评分不门控、CSS 去样式、vocab-accept 覆盖、README/PLAN §138、其它真窗口脚本无 `.is-open` 依赖）；`scripts/vocab-accept.mjs` 去掉「未揭示时 .is-open 为 0」与「点释义区」前置，改为**首屏不点任何地方**直接断言 `.kn-vocab-meaning` 是 DIV、`meaning-full` 与 `meaning-sense` 有内容、无 hint / 无 `.is-open` / 无按钮与 svg、四个评分按钮全部可用；空格断言改为按空格前后 `meaning-full` 文本相同且无 `.is-open` / `.kn-vocab-meaning-hint`；`scripts/vocab-apkg-accept.mjs` 的等待条件从 `.kn-vocab-meaning.is-open` 改为 `.kn-vocab-meaning-full` 非空。
+
+**验收**：
+
+- `node scripts/vocab-check.mjs`：**134/134**（新增 6 项 §138 断言）。
+- `node scripts/vocab-accept.mjs`：**107/107**（真窗口，`pnpm tauri build --debug --no-bundle` 重打内嵌前端后运行；新增/改写 4 条：首屏不点任何地方即见释义与当前义项且无提示 / 无 is-open / 无按钮与 svg、四个评分按钮首屏全部可用、例句与释义独立、空格前后释义文本不变且无 is-open / 提示节点；截图 `samples/reports/vocab-accept.png` 可见释义区直接显示「v. 振动, 颤动, 震动 / 震动」）。
+- `pnpm exec tsc --noEmit`、`pnpm build`、`pnpm tauri build --debug --no-bundle` 通过；`node scripts/space-check.mjs` **556/556**、`node scripts/geometry-accept.mjs` **109/109**、`node tools/agents-check.mjs` **9/9**。
+
+## 139. 摸鱼背单词：离线预置配图库第三批（teleapi / xiadeng-image-1，2026-12-30）
+
+**背景**：用户明确指定唯一生图接口 `https://ai01.teleapi.top/draw-api/v1`、模型 `xiadeng-image-1`、尺寸 `1*1`，要求只用这一个接口，不要用其他接口、不要扫描其他接口；继续补齐离线预置配图库。第二批因 aixoras 额度不足停在 497 张 / 125 词，剩余 25 词（98 张）与第三批 50 词（200 张）共 302 张待补。
+
+**方案**：
+
+- **生成脚本**：`tools/gen-vocab-images.py` 默认接口改为 `https://ai01.teleapi.top/draw-api/v1`、默认模型 `xiadeng-image-1`；`main()` 增加守卫，`--base-url` 不是该地址或 `--model` 不是该模型时直接退出 2，脚本只允许这一个接口与模型；保留浏览器 UA、`v5-scene`、256×256 质量 78、`--briefs` 缺简述拒绝出图、断点续跑、限速、429/5xx/网络错误退避、401/403 立即停止。
+- **只用指定接口重生成**：库内原有 98 张 `gpt-image-2.6-sunburst` 旧图（第二批 aixoras 生成）全部删除，用指定接口重新生成；最终库内全部 `xiadeng-image-1`，`meta.model = xiadeng-image-1`。
+- **审核拦截与备选场景**：`actress #3`、`actually #3`、`arms #3` 的原提示词被上游审核拦截（HTTP 502 `content_blocked`），重试同一提示词无效；`tools/vocab-scene-briefs.json` 给这 3 条各加可选 `alt_scene_brief`，`tools/gen-vocab-images.py` 遇 `content_blocked` 立即改用备选场景重发（`ContentBlockedError` + `[fallback]` 日志），按实际使用的简述与提示词入库。
+- **数据库**：`src-tauri/assets/vocab/images.db` 重新生成并 VACUUM：**14721024 字节 ≈ 14.0 MB**，**799 张 / 200 词 / 1 套词本（Oxford3000）**，全部 `v5-scene`、256×256 JPEG，单张 8944–24674 字节、图像数据合计 12842406 字节；799 条 prompt 与 799 条 `scene_brief` 两两不同且都嵌在各自 prompt；`PRAGMA integrity_check` = ok。新增 75 词（第二批剩余 25 词 + 第三批 50 词：active … basketball）。
+- **版本号**：本项开发时把 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 从 0.3.0 升到 0.4.0；rebase 到最新 `origin/main` 后并行 PR #18 已把版本升到 0.5.0 并发布 `v0.5.0`，所以本 PR 再把版本统一升到 **0.6.0**（`scripts/ci-check.mjs` 断言 `KN_0.6.0_x64-setup.exe` / `v0.6.0`，README 发布章节同步），合并后由 `publish-release` 发布 `v0.6.0`。
+- **验收**：`scripts/vocab-check.mjs` 更新 DB 字节、799 张 / 200 词、`meta.model`、briefs 799、README/PLAN 含 799 张 / 799 条 / §139、genPy 断言 teleapi / xiadeng-image-1 / 守卫；`scripts/vocab-accept.mjs` 更新管理面板 799 张 / 200 词 / 14.0 MB、内嵌库 14721024 字节、799 张图。
+
+**实测**（2026-12-30）：
+
+- 生成：指定接口 `1*1` 返回 1024×1024（或更大）PNG，脚本缩成 256×256 JPEG 质量 78；单张 13–23 KB。接口延迟波动大（单请求探针 113.1s；并发 4 约 13–28s/张，并发 6 约 16s/张），最终用两个进程各并发 4、按词表拆成互不重叠的两半（A 45 词 178 张、B 44 词 173 张）跑完；期间 `RemoteDisconnected` / 429 由脚本退避重试恢复，无 401/403；3 张被审核拦截的图改用备选场景后补齐（actress 12570、actually 16233、arms 16939 字节）。生成期间发现 `--book Oxford3000` 有 3545 词，必须加 `--limit 200` 才只处理前 200 词。
+- 水印：`xiadeng-image-1` 生成的图右下角带「AI生成」水印（与第二批之前该接口的旧图一致）；`gpt-image-2.6-sunburst` 旧图无此水印。用户指定只用该接口，接受该水印。
+- `node scripts/vocab-check.mjs`：**134/134** 通过（rebase 到 `origin/main` 后并入全屏、发音与释义常显断言）。
+- `node scripts/vocab-accept.mjs`：**107/107** 通过（真窗口，非 `KN_EXE` 模式自拉调试版；全程 0 外部请求、0 控制台错误）。
+- `cargo test --lib vocab_`：**37 passed**；`pnpm exec tsc --noEmit`、`pnpm build`、`pnpm exec tauri build --debug --no-bundle` 通过；`node scripts/ci-check.mjs` 40/40、`node scripts/space-check.mjs` 556/556、`node scripts/geometry-accept.mjs` 109/109、`node tools/agents-check.mjs` 9/9。
+
+**踩坑**：
+
+- **接口唯一性**：用户明确只用 `ai01.teleapi.top` / `xiadeng-image-1`，脚本加守卫拒绝其他 `--base-url` / `--model`，避免误用旧接口或扫描其他凭据。
+- **旧图混用**：第二批 aixoras 生成的 98 张旧图与指定接口的图风格 / 水印不同，全部删除重生成，保证库内 `meta.model` 单一。
+- **`--book` 不带 `--limit`**：Oxford3000 有 3545 词，会报缺 13328 条 brief 退出 2；必须 `--limit 200`。
+- **接口延迟波动**：单请求 13–113s 不等，并发 4–6 吞吐约 13–28s/张；拆两个进程各并发 4 可把总吞吐提到约 14s/张。`RemoteDisconnected` 是服务端断连，退避重试即可。
+- **`apply_patch` 锚点**：vocab-check 的 hunk 因锚点不匹配被整体拒绝（未改动），需按精确行重改。
+- **上游审核拦截**：`content_blocked` 不是限流，重试同一提示词无效；给被拦条目准备 `alt_scene_brief` 并在脚本里立即回退，才能补齐。
+
+## 140. 今日阅读：简报与探索目录（KN 自研，2026-12-30）
 
 **背景**：Sip 路线图 P5 的「今日简报与连接器」是 KN 尚未移植的一块；按用户 2026-12-30 的指示（不要把没做的停下，继续做），先把其中**不依赖登录态、不联网抓取**的部分落地：基于未读 RSS 与库内笔记的「今日阅读」简报 + 离线内置的订阅探索目录。社交连接器（登录态 / Cookie）、HN 精读与 Obsidian 本地库订阅仍留在 P5 待做。
 

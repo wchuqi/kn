@@ -23,6 +23,8 @@ import {
   vocabRate,
   vocabSelectBook,
   vocabSetSettings,
+  vocabSpeak,
+  vocabSpeakStop,
   vocabState,
   type AnkiExportResult,
   type AnkiFileImportResult,
@@ -30,6 +32,7 @@ import {
   type ImageConfig,
   type PresetImage,
   type PresetStats,
+  type SpeechInfo,
   type VocabCard,
   type VocabExample,
   type VocabImage,
@@ -94,12 +97,14 @@ function presetForExample(list: PresetImage[], en: string | null | undefined, se
  * 摸鱼隐藏机制：右上角的「—」按钮（或 Esc）立刻把窗口缩成 44×44 的小图标，
  * 看起来只是一枚普通的小圆点；点它恢复单词卡。标题栏的「更多 → 摸鱼背单词」
  * 随时重新打开它，进度不丢。
+ * 全屏（PLAN §137）：右上角「全屏」切到系统无边框全屏铺满当前桌面，配图随剩余空间放大；
+ * 再点「退出全屏」或按 Esc 还原进入前的窗口尺寸。
  */
 export default function VocabWindow() {
   const [snap, setSnap] = useState<VocabSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [showManager, setShowManager] = useState(false);
   const [busy, setBusy] = useState(false);
   // 真人例句（PLAN §118）：跟着当前卡走；只读 Rust 内存里的内嵌例句库，不联网。
@@ -128,6 +133,8 @@ export default function VocabWindow() {
   const [zoom, setZoom] = useState(false);
   const prefetchedRef = useRef<Set<string>>(new Set());
   const rootRef = useRef<HTMLDivElement>(null);
+  // 系统全屏切换是异步 IPC：切完一帧前不接第二次点击，避免连点把「进入 / 退出」抵消掉。
+  const fullscreenBusyRef = useRef(false);
   // 窗口 API（收起 / 展开 / 拖动 / 缩放）调用失败时的轻提示，不打断背词。
   const [windowNotice, setWindowNotice] = useState<string | null>(null);
 
@@ -230,11 +237,48 @@ export default function VocabWindow() {
     (b) => b.id === snap?.activeBook,
   );
 
-  // 切到下一张卡（或浏览到另一个词）时把答案翻回背面。
+  // 切到下一张卡（或浏览到另一个词）时只换当前键；释义常显，不需要再翻回背面。
   const currentKey = shown ? `${shown.book}:${shown.word}` : "";
+
+  // 单词发音（PLAN §136）：Windows 离线 SAPI，美式优先。切词 / 收起 / 关闭时打断上一词。
+  const [speechState, setSpeechState] = useState<
+    { key: string; status: "idle" } | { key: string; status: "speaking"; info: SpeechInfo } | { key: string; status: "error"; message: string }
+  >({ key: "", status: "idle" });
+  const speechRef = useRef<{ key: string; info: SpeechInfo } | null>(null);
+  const speechSeqRef = useRef(0);
+  const speakCurrent = () => {
+    if (!shown) return;
+    const word = shown.word;
+    const key = currentKey;
+    const accent = snap?.settings.speechAccent || "us";
+    const seq = ++speechSeqRef.current;
+    setSpeechState({ key, status: "speaking", info: speechRef.current?.info ?? { voice: "", lang: "", accent } });
+    void vocabSpeak(word, accent)
+      .then((info) => {
+        if (speechSeqRef.current !== seq) return;
+        speechRef.current = { key, info };
+        setSpeechState({ key, status: "speaking", info });
+      })
+      .catch((e) => {
+        if (speechSeqRef.current !== seq) return;
+        setSpeechState({ key, status: "error", message: String(e) });
+      });
+  };
+  // 切词 / 收起时打断当前朗读；别让上一个词的尾音盖到新词上。
   useEffect(() => {
-    setRevealed(false);
+    speechSeqRef.current += 1;
+    setSpeechState({ key: currentKey, status: "idle" });
+    void vocabSpeakStop().catch(() => undefined);
   }, [currentKey]);
+  useEffect(() => {
+    if (collapsed) void vocabSpeakStop().catch(() => undefined);
+  }, [collapsed]);
+  useEffect(
+    () => () => {
+      void vocabSpeakStop().catch(() => undefined);
+    },
+    [],
+  );
 
   // 切卡时把例句也收回第一条，并向后端要这个词的例句与预置配图（都只读本机内嵌数据）。
   const currentWordText = shown?.word ?? "";
@@ -375,6 +419,25 @@ export default function VocabWindow() {
   };
 
   const collapse = () => {
+    if (fullscreen) {
+      // 全屏里点「—」：先退出系统全屏再缩成 44×44 小图标；不把桌面尺寸记成原小窗尺寸。
+      setCollapsed(true);
+      setShowManager(false);
+      setZoom(false);
+      setWindowNotice(null);
+      fullscreenBusyRef.current = true;
+      void getCurrentWindow()
+        .setFullscreen(false)
+        .then(() => {
+          setFullscreen(false);
+          return applySize(DOT);
+        })
+        .catch(() => setWindowNotice("窗口接口调用失败"))
+        .finally(() => {
+          fullscreenBusyRef.current = false;
+        });
+      return;
+    }
     if (window.innerWidth >= 200 && window.innerHeight >= 300) {
       expandedSizeRef.current = { width: window.innerWidth, height: window.innerHeight };
     }
@@ -389,9 +452,45 @@ export default function VocabWindow() {
     void applySize(expandedSizeRef.current);
   };
 
+  /** 退出系统全屏：tao 会还原进入全屏前保存的窗口位置与尺寸，不覆盖用户手动调好的小窗尺寸。 */
+  const exitFullscreen = async () => {
+    if (fullscreenBusyRef.current) return;
+    fullscreenBusyRef.current = true;
+    try {
+      setWindowNotice(null);
+      await getCurrentWindow().setFullscreen(false);
+      setFullscreen(false);
+    } catch {
+      setWindowNotice("窗口接口调用失败");
+    } finally {
+      fullscreenBusyRef.current = false;
+    }
+  };
+
+  const toggleFullscreen = async () => {
+    if (fullscreen) {
+      await exitFullscreen();
+      return;
+    }
+    if (fullscreenBusyRef.current) return;
+    fullscreenBusyRef.current = true;
+    try {
+      setWindowNotice(null);
+      // 进全屏前记下用户手动调好的小窗尺寸：全屏里点「—」收起后再点小图标，恢复的是这个尺寸。
+      if (window.innerWidth >= 200 && window.innerHeight >= 300) {
+        expandedSizeRef.current = { width: window.innerWidth, height: window.innerHeight };
+      }
+      await getCurrentWindow().setFullscreen(true);
+      setFullscreen(true);
+    } catch {
+      setWindowNotice("窗口接口调用失败");
+    } finally {
+      fullscreenBusyRef.current = false;
+    }
+  };
+
   const rate = (grade: number) => {
     if (!shown || !snap || busy) return;
-    if (!revealed && grade !== 1) return;
     // 评分作用在当前显示的词上；评完回到学习队列队首。
     setBrowsing({ key: "", index: -1 });
     void run(() => vocabRate(shown.book, shown.word, grade)).catch(() => undefined);
@@ -421,6 +520,12 @@ export default function VocabWindow() {
         }
         return;
       }
+      // 全屏时 Esc 先退出全屏（还原小窗），不收起成小图标；管理面板开着也一样。
+      if (fullscreen && event.key === "Escape") {
+        event.preventDefault();
+        void exitFullscreen();
+        return;
+      }
       if (showManager) return;
       if (event.key === "Escape") {
         collapse();
@@ -435,8 +540,8 @@ export default function VocabWindow() {
         return;
       }
       if (event.key === " ") {
+        // 释义常显示，空格不再承担揭示作用；只拦掉滚动 / 触发聚焦按钮。
         event.preventDefault();
-        if (shown) setRevealed(true);
         return;
       }
       const grade = Number(event.key);
@@ -556,7 +661,7 @@ export default function VocabWindow() {
   };
 
   return (
-    <div className={`kn-vocab${error ? " has-error" : ""}`} ref={rootRef}>
+    <div className={`kn-vocab${error ? " has-error" : ""}${fullscreen ? " is-fullscreen" : ""}`} ref={rootRef}>
       <header className="kn-vocab-head" data-tauri-drag-region>
         <span className="kn-vocab-brand" data-tauri-drag-region>
           <Icon name="book" size={13} />
@@ -575,6 +680,18 @@ export default function VocabWindow() {
             }}
           >
             <Icon name="library" size={14} />
+          </button>
+          <button
+            type="button"
+            className={`kn-vocab-icon${fullscreen ? " is-on" : ""}`}
+            title={fullscreen ? "退出全屏（Esc）" : "全屏"}
+            aria-label={fullscreen ? "退出全屏" : "全屏"}
+            aria-pressed={fullscreen}
+            onClick={() => {
+              void toggleFullscreen();
+            }}
+          >
+            <Icon name={fullscreen ? "restore" : "maximize"} size={14} />
           </button>
           <button
             type="button"
@@ -619,6 +736,19 @@ export default function VocabWindow() {
                   {shown.ipa ? <span className="kn-vocab-ipa">/{shown.ipa}/</span> : null}
                   <button
                     type="button"
+                    className={`kn-vocab-step kn-vocab-speak${speechState.key === currentKey && speechState.status === "speaking" ? " is-speaking" : ""}`}
+                    aria-label="朗读单词"
+                    title={
+                      speechState.key === currentKey && speechState.status === "error"
+                        ? speechState.message
+                        : `朗读单词（Windows 离线 ${snap.settings.speechAccent === "uk" ? "英式" : "美式"}发音）`
+                    }
+                    onClick={speakCurrent}
+                  >
+                    <Icon name="volume" size={15} />
+                  </button>
+                  <button
+                    type="button"
                     className="kn-vocab-step"
                     aria-label="下一个单词"
                     title="下一个单词"
@@ -627,6 +757,11 @@ export default function VocabWindow() {
                     <Icon name="arrow-right" size={14} />
                   </button>
                 </div>
+                {speechState.key === currentKey && speechState.status === "error" ? (
+                  <div className="kn-vocab-speak-error" role="alert">
+                    {speechState.message}
+                  </div>
+                ) : null}
                 <div className={`kn-vocab-image${hasPreset && presetImg ? " is-preset" : ""}`} aria-label="单词配图">
                   {!presetReady ? (
                     <div className="kn-vocab-image-state is-loading">
@@ -822,29 +957,14 @@ export default function VocabWindow() {
                     </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className={`kn-vocab-meaning${revealed ? " is-open" : ""}`}
-                  onClick={() => setRevealed(true)}
-                  aria-label={revealed ? "释义" : "显示释义"}
-                  title={revealed ? undefined : "点击或按空格显示释义"}
-                >
-                  {revealed ? (
-                    <>
-                      {example?.sense ? (
-                        <span className="kn-vocab-meaning-sense">{shownSense}</span>
-                      ) : null}
-                      <span className="kn-vocab-meaning-full">
-                        {shown.meaning || "（这个词本没有释义）"}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="kn-vocab-meaning-hint">
-                      <Icon name="eye" size={13} />
-                      点击或空格显示释义
-                    </span>
-                  )}
-                </button>
+                <div className="kn-vocab-meaning" aria-label="释义">
+                  {example?.sense ? (
+                    <span className="kn-vocab-meaning-sense">{shownSense}</span>
+                  ) : null}
+                  <span className="kn-vocab-meaning-full">
+                    {shown.meaning || "（这个词本没有释义）"}
+                  </span>
+                </div>
                 <div className="kn-vocab-examples" aria-label="真人例句">
                   {examples.list === null ? (
                     <div className="kn-vocab-examples-state is-loading">正在读取例句…</div>
@@ -915,14 +1035,13 @@ export default function VocabWindow() {
             <div className="kn-vocab-grades">
               {[1, 2, 3, 4].map((grade) => {
                 const label = GRADE_LABEL[grade];
-                const gated = !revealed && grade !== 1;
                 return (
                   <button
                     key={grade}
                     type="button"
                     className={`kn-vocab-grade grade-${grade}`}
-                    disabled={busy || gated}
-                    title={gated ? "先显示释义，再选这个评分" : `${label.name}：下次约 ${label.hint}`}
+                    disabled={busy}
+                    title={`${label.name}：下次约 ${label.hint}`}
                     onClick={() => rate(grade)}
                   >
                     <span>{label.name}</span>
@@ -964,7 +1083,7 @@ export default function VocabWindow() {
           <span className="kn-vocab-lightbox-hint">点击任意处或按 Esc 关闭</span>
         </div>
       ) : null}
-      {!zoom ? (
+      {!zoom && !fullscreen ? (
         <div className="kn-vocab-resize" aria-hidden="true">
           {RESIZE_DIRS.map((direction) => (
             <div
@@ -1010,6 +1129,10 @@ function VocabManager({
   // 同步生词到 Anki（PLAN §122）：地址与牌组随设置保存，测试连接 / 同步时才访问本机 AnkiConnect。
   const [ankiUrl, setAnkiUrl] = useState(snap.settings.ankiUrl);
   const [ankiDeck, setAnkiDeck] = useState(snap.settings.ankiDeck);
+  // 单词发音口音（PLAN §136）：默认美式，可切英式；只影响本机 Windows 离线语音的优先选择。
+  const [speechAccent, setSpeechAccent] = useState(snap.settings.speechAccent || "us");
+  const [speechBusy, setSpeechBusy] = useState(false);
+  const [speechMessage, setSpeechMessage] = useState<string | null>(null);
   const [ankiBusy, setAnkiBusy] = useState(false);
   const [ankiMessage, setAnkiMessage] = useState<string | null>(null);
   const [ankiExportMessage, setAnkiExportMessage] = useState<AnkiExportResult | null>(null);
@@ -1185,6 +1308,21 @@ function VocabManager({
       onError(String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const saveSpeechAccent = async (accent: string) => {
+    setSpeechAccent(accent);
+    setSpeechBusy(true);
+    onError(null);
+    setSpeechMessage(null);
+    try {
+      onSnap(await vocabSetSettings(null, null, null, null, null, null, null, null, accent));
+      setSpeechMessage(accent === "uk" ? "已改为优先英式发音（en-GB）" : "已改为优先美式发音（en-US）");
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setSpeechBusy(false);
     }
   };
 
@@ -1429,6 +1567,33 @@ function VocabManager({
         <p className="kn-vocab-hint">
           评分后按 FSRS-6 计算稳定度与下次复习时间：重来 1 分钟 · 困难 6 分钟 · 良好 10 分钟 · 简单直接进复习。
         </p>
+      </section>
+
+      <section className="kn-vocab-section">
+        <h2>单词发音</h2>
+        <div className="kn-vocab-setting-row">
+          <label htmlFor="kn-vocab-speech-accent">口音</label>
+          <select
+            id="kn-vocab-speech-accent"
+            className="kn-vocab-input"
+            value={speechAccent}
+            disabled={speechBusy}
+            aria-label="单词发音口音"
+            onChange={(e) => void saveSpeechAccent(e.target.value)}
+          >
+            <option value="us">美式（en-US，优先 Zira）</option>
+            <option value="uk">英式（en-GB，回退）</option>
+          </select>
+        </div>
+        <p className="kn-vocab-hint">
+          用 Windows 自带离线语音朗读单词，不联网、不上传、不下载音频。默认优先美式语音（如 Microsoft Zira
+          Desktop），本机没有美式时自动回退到英式或任意英语语音。词卡上的喇叭按钮随时可以再听一次；切词或收起小窗会自动打断上一词。
+        </p>
+        {speechMessage ? (
+          <div className="kn-vocab-message" role="status">
+            {speechMessage}
+          </div>
+        ) : null}
       </section>
 
       <section className="kn-vocab-section">

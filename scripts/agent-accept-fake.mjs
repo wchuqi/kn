@@ -112,8 +112,9 @@ rl.on("line", (line) => {
         update: {
           sessionUpdate: "tool_call",
           toolCallId: "call-1",
-          title: "读文件",
+          title: "read",
           status: "pending",
+          rawInput: { file_path: "notes/示例.md", offset: 1, limit: 20 },
         },
       },
     });
@@ -125,8 +126,23 @@ rl.on("line", (line) => {
         update: {
           sessionUpdate: "tool_call_update",
           toolCallId: "call-1",
-          title: "读文件",
           status: "completed",
+          content: [{ type: "content", content: { type: "text", text: "第一行内容\n第二行内容" } }],
+        },
+      },
+    });
+    send({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "call-2",
+          title: "pwsh",
+          status: "completed",
+          rawInput: { description: "列目录", command: "Get-ChildItem" },
+          content: [{ type: "content", content: { type: "text", text: "a.md\nb.md" } }],
         },
       },
     });

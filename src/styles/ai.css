@@ -1095,26 +1095,256 @@
 
 .kn-agent-tools {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-direction: column;
+  gap: 2px;
   margin: 4px 0;
 }
 
+/* 工具调用行：对齐 DeepSeek Harness `ui-tool` 的 ToolRow + DisclosureRow。
+   - DisclosureRow.module.css：行高 24px、前导槽 16px（图标 14px，悬停换成折展箭头）、
+     `.row` 色 `label-tertiary`、hover 到 `label-secondary`（KN 用 muted → text）、
+     transition 100ms，prefers-reduced-motion 时关闭。
+   - ToolRow.module.css：标题 13/24、`flex: none`；2×2 分隔点 margin 0 8px；
+     摘要 FILL 单行省略（13/24）；error 摘要/OUT 用 error 色、stopped 用 warn 色。
+   - `.ioCard`：margin 4px 0 4px 4px、0.5px 边框、圆角（DSH 变量 --dsw-radius-lg
+     在 DSH 应用里是 16px，KN 取自己的圆角阶梯 10px 以免压过面板 12px 卡片）、
+     代码块底色（DSH `--dsw-alias-markdown-code-block` 是极浅的下浮表面，KN 用
+     `--kn-hover`）、2 列 gutter 网格 column-gap 14px；每段 12×16 内边距、最高
+     150px 独立滚动；OUT 错误文字 error 色。 */
 .kn-agent-tool {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kn-agent-tool-row {
+  flex: 1 1 auto;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  min-width: 0;
+  color: var(--kn-muted);
+  font-size: 13px;
+  line-height: 24px;
+  transition: color 100ms ease;
+}
+
+.kn-agent-tool-row[data-expandable] {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .kn-agent-tool-row:hover {
+    color: var(--kn-text);
+  }
+}
+
+.kn-agent-tool-leading {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid var(--kn-border);
-  border-radius: 5px;
-  background: var(--kn-hover);
-  color: var(--kn-muted);
-  font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  max-width: 100%;
+  justify-content: center;
+  margin-right: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+.kn-agent-tool-leading svg {
+  width: 14px;
+  height: 14px;
+}
+
+.kn-agent-tool-icon {
+  display: inline-flex;
+  opacity: 1;
+  transition: opacity 100ms ease;
+}
+
+.kn-agent-tool-chevron {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+@media (hover: hover) {
+  .kn-agent-tool-row[data-expandable]:hover .kn-agent-tool-icon {
+    opacity: 0;
+  }
+
+  .kn-agent-tool-row[data-expandable]:hover .kn-agent-tool-chevron {
+    opacity: 1;
+  }
+}
+
+.kn-agent-tool-content {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kn-agent-tool-title {
+  flex: none;
+  font-size: 13px;
+  line-height: 24px;
+  font-weight: 400;
+}
+
+.kn-agent-tool-sep {
+  flex: none;
+  width: 2px;
+  height: 2px;
+  margin: 0 8px;
+  border-radius: 1px;
+  background: var(--kn-muted);
+}
+
+.kn-agent-tool-summary {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
+  line-height: 24px;
+}
+
+.kn-agent-tool-summary.is-error {
+  color: var(--kn-danger);
+}
+
+.kn-agent-tool-summary.is-stopped {
+  color: #a86500;
+}
+
+html.dark .kn-agent-tool-summary.is-stopped {
+  color: #f2c14e;
+}
+
+.kn-agent-tool-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.kn-agent-tool-io {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 14px;
+  margin: 4px 0 4px 4px;
+  border: 0.5px solid var(--kn-border);
+  border-radius: 10px;
+  background: var(--kn-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.kn-agent-tool-io-section {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding: 12px 16px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.kn-agent-tool-io-section::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+
+.kn-agent-tool-io-section::-webkit-scrollbar-track {
+  margin: 6px 0;
+}
+
+.kn-agent-tool-io-label {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  color: var(--kn-muted);
+  user-select: none;
+}
+
+.kn-agent-tool-io-divider {
+  grid-column: 1 / -1;
+  height: 0.5px;
+  background: var(--kn-border);
+}
+
+.kn-agent-tool-io-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--kn-text);
+}
+
+.kn-agent-tool-io-text[data-error] {
+  color: var(--kn-danger);
+}
+
+.kn-agent-tool-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* 运行中：DSH 用 TextShimmer 的移动高光（1.5s、steps(48)，中性色扫过摘要文字）；
+   这里保留同样的可读性，只在摘要上叠一层低对比度扫光，reduced-motion 时不动。 */
+@media (prefers-reduced-motion: no-preference) {
+  .kn-agent-tool[data-state="running"] .kn-agent-tool-summary {
+    background-image: linear-gradient(
+      105deg,
+      currentColor 0%,
+      currentColor 40%,
+      color-mix(in srgb, currentColor 45%, transparent) 50%,
+      currentColor 60%,
+      currentColor 100%
+    );
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: kn-agent-tool-shimmer 1.5s steps(48, end) 0.3s infinite;
+  }
+}
+
+@keyframes kn-agent-tool-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+
+  66.6667%,
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kn-agent-tool-row,
+  .kn-agent-tool-icon,
+  .kn-agent-tool-chevron {
+    transition: none;
+  }
+}
+
+.kn-agent-tool:focus-visible .kn-agent-tool-row,
+.kn-agent-tool-row:focus-visible {
+  outline: none;
 }
 
 .kn-agent-typing {

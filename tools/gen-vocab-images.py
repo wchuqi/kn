@@ -37,14 +37,15 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VOCAB_DIR = os.path.join(ROOT, "src-tauri", "assets", "vocab")
 DEFAULT_DB = os.path.join(VOCAB_DIR, "images.db")
-DEFAULT_BASE_URL = "https://aixoras.com/v1"
-DEFAULT_MODEL = "gpt-image-2.6-sunburst"
+DEFAULT_BASE_URL = "https://ai01.teleapi.top/draw-api/v1"
+DEFAULT_MODEL = "xiadeng-image-1"
 DEFAULT_SIZE = "1*1"
 PROMPT_VERSION = "v5-scene"
 DEFAULT_BRIEFS = os.path.join(ROOT, "tools", "vocab-scene-briefs.json")
 THUMB_SIZE = 256
 THUMB_QUALITY = 78
-# 有的网关（Cloudflare 前置）会拒绝非浏览器 User-Agent（403 error code 1010），统一带浏览器 UA。
+# 有的网关（Cloudflare 前置）会拒绝非浏览器 User-Agent（403 error code 1010），统一带浏览器 UA；
+# 默认接口是用户指定的 teleapi 绘图接口（OpenAI 兼容，模型 xiadeng-image-1，最小尺寸 1*1）。
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 SCENE_HINTS = {
@@ -160,7 +161,12 @@ def load_examples():
 
 
 def load_briefs(path):
-    """读取逐图场景简述：数组 [{word, example_en, sense, scene_brief}] → {(word_key, example_en): (brief, sense)}。"""
+    """读取逐图场景简述：数组 [{word, example_en, sense, scene_brief, alt_scene_brief?}] →
+    {(word_key, example_en): (brief, sense, alt_brief)}。
+
+    alt_scene_brief 是可选的备选画面：个别提示词会被上游审核误拦（HTTP 502 content_blocked），
+    重试同一句没用，这时改用备选画面再请求一次，库内记录实际使用的 scene_brief / prompt。
+    """
     if not path or not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as fh:
@@ -170,8 +176,9 @@ def load_briefs(path):
         word = item.get("word") or ""
         en = item.get("example_en") or ""
         brief = " ".join((item.get("scene_brief") or "").split())
+        alt = " ".join((item.get("alt_scene_brief") or "").split())
         if word and en and brief:
-            out[(word_key(word), en)] = (brief[:900], item.get("sense") or "")
+            out[(word_key(word), en)] = (brief[:900], item.get("sense") or "", alt[:900])
     return out
 
 
@@ -290,6 +297,11 @@ class FatalError(Exception):
     pass
 
 
+class ContentBlockedError(Exception):
+    """上游审核拦截（HTTP 502 content_blocked）：重试同一句提示词没有意义，交给备选画面。"""
+    pass
+
+
 def call_api(base_url, model, size, key, prompt, timeout, max_retries, limiter, stats):
     url = base_url.rstrip("/") + "/images/generations"
     body = json.dumps({
@@ -330,6 +342,8 @@ def call_api(base_url, model, size, key, prompt, timeout, max_retries, limiter, 
             last_err = "HTTP %s %s" % (e.code, detail)
             if e.code in (401, 403):
                 raise FatalError("鉴权失败（%s），停止生成以免继续无效请求：%s" % (e.code, detail))
+            if "content_blocked" in detail:
+                raise ContentBlockedError(last_err)
             if e.code == 429 or 500 <= e.code < 600:
                 wait = [5, 15, 30][min(attempt, 2)] + random.uniform(0, 2)
                 print("  [retry %d/%d] %s，%.1fs 后重试" % (attempt + 1, max_retries, last_err, wait), flush=True)
@@ -380,6 +394,14 @@ def main():
     if not key and not args.dry_run:
         print("缺少环境变量 KN_VOCAB_IMAGE_KEY", file=sys.stderr)
         return 2
+    # 预置配图只使用用户指定的接口：一旦显式传了别家地址就拒绝，避免误用其他供应商。
+    expected_base = "https://ai01.teleapi.top/draw-api/v1"
+    if args.base_url.rstrip("/") != expected_base:
+        print("只允许使用接口 %s（当前 --base-url=%s）" % (expected_base, args.base_url), file=sys.stderr)
+        return 2
+    if args.model != DEFAULT_MODEL:
+        print("只允许使用模型 %s（当前 --model=%s）" % (DEFAULT_MODEL, args.model), file=sys.stderr)
+        return 2
 
     examples = load_examples()
     briefs = load_briefs(args.briefs)
@@ -421,13 +443,16 @@ def main():
                 continue
             brief_entry = briefs.get((word_key(word), en))
             scene_brief = brief_entry[0] if brief_entry else ""
+            alt_scene_brief = brief_entry[2] if brief_entry and len(brief_entry) > 2 else ""
             if not scene_brief:
                 missing_briefs.append((word, en))
             prompt = build_prompt(word, meaning, en, scene, sense, scene_brief)
+            alt_prompt = build_prompt(word, meaning, en, scene, sense, alt_scene_brief) if alt_scene_brief else ""
             tasks.append({
                 "word": word, "key": word_key(word), "meaning": meaning, "index": idx,
                 "en": en, "zh": zh, "source": source, "scene": scene, "by": by,
                 "sense": sense, "scene_brief": scene_brief, "prompt": prompt,
+                "alt_scene_brief": alt_scene_brief, "alt_prompt": alt_prompt,
             })
 
     print("词条 %d，待生成 %d 张，已存在跳过 %d 张，逐图场景简述 %d 条（缺 %d 条），并发 %d，最小间隔 %.1fs，库 %s" % (
@@ -454,8 +479,20 @@ def main():
         if fatal["err"]:
             return
         try:
-            raw = call_api(args.base_url, args.model, args.size, key, t["prompt"],
-                           args.timeout, args.max_retries, limiter, stats)
+            prompt_used = t["prompt"]
+            brief_used = t["scene_brief"]
+            try:
+                raw = call_api(args.base_url, args.model, args.size, key, prompt_used,
+                               args.timeout, args.max_retries, limiter, stats)
+            except ContentBlockedError as e:
+                if not t["alt_prompt"]:
+                    raise
+                print("  [fallback] %s #%d 原提示词被上游审核拦截（%s），改用备选场景" % (
+                    t["word"], t["index"], e), flush=True)
+                prompt_used = t["alt_prompt"]
+                brief_used = t["alt_scene_brief"]
+                raw = call_api(args.base_url, args.model, args.size, key, prompt_used,
+                               args.timeout, args.max_retries, limiter, stats)
             thumb = shrink_image(raw)
             with lock:
                 con.execute(
@@ -463,7 +500,7 @@ def main():
                     "example_zh, example_sense, scene, source, scene_brief, prompt, prompt_version, model, size, mime, "
                     "width, height, bytes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (t["key"], t["word"], args.book, t["meaning"], t["index"], t["en"], t["zh"], t["sense"],
-                     t["scene"], t["source"], t["scene_brief"], t["prompt"], PROMPT_VERSION, args.model, args.size,
+                     t["scene"], t["source"], brief_used, prompt_used, PROMPT_VERSION, args.model, args.size,
                      "image/jpeg", THUMB_SIZE, THUMB_SIZE, sqlite3.Binary(thumb), int(time.time() * 1000)))
                 con.commit()
                 stats["ok"] += 1
@@ -485,7 +522,9 @@ def main():
 
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('generated_at', ?)", (str(int(time.time() * 1000)),))
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('generator', ?)", ("tools/gen-vocab-images.py",))
-    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('model', ?)", (args.model,))
+    # meta.model 记库内图片实际使用的模型：库内可能是多个模型分批生成的，不能只看本次参数。
+    gen_models = [row[0] for row in con.execute("SELECT DISTINCT model FROM images ORDER BY model")]
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('model', ?)", (" + ".join(gen_models),))
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('size', ?)", (args.size,))
     con.commit()
     if args.prune_old_versions:

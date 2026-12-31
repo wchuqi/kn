@@ -1,4 +1,4 @@
-/* ── 今日阅读（PLAN §136）──
+/* ── 今日阅读（PLAN §140）──
    外壳沿用 `.kn-dialog` 的 10、按钮 / 输入 / 页签 6、卡片 / 条目 8；
    圆角只落在 ArcMD 允许的族里（见 scripts/geometry-accept.mjs RADIUS_FAMILY）。
    颜色全部走 App.css 的主题变量，浅色 / 深色 / 空间主题自动跟随。 */

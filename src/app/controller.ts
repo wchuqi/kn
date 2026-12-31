@@ -1918,7 +1918,7 @@ export function closeBooksDialog(): void {
   setState({ booksOpen: false });
 }
 
-/* ── 今日阅读（简报 + 探索目录，PLAN §136） ── */
+/* ── 今日阅读（简报 + 探索目录，PLAN §140） ── */
 
 /** 打开「今日阅读」对话框。 */
 export function openBriefingDialog(): void {
