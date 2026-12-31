@@ -3106,3 +3106,36 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - **接口延迟波动**：单请求 13–113s 不等，并发 4–6 吞吐约 13–28s/张；拆两个进程各并发 4 可把总吞吐提到约 14s/张。`RemoteDisconnected` 是服务端断连，退避重试即可。
 - **`apply_patch` 锚点**：vocab-check 的 hunk 因锚点不匹配被整体拒绝（未改动），需按精确行重改。
 - **上游审核拦截**：`content_blocked` 不是限流，重试同一提示词无效；给被拦条目准备 `alt_scene_brief` 并在脚本里立即回退，才能补齐。
+
+## 140. 今日阅读：简报与探索目录（KN 自研，2026-12-30）
+
+**背景**：Sip 路线图 P5 的「今日简报与连接器」是 KN 尚未移植的一块；按用户 2026-12-30 的指示（不要把没做的停下，继续做），先把其中**不依赖登录态、不联网抓取**的部分落地：基于未读 RSS 与库内笔记的「今日阅读」简报 + 离线内置的订阅探索目录。社交连接器（登录态 / Cookie）、HN 精读与 Obsidian 本地库订阅仍留在 P5 待做。
+
+**方案**：
+
+- **纯函数模块** `src/lib/briefing.ts`：本地日期键（按用户时区）、简报抬头、笔记标题 / 路径（`读报/今日阅读 YYYY-MM-DD.md`）、阅读分钟数（300 字/分钟向上取整）、未读筛选与排序（发布时间倒序、没有时间排最后、同时间按 id）、统计（订阅 / 未读 / 今日新到 / 今日修改 / 异常订阅）、状态行、最近笔记（排除 `读报/` 自身）、热门标签（篇数倒序、同数按标签）、条目元信息、以及 Markdown 渲染（frontmatter title / date / tags: [今日简报, 读报] + 摘要引用 + 未读精选（最多 10 条，超出的提示另有几条）+ 最近笔记 `[[双链]]`（最多 5 篇）+ 热门标签（最多 8 个）；链接文字转义方括号、带空格或括号的地址用 `<...>` 包住、非 http(s) 地址只写纯文本）。
+- **探索目录** `src/lib/feedDirectory.ts`：50 个离线内置订阅源，8 个分类（全部 50 / 技术与工程 12 / AI 与大模型 9 / 中文与写作 8 / 设计与产品 5 / 科学与思考 6 / 播客 6 / 效率与工具 4），字段 id / name / url / description / kind / category / tags；搜索按空白分词、全部命中（名称、主机、标签、分类名与描述，大小写不敏感）；订阅判断按归一 URL 与已有订阅比对（协议统一、主机小写、去末尾斜杠、保留查询串；`site` 类型还会比对 siteUrl）；「订阅」按钮文案 订阅 / 已订阅 / 订阅中…。目录本身是纯数据，不联网；只有点「订阅」才调 `reader_add_feed` 去抓取。
+- **对话框** `src/components/BriefingDialog.tsx`（`src/styles/briefing.css`）：标题栏「更多」菜单「今日阅读（简报 / 探索目录）…」打开；两页签：
+  - 今日简报：状态行（示例：未读 4 条 · 今日新到 3 条 · 今日修改 2 篇 · 订阅异常 1 个）、未读精选（每条可点「阅读」→ 关简报并打开阅读收件箱聚焦该条目）、最近笔记（点整条笔记 → 关简报并 `openFile`）、热门标签；按钮「刷新」「去探索目录」「存为笔记」。存为笔记：先 `pathExists` 再 `createDir` 建 `读报/` 目录，写 `读报/今日阅读 YYYY-MM-DD.md`（同一天再存覆盖，toast「已存为笔记：读报 / 今日阅读 …」并刷新文件树）。没有订阅时给空态与去探索目录入口。
+  - 探索目录：搜索框（aria-label=搜索目录）+ 分类 chips + 条目卡片（名称、主机、kind 标签、描述、订阅钮）；已订阅显示「已订阅」禁用；点「订阅」调 controller 的 `subscribeReaderUrl`（`cleanReaderUrl` → `readerState` 比对已有 → `readerAddFeed` → 返回状态与新增与否），toast「已订阅「标题」」或「「标题」已经在订阅列表里」，目录的已订阅集合立即用返回的新状态更新；页脚提示「共 N 个源 · 目录离线内置，点「订阅」才会联网抓取」。
+  - 对话框：`role="dialog"`、`aria-modal="true"`、`aria-labelledby="kn-briefing-title"`，Esc 与点遮罩关闭，关闭钮 aria-label=关闭今日阅读。
+- **接线**：store 新增 `briefingOpen`、`readerOpenItemId`；controller 新增 `openBriefingDialog` / `closeBriefingDialog` / `subscribeReaderUrl` 与 `window.__kn` 的 `openBriefingDialog` / `closeBriefingDialog` / `briefing.subscribe(url)`；`openReaderDialog(itemId?)` 带条目 id，`closeReaderDialog` 清掉它；TitleBar「更多」菜单加入口；App 挂载并引入样式。**不新增 Rust 命令、不新增依赖、不联网**（订阅复用 `reader_add_feed`，保存复用 `writeTextFile`）。
+
+**验收**（2026-12-31）：
+
+- `node scripts/briefing-check.mjs`：**90/90 通过**（纯计算：briefing.ts 全部纯函数、feedDirectory.ts 目录与搜索 / 订阅判定、接线与离线边界、样式圆角族与主题变量、文档状态；其中 PLAN 标题断言已改为 `/^## 140\.\s*今日阅读/m`，不再误匹配 main 的 §136）。
+- `node scripts/briefing-accept.mjs`：**53/53 通过**（内嵌 dist 的调试版 + 本机假订阅源）：更多菜单打开今日阅读、状态行、未读精选点阅读聚焦条目、最近笔记点打开、热门标签、存为笔记写 `读报/今日阅读 YYYY-MM-DD.md` 且内容为简报 Markdown、同日再存覆盖、重开仍显示「已存为笔记」条与「打开笔记」、探索目录搜索 / 分类 / 订阅、已订阅标记与 toast、Esc 关闭、重开持久化、0 外部请求、0 控制台错误（`KN_EXE=1` 连已启动的调试版）。目录里的 Hacker News 订阅在验收里由页面内 `window.fetch` 拦截 `POST http://ipc.localhost/reader_add_feed`，把 URL 换成本机 `/rss-hn` 替身源，再把 `reader_state` 响应里的订阅源 URL / 标题 / 站点地址与条目标题改写回外部源，因此不连外网；截图 `samples/reports/briefing-accept-briefing.png`、`briefing-accept-directory.png`。
+- `node scripts/reader-accept.mjs` **68/68**、`node scripts/geometry-accept.mjs` **109/109**、`pnpm exec tsc --noEmit` 0、`node scripts/space-check.mjs` **556/556**、`node tools/agents-check.mjs` **9/9**、`node scripts/ci-check.mjs` **40/40**、`node scripts/agent-check.mjs` **68/68**、`node scripts/vocab-check.mjs` **134/134**、`pnpm build` 0、`pnpm tauri build --debug --no-bundle` 0。
+
+**踩坑**：
+
+- **本地日期不能用 `toISOString().slice(0,10)`**：它以 UTC 为准，东八区晚上 8 点会把「今日」算成前一天；统一用 `localDateKey(ms)`（getFullYear / getMonth / getDate），今日新到、今日修改与简报文件名都走它。
+- **最近笔记会把自己算进去**：存过简报后再刷新，`读报/今日阅读 …` 是今天修改的最新笔记；`recentNotes` 必须排除 `读报/` 目录，否则简报里会出现指向自己的 `[[双链]]` 并挤掉真正最近改的笔记。
+- **Markdown 链接的方括号与空格**：条目标题里带 `[ ]` 会提前结束链接文字，地址带空格或括号会截断地址；渲染时转义文字里的方括号，含空格 / 括号 / 尖括号的地址用 `<...>` 包住，且只对 http(s) 地址用链接。
+- **topTags 的同数排序**：`AI` 与 `工具` 都是 5 篇时，用 `localeCompare` 在中文环境下顺序随 ICU 版本变；改用码点比较 `a.tag < b.tag` 稳定。同理 `recentNotes` 同时间按 rel 码点排序。
+- **worktree 里 `pnpm exec tsc` 会去装依赖**：node_modules 是指向主工作树的 Junction，pnpm 认定 hoist 目录不是真目录而报 `workspace hoist directory is not a real directory`；直接 `node node_modules\typescript\bin\tsc --noEmit` 即可。
+- **PowerShell 的 here-string 会吃掉反引号**：`Add-Content` 写含 `` ` `` 的 Markdown 时反引号被当转义符，`` `code` `` 会变成 `\code\`、`\n` 变成裸换行、`role` 的 r 被吃掉；文档正文一律走 `apply_patch`，不要用 PowerShell 字符串拼写反引号。
+- **验收里点目录「订阅」不能真连外网**：目录条目是真实 URL，直接点会走 Rust 的 `reader_add_feed` 联网；验收脚本在页面里包一层 `window.fetch`，只拦 `POST http://ipc.localhost/reader_add_feed`（Tauri 2.13 的 IPC 体是参数本身 `{vault,url}`，也兼容 `{payload:{...}}`），把 Hacker News 的 URL 换成本机 `/rss-hn` 替身源，再把 `reader_state` 响应里的 `feed.url` / `title` / `siteUrl` 与该 feedId 的条目标题改写回外部源。最初把 HN 重定向到已订阅的同一个 `/rss` 地址，Rust 去重后订阅列表不新增，验收因此失败；替身源必须用独立路径。响应 `content-type` 可能带 `; charset`，判断 JSON 前要 `split(";")[0]`。
+- **重开对话框要记得「今天已存过」**：`savedPath` 只在本次会话点「存为笔记」时设置，重开对话框会丢；`loadAll` 里用 `bridge.pathExists(briefingNotePath(vault, localDateKey(Date.now())))` 补回，重开仍显示「已存为笔记」条与「打开笔记」按钮。
+
+**版本与发布**（2026-12-31）：`package.json` / `src-tauri/tauri.conf.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` 版本号 0.6.0 → **0.7.0**，`scripts/ci-check.mjs` 的产物名与 README 版本断言、`README.md` 产物名同步为 `KN_0.7.0_x64-setup.exe`；分支 `feat/sip-p5-briefing` 合并 `origin/main`（02b212c）后提 PR，等 `windows-amd64` 绿灯 squash merge 到 `main`，由 `publish-release` 发布 `v0.7.0`。

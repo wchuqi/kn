@@ -15,6 +15,7 @@ import {
   openGitDialog,
   openReaderDialog,
   openBooksDialog,
+  openBriefingDialog,
   openVocabWindow,
   commitWorkspace,
   revealInExplorer,
@@ -334,6 +335,19 @@ export function TitleBar() {
               >
                 <Icon name="book" size={15} />
                 书架（电子书 / PDF）…
+              </button>
+              <button
+                type="button"
+                className="kn-menu-item"
+                role="menuitem"
+                disabled={!vault}
+                onClick={() => {
+                  setMoreOpen(false);
+                  openBriefingDialog();
+                }}
+              >
+                <Icon name="sun" size={15} />
+                今日阅读（简报 / 探索目录）…
               </button>
               <button
                 type="button"

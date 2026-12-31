@@ -128,6 +128,7 @@ export function ReaderDialog() {
 function ReaderPanel({ vault }: { vault: string }) {
   const existingTags = useStore((s) => s.tags);
   const clipSeed = useStore((s) => s.readerClipSeed);
+  const openItemId = useStore((s) => s.readerOpenItemId);
   const [state, setState] = useState<ReaderState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scope, setScope] = useState<string>("all");
@@ -155,6 +156,7 @@ function ReaderPanel({ vault }: { vault: string }) {
   const progressToken = useRef<string | null>(null);
   const feedInputRef = useRef<HTMLInputElement>(null);
   const seedSeq = useRef(0);
+  const focusItemRef = useRef<string | null>(null);
   const [selectionPop, setSelectionPop] = useState<SelectionPop | null>(null);
   const selectionPopRef = useRef<SelectionPop | null>(null);
   selectionPopRef.current = selectionPop;
@@ -477,6 +479,16 @@ function ReaderPanel({ vault }: { vault: string }) {
     void fetchClipUrl(clipSeed.url);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clipSeed?.seq]);
+
+  // 从今日简报点「阅读」进来：等条目列表加载后聚焦并打开指定条目（只做一次）。
+  useEffect(() => {
+    if (!openItemId || !state || focusItemRef.current === openItemId) return;
+    const target = state.items.find((item) => item.id === openItemId);
+    if (!target) return;
+    focusItemRef.current = openItemId;
+    void openItem(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openItemId, state]);
 
   const saveArticle = async () => {
     if (!article || busy) return;
