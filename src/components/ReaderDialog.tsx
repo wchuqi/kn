@@ -58,7 +58,11 @@ import {
   formatReaderDate,
   hasAudioEnclosure,
   hasTranscriptLink,
+  isLocalFeed,
   itemPreview,
+  LOCAL_VAULT_HINT,
+  localVaultAddedMessage,
+  localVaultPath,
   opmlImportMessage,
   parseClipTags,
   readerProgressLabel,
@@ -81,6 +85,7 @@ type ReaderBusy =
   | "save"
   | "import"
   | "export"
+  | "local"
   | "transcript"
   | null;
 
@@ -136,6 +141,7 @@ function ReaderPanel({ vault }: { vault: string }) {
   const [query, setQuery] = useState("");
   const [feedUrl, setFeedUrl] = useState("");
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [localVaultError, setLocalVaultError] = useState<string | null>(null);
   const [clipUrl, setClipUrl] = useState("");
   const [clipTags, setClipTags] = useState("");
   const [clipError, setClipError] = useState<string | null>(null);
@@ -313,6 +319,37 @@ function ReaderPanel({ vault }: { vault: string }) {
       toast(failed > 0 ? `刷新完成，${failed} 个订阅刷新失败` : "订阅已刷新");
     } catch (err) {
       setFeedError(errText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** 添加本地库订阅（Obsidian 库或任意 Markdown 文件夹；只读，不写回源笔记）。 */
+  const addLocalVault = async () => {
+    if (busy) return;
+    setLocalVaultError(null);
+    let picked: string | string[] | null = null;
+    try {
+      picked = await pickOpenPath({
+        multiple: false,
+        title: "选择本地 Markdown 库（Obsidian 库或普通文件夹）",
+      });
+    } catch (err) {
+      setLocalVaultError(errText(err));
+      return;
+    }
+    const path = Array.isArray(picked) ? picked[0] : picked;
+    if (!path) return;
+    setBusy("local");
+    try {
+      const beforeIds = new Set((state?.feeds ?? []).map((feed) => feed.id));
+      const next = await bridge.readerAddLocalVault(vault, path);
+      remember(next);
+      const added = next.feeds.find((feed) => !beforeIds.has(feed.id)) ?? next.feeds.find((feed) => isLocalFeed(feed) && localVaultPath(feed).toLowerCase() === path.toLowerCase());
+      const count = added ? next.items.filter((item) => item.feedId === added.id).length : 0;
+      toast(added ? localVaultAddedMessage(feedDisplayTitle(added), count) : "已添加本地库");
+    } catch (err) {
+      setLocalVaultError(errText(err));
     } finally {
       setBusy(null);
     }
@@ -1003,7 +1040,11 @@ function ReaderPanel({ vault }: { vault: string }) {
                         role="option"
                         aria-selected={scope === feed.id}
                         aria-label={`订阅 ${title}`}
-                        title={feed.error ? `${feed.url}\n${feed.error}` : feedTooltip(feed)}
+                        title={
+                          feed.error
+                            ? `${isLocalFeed(feed) ? localVaultPath(feed) || feed.url : feed.url}\n${feed.error}`
+                            : feedTooltip(feed)
+                        }
                         onClick={() => {
                           setScope(feed.id);
                         }}
@@ -1074,6 +1115,27 @@ function ReaderPanel({ vault }: { vault: string }) {
               >
                 {busy === "export" ? "导出中…" : "导出 OPML"}
               </button>
+            </div>
+
+            <div className="kn-reader-local">
+              <button
+                type="button"
+                className="kn-btn kn-reader-local-add"
+                aria-label="添加本地库"
+                disabled={busy !== null}
+                onClick={() => void addLocalVault()}
+              >
+                {busy === "local" ? "读取中…" : "添加本地库…"}
+              </button>
+              <p className="kn-reader-side-hint kn-reader-local-hint">{LOCAL_VAULT_HINT}</p>
+              {localVaultError && (
+                <p
+                  className="kn-dialog-error kn-reader-form-error kn-reader-local-error"
+                  role="alert"
+                >
+                  {localVaultError}
+                </p>
+              )}
             </div>
 
             <form className="kn-reader-clip" onSubmit={clipArticle}>
@@ -1299,7 +1361,7 @@ function ReaderPanel({ vault }: { vault: string }) {
                         {selectedItem.read ? "标为未读" : "标为已读"}
                       </button>
                     )}
-                    {article.url && (
+                    {article.url && !article.url.startsWith("obsidian://") && (
                       <button
                         type="button"
                         className="kn-btn kn-reader-open-origin"

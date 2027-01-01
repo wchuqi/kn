@@ -597,6 +597,11 @@ export function readerAddFeed(vault: string, url: string): Promise<ReaderState> 
   return invoke<ReaderState>("reader_add_feed", { vault, url });
 }
 
+/** 把本地 Markdown 库（Obsidian 库或普通文件夹）登记为只读订阅源并扫描一次（PLAN §142）。 */
+export function readerAddLocalVault(vault: string, path: string): Promise<ReaderState> {
+  return invoke<ReaderState>("reader_add_local_vault", { vault, path });
+}
+
 /** 不给 feedId 就刷新全部订阅。 */
 export function readerRefreshFeeds(vault: string, feedId?: string | null): Promise<ReaderState> {
   return invoke<ReaderState>("reader_refresh_feeds", { vault, feedId: feedId ?? null });

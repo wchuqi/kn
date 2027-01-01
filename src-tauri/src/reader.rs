@@ -199,6 +199,8 @@ struct ParsedItem {
     audio_duration: Option<u32>,
     transcript_url: Option<String>,
     transcript_type: Option<String>,
+    /// 笔记 frontmatter 的 `sip_read`（本地库订阅）；普通订阅为 None，沿用已有已读状态。
+    read: Option<bool>,
 }
 
 impl ParsedItem {
@@ -275,6 +277,29 @@ fn feed_id_for(url: &str) -> String {
     format!("feed-{}", fnv1a_hex(url))
 }
 
+/// 本地库订阅源（PLAN §142）：id 以 `local-` 开头、url 是 `obsidian://open?path=<库路径>`；
+/// 刷新时重扫本地文件夹，不联网，也不写回源笔记。
+/// 路径归一：去首尾空白与尾部斜杠、转小写后再比较，避免大小写或斜杠差异重复登记同一目录。
+fn normalize_local_path(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches(['\\', '/']);
+    if trimmed.chars().count() == 2 && trimmed.as_bytes().get(1) == Some(&b':') {
+        return format!("{trimmed}\\");
+    }
+    trimmed.to_lowercase()
+}
+
+fn local_feed_id(path: &str) -> String {
+    format!("local-{}", fnv1a_hex(&normalize_local_path(path)))
+}
+
+fn local_feed_url(path: &str) -> String {
+    format!("obsidian://open?path={}", percent_encode(path))
+}
+
+pub fn is_local_feed(feed: &ReaderFeed) -> bool {
+    feed.id.starts_with("local-") || feed.url.starts_with("obsidian://")
+}
+
 /// 只接受 http / https；空串、相对地址、`file:` 之类都拒绝。
 pub fn validate_url(raw: &str) -> Result<reqwest::Url, String> {
     let trimmed = raw.trim();
@@ -286,6 +311,19 @@ pub fn validate_url(raw: &str) -> Result<reqwest::Url, String> {
         "http" | "https" => Ok(url),
         _ => Err("只支持 http:// 或 https:// 链接".to_string()),
     }
+}
+
+/// 本地库订阅源地址里的路径参数：保留 `/`、`:` 与字母数字，其余按 UTF-8 字节转 %XX。
+fn percent_encode(raw: &str) -> String {
+    let mut out = String::new();
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 fn fetch_error(err: reqwest::Error) -> String {
@@ -405,6 +443,87 @@ fn html_to_markdown(html: &str) -> String {
     });
     let markdown = CONVERTER.convert(html).unwrap_or_else(|_| html_to_text(html));
     tidy_markdown(&markdown)
+}
+
+/// 本地库 Markdown 摘要：跳空行 / 标题 / 图片 / 代码围栏 / frontmatter / HTML 注释，
+/// 去掉链接图片、行内图片、wiki 嵌入与强调符号，压成一行取前 max_chars 字符。
+/// 直接移植 Sip `obsidian_source.rs:600-647 summarize_markdown`（自用授权，见 third_party/sip/README.md）。
+fn summarize_markdown(md: &str, max_chars: usize) -> String {
+    static RE_LINKED_IMG: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)").unwrap());
+    static RE_INLINE_IMG: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\([^)]+\)").unwrap());
+    static RE_WIKI_EMBED: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"!\[\[[^\]]+\]\]").unwrap());
+
+    let mut out = String::new();
+    for line in md.lines() {
+        let t = line.trim();
+        if t.is_empty()
+            || t.starts_with('#')
+            || t.starts_with("![")
+            || t.starts_with("```")
+            || t.starts_with("---")
+            || t.starts_with("<!--")
+        {
+            continue;
+        }
+        let s1 = RE_LINKED_IMG.replace_all(t, "");
+        let s2 = RE_INLINE_IMG.replace_all(&s1, "");
+        let s3 = RE_WIKI_EMBED.replace_all(&s2, "");
+        let stripped = s3.trim();
+        if stripped.is_empty() {
+            continue;
+        }
+        let clean = stripped
+            .replace("==", "")
+            .replace("**", "")
+            .replace("__", "")
+            .replace("[[", "")
+            .replace("]]", "");
+        let clean_trimmed = clean.trim_start_matches(['>', '-', '*', ' ']).trim();
+        if clean_trimmed.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(clean_trimmed);
+        if out.chars().count() >= max_chars {
+            break;
+        }
+    }
+    let trimmed: String = out.chars().take(max_chars).collect();
+    trimmed.trim().to_string()
+}
+
+/// 笔记 frontmatter 里 `date` / `created` 到毫秒：RFC3339、`YYYY-MM-DD HH:MM:SS`、
+/// `YYYY-MM-DD HH:MM`、前 10 位 `YYYY-MM-DD`；只有日期且与原文件 mtime 差 ≤ 36 小时时
+/// 保留 mtime（同一天剪藏的笔记按秒排），否则用当天 UTC 中午；解析失败回退 mtime。
+/// 直接移植 Sip `obsidian_source.rs:649-674 parse_date_ts_secs`（自用授权，见 third_party/sip/README.md）。
+fn parse_date_ms(raw: Option<&str>, fallback_ms: i64) -> i64 {
+    let Some(text) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return fallback_ms;
+    };
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(text) {
+        return dt.timestamp_millis();
+    }
+    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(text, fmt) {
+            return ndt.and_utc().timestamp_millis();
+        }
+    }
+    let day: String = text.chars().take(10).collect();
+    if let Ok(nd) = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d") {
+        if let Some(noon) = nd.and_hms_opt(12, 0, 0) {
+            let noon_ms = noon.and_utc().timestamp_millis();
+            if (fallback_ms - noon_ms).abs() <= 36 * 3600 * 1000 {
+                return fallback_ms;
+            }
+            return noon_ms;
+        }
+    }
+    fallback_ms
 }
 
 /// 去掉多余空行（连续 3 个以上换行压成 2 个），保留代码块内容。
@@ -693,6 +812,7 @@ fn parse_feed_xml(xml: &str) -> Result<ParsedFeed, String> {
                         audio_duration: None,
                         transcript_url: None,
                         transcript_type: None,
+                        read: None,
                     }
                     .with_enclosures(audio, transcript),
                 );
@@ -750,6 +870,7 @@ fn parse_feed_xml(xml: &str) -> Result<ParsedFeed, String> {
                         audio_duration: None,
                         transcript_url: None,
                         transcript_type: None,
+                        read: None,
                     }
                     .with_enclosures(audio, None),
                 );
@@ -813,6 +934,7 @@ fn parse_feed_xml(xml: &str) -> Result<ParsedFeed, String> {
                     audio_duration: None,
                     transcript_url: None,
                     transcript_type: None,
+                    read: None,
                 });
             }
             Ok(ParsedFeed { title, site_url, description, icon_url, items })
@@ -1014,6 +1136,7 @@ fn parse_json_feed(json_text: &str, fallback_title: &str) -> Result<ParsedFeed, 
                 audio_duration,
                 transcript_url,
                 transcript_type,
+                read: None,
             });
         }
     }
@@ -1472,12 +1595,12 @@ fn merge_feed_items(state: &mut ReaderState, feed_id: &str, items: Vec<ParsedIte
             } else {
                 parsed.content
             },
-            read: existing.map(|item| item.read).unwrap_or(false),
             audio_url: parsed.audio_url,
             audio_type: parsed.audio_type,
             audio_duration: parsed.audio_duration,
             transcript_url: parsed.transcript_url,
             transcript_type: parsed.transcript_type,
+            read: parsed.read.unwrap_or_else(|| existing.as_ref().map(|item| item.read).unwrap_or(false)),
         });
     }
     next.sort_by(|a, b| {
@@ -1493,6 +1616,333 @@ fn merge_feed_items(state: &mut ReaderState, feed_id: &str, items: Vec<ParsedIte
             .unwrap_or(i64::MIN)
             .cmp(&a.published_ms.unwrap_or(i64::MIN))
     });
+}
+
+/* ── 本地库订阅（Obsidian 库 / 任意 Markdown 文件夹，只读；PLAN §142） ───── */
+
+/// 单个本地库订阅源最多收录的 Markdown 文件数；一个文件夹里文件太多时截断，避免一次读爆内存。
+const MAX_LOCAL_FILES: usize = 1000;
+/// 递归扫描的最大目录深度。
+const MAX_LOCAL_DEPTH: usize = 16;
+/// 本地库扫描跳过的目录名（隐藏目录另外按 `.` 开头跳过）。
+const LOCAL_SKIP_DIRS: &[&str] = &["node_modules", "target", "dist", "build", "coverage", "vendor", "trash"];
+
+#[derive(Default, Debug)]
+struct LocalFrontmatter {
+    title: Option<String>,
+    author: Option<String>,
+    source_url: Option<String>,
+    published: Option<String>,
+    sort_date: Option<String>,
+    tags: Vec<String>,
+    read: Option<bool>,
+}
+
+fn unquote_yaml(raw: &str) -> String {
+    let text = raw.trim();
+    let unquoted = if text.len() >= 2
+        && ((text.starts_with('"') && text.ends_with('"'))
+            || (text.starts_with('\'') && text.ends_with('\'')))
+    {
+        &text[1..text.len() - 1]
+    } else {
+        text
+    };
+    unquoted.replace("\\\"", "\"")
+}
+
+fn parse_yaml_list_inline(val: &str) -> Vec<String> {
+    let text = val.trim();
+    let inner = text
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(text);
+    inner
+        .split(',')
+        .map(|item| unquote_yaml(item).trim_start_matches('#').trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+/// 拆出笔记开头的 YAML frontmatter：返回 `(frontmatter 文本, 正文)`；没有闭合的 `---` 就整体当正文。
+/// 对应 Sip `obsidian_source.rs:322-339 split_frontmatter`（自用授权，见 third_party/sip/README.md）。
+fn split_local_frontmatter(raw: &str) -> (Option<String>, String) {
+    let text = raw
+        .strip_prefix('\u{feff}')
+        .unwrap_or(raw)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    if !text.starts_with("---\n") {
+        return (None, text);
+    }
+    let Some(rel_end) = text[4..].find("\n---") else {
+        return (None, text);
+    };
+    let end = 4 + rel_end;
+    let after = &text[end + 4..];
+    let body = if let Some(rest) = after.strip_prefix('\n') {
+        rest.to_string()
+    } else if after.is_empty() {
+        String::new()
+    } else {
+        return (None, text);
+    };
+    (Some(text[4..end].to_string()), body)
+}
+
+/// 解析 Obsidian 笔记常用的 frontmatter 字段：标题、作者、原文地址、日期、标签、已读标记。
+/// 对应 Sip `obsidian_source.rs:370-483 parse_frontmatter` 的 KN 精简版（自用授权）。
+fn parse_local_frontmatter(yaml: &str) -> LocalFrontmatter {
+    let mut fm = LocalFrontmatter::default();
+    let mut active_list: Option<&'static str> = None;
+    for raw_line in yaml.lines() {
+        let line = raw_line.trim_end();
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if (line.starts_with("  - ") || line.starts_with("- ") || line.starts_with("\t- "))
+            && active_list.is_some()
+        {
+            let item = unquote_yaml(trimmed.trim_start_matches('-').trim())
+                .trim_start_matches('#')
+                .trim()
+                .to_string();
+            if !item.is_empty() && active_list == Some("tags") {
+                fm.tags.push(item);
+            }
+            continue;
+        }
+        active_list = None;
+        let Some((k, v)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = k.trim().to_ascii_lowercase();
+        let val = v.trim();
+        match key.as_str() {
+            "title" => {
+                let s = unquote_yaml(val);
+                if !s.is_empty() {
+                    fm.title = Some(s);
+                }
+            }
+            "author" | "authors" | "creator" => {
+                let s = unquote_yaml(val).replace("[[", "").replace("]]", "");
+                if !s.is_empty() {
+                    fm.author = Some(s);
+                }
+            }
+            "source" | "url" | "source_url" | "link" | "site" => {
+                let s = unquote_yaml(val);
+                if (s.starts_with("http://") || s.starts_with("https://")) && fm.source_url.is_none() {
+                    fm.source_url = Some(s);
+                }
+            }
+            "created" | "saved_date" => {
+                let s = unquote_yaml(val);
+                if !s.is_empty() && fm.sort_date.is_none() {
+                    fm.sort_date = Some(s);
+                }
+            }
+            "published" | "date" => {
+                let s = unquote_yaml(val);
+                if !s.is_empty() && fm.published.is_none() {
+                    fm.published = Some(s);
+                }
+            }
+            "tags" | "tag" => {
+                if val.is_empty() {
+                    active_list = Some("tags");
+                } else {
+                    fm.tags.extend(parse_yaml_list_inline(val));
+                }
+            }
+            "sip_read" => {
+                let s = unquote_yaml(val).to_ascii_lowercase();
+                if s == "true" || s == "1" {
+                    fm.read = Some(true);
+                } else if s == "false" || s == "0" {
+                    fm.read = Some(false);
+                }
+            }
+            _ => {}
+        }
+    }
+    fm
+}
+
+fn strip_inline_highlights(body: &str) -> String {
+    static RE_INLINE_HL: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?i)==([^\n=]{1,2000}?)==|<mark(?:\s[^>]*)?>([^<]{1,2000})</mark>").unwrap()
+    });
+    RE_INLINE_HL
+        .replace_all(body, |caps: &regex::Captures| format!("{}{}", caps.get(1).map(|m| m.as_str()).unwrap_or(""), caps.get(2).map(|m| m.as_str()).unwrap_or("")))
+        .into_owned()
+}
+
+fn collect_local_md_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > MAX_LOCAL_DEPTH || out.len() >= MAX_LOCAL_FILES {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|e| e.path())).collect();
+    paths.sort();
+    for path in paths {
+        if out.len() >= MAX_LOCAL_FILES {
+            return;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() {
+            if LOCAL_SKIP_DIRS.iter().any(|skip| name.eq_ignore_ascii_case(skip)) {
+                continue;
+            }
+            collect_local_md_files(&path, depth + 1, out);
+        } else if meta.is_file()
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        {
+            out.push(path);
+        }
+    }
+}
+
+/// 一条本地笔记转成订阅条目：标题取 frontmatter 或首个 `# ` 标题或文件名；正文去掉与标题重复的首个标题行；
+/// 没有 frontmatter 原文地址时用 `obsidian://open?path=<绝对路径>`；标签与 `sip_read` 从 frontmatter 读取。
+fn local_item_from_file(root: &Path, path: &Path, mtime_ms: i64) -> Option<ParsedItem> {
+    let raw = fs::read_to_string(path).ok()?;
+    let (fm_text, body_raw) = split_local_frontmatter(&raw);
+    let fm = fm_text.as_deref().map(parse_local_frontmatter).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("未命名笔记")
+        .to_string();
+    let heading = body_raw
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("# ").map(|s| s.trim().to_string()))
+        .filter(|s| !s.is_empty());
+    let title = fm.title.clone().or(heading).unwrap_or_else(|| stem.clone());
+    let abs = path.to_string_lossy().to_string();
+    let link = fm
+        .source_url
+        .clone()
+        .unwrap_or_else(|| format!("obsidian://open?path={}", percent_encode(&abs)));
+    let rel = path
+        .strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| abs.clone());
+    let sort_date = fm.sort_date.as_deref().or(fm.published.as_deref());
+    let published_ms = parse_date_ms(sort_date, mtime_ms);
+    let summary = summarize_markdown(&strip_inline_highlights(&body_raw), 220);
+    let clean_body = strip_inline_highlights(&body_raw);
+    // 如果正文首个非空行就是 `# 标题`，去掉它（与 Sip `obsidian_source.rs:860-865` 一致）。
+    let trimmed_start = clean_body.trim_start();
+    let content = match trimmed_start.split_once('\n') {
+        Some((line, rest))
+            if line.trim().strip_prefix("# ").map(str::trim) == Some(title.as_str()) =>
+        {
+            rest.trim_start().to_string()
+        }
+        _ => trimmed_start.to_string(),
+    };
+    let rel_slash = rel.replace('\\', "/");
+    let component_key = if clean_body.trim().is_empty() { format!("empty\n{rel_slash}") } else { rel_slash.clone() };
+    Some(ParsedItem {
+        id: fnv1a_hex(&component_key),
+        title,
+        link,
+        author: fm.author,
+        published: fm.published,
+        published_ms: Some(published_ms),
+        summary,
+        content: truncate_chars(&content, MAX_STORED_CONTENT_CHARS),
+        audio_url: None,
+        audio_type: None,
+        audio_duration: None,
+        transcript_url: None,
+        transcript_type: None,
+        read: fm.read,
+    })
+}
+
+/// 扫描一个本地 Markdown 目录（只读）：返回订阅源元信息与按时间倒序的条目。
+fn scan_local_feed(path: &str) -> Result<ParsedFeed, String> {
+    let root = Path::new(path);
+    if !root.is_dir() {
+        return Err(format!("本地库目录不存在或不是文件夹：{path}"));
+    }
+    let mut files = Vec::new();
+    collect_local_md_files(root, 0, &mut files);
+    let mut items = Vec::new();
+    for file in files {
+        let mtime_ms = fs::metadata(&file)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        if let Some(item) = local_item_from_file(root, &file, mtime_ms) {
+            items.push(item);
+        }
+    }
+    items.sort_by(|a, b| {
+        b.published_ms
+            .unwrap_or(i64::MIN)
+            .cmp(&a.published_ms.unwrap_or(i64::MIN))
+    });
+    items.truncate(MAX_ITEMS_PER_FEED);
+    let name = root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("本地库")
+        .to_string();
+    Ok(ParsedFeed {
+        title: name.clone(),
+        site_url: None,
+        description: format!("本地库「{name}」（只读，不写回源笔记）"),
+        icon_url: None,
+        items,
+    })
+}
+
+/// 从本地库订阅源的 url（`obsidian://open?path=<编码路径>`）还原文件夹路径。
+fn local_feed_path(feed_url: &str) -> Option<String> {
+    let rest = feed_url.strip_prefix("obsidian://open?path=")?;
+    let rest = rest.split('&').next().unwrap_or(rest);
+    Some(percent_decode(rest))
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /* ── 正文抽取 ───────────────────────────────────────────── */
@@ -2348,6 +2798,52 @@ pub async fn reader_state(vault: String) -> Result<ReaderState, String> {
     Ok(read_state(&vault))
 }
 
+/// 在库里登记一个本地 Markdown 库（Obsidian 库或普通文件夹）为只读订阅源并立即扫描一次。
+/// 对应 Sip `obsidian_source.rs` 的本地库索引器（自用授权，见 third_party/sip/README.md）；
+/// 不写回源笔记、不联网，刷新时由 `reader_refresh_feeds` 重扫。
+#[tauri::command]
+pub async fn reader_add_local_vault(vault: String, path: String) -> Result<ReaderState, String> {
+    let cleaned = path.trim().trim_end_matches(['\\', '/']).to_string();
+    if cleaned.is_empty() {
+        return Err("请选择要添加的本地库文件夹".to_string());
+    }
+    if !Path::new(&cleaned).is_dir() {
+        return Err(format!("本地库目录不存在或不是文件夹：{cleaned}"));
+    }
+    let parsed = scan_local_feed(&cleaned)?;
+    let feed_id = local_feed_id(&cleaned);
+    let feed_url = local_feed_url(&cleaned);
+    let _guard = READER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = read_state(&vault);
+    let now = now_iso();
+    if let Some(feed) = state.feeds.iter_mut().find(|feed| feed.id == feed_id) {
+        feed.url = feed_url;
+        feed.title = parsed.title.clone();
+        feed.site_url = None;
+        feed.description = parsed.description.clone();
+        feed.icon_url = None;
+        feed.fetched_at = Some(now);
+        feed.error = None;
+    } else {
+        state.feeds.push(ReaderFeed {
+            id: feed_id.clone(),
+            url: feed_url,
+            title: parsed.title.clone(),
+            site_url: None,
+            added_at: now.clone(),
+            fetched_at: Some(now),
+            error: None,
+            group_name: String::new(),
+            description: parsed.description.clone(),
+            icon_url: None,
+            icon_path: None,
+        });
+    }
+    merge_feed_items(&mut state, &feed_id, parsed.items);
+    write_state(&vault, &state)?;
+    Ok(state)
+}
+
 #[tauri::command]
 pub async fn reader_add_feed(vault: String, url: String) -> Result<ReaderState, String> {
     let normalized = validate_url(&url)?.to_string();
@@ -2408,7 +2904,16 @@ pub async fn reader_refresh_feeds(
         return Ok(snapshot);
     }
     let mut results: Vec<(String, Result<(String, ParsedFeed, Option<String>), String>)> = Vec::new();
+    // 本地库订阅源刷新：不联网，重扫本地文件夹；元信息只更新标题 / 描述 / 时间。
+    let mut local_results: HashMap<String, Result<ParsedFeed, String>> = HashMap::new();
     for feed in &targets {
+        if is_local_feed(feed) {
+            let result = local_feed_path(&feed.url)
+                .ok_or_else(|| "本地库订阅源地址无法解析".to_string())
+                .and_then(|path| scan_local_feed(&path));
+            local_results.insert(feed.id.clone(), result);
+            continue;
+        }
         let result = match fetch_feed(&feed.url).await {
             Ok((feed_url, parsed)) => {
                 let candidates = feed_icon_candidates(parsed.icon_url.as_deref(), parsed.site_url.as_deref(), &feed_url);
@@ -2422,6 +2927,26 @@ pub async fn reader_refresh_feeds(
     let _guard = READER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut state = read_state(&vault);
     let now = now_iso();
+    for (id, result) in local_results {
+        match result {
+            Ok(parsed) => {
+                if let Some(found) = state.feeds.iter_mut().find(|f| f.id == id) {
+                    found.title = parsed.title.clone();
+                    found.site_url = None;
+                    found.description = parsed.description.clone();
+                    found.fetched_at = Some(now.clone());
+                    found.error = None;
+                }
+                merge_feed_items(&mut state, &id, parsed.items);
+            }
+            Err(err) => {
+                if let Some(found) = state.feeds.iter_mut().find(|f| f.id == id) {
+                    found.error = Some(err);
+                    found.fetched_at = Some(now.clone());
+                }
+            }
+        }
+    }
     for (id, result) in results {
         match result {
             Ok((feed_url, parsed, icon_path)) => {
@@ -2547,6 +3072,9 @@ pub async fn reader_article_for_item(
         images_failed: 0,
     };
     if item.content.chars().count() < 200 {
+        if item.link.starts_with("obsidian://") {
+            return Ok(article);
+        }
         if item.link.trim().is_empty() {
             return Err("这条订阅没有原文链接，也没有自带正文".to_string());
         }
@@ -3129,6 +3657,68 @@ mod tests {
 
         // 空文本拒绝保存。
         assert!(save_snippet_to_vault(&vault, "   \n ", &[]).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_frontmatter_and_summary() {
+        let (fm, body) = split_local_frontmatter("---\ntitle: 我的标题\ntags: [读书, 笔记]\npublished: 2025-03-04\nsip_read: true\n---\n# 正文标题\n\n第一段 **加粗** 文字。\n");
+        assert!(fm.is_some());
+        let parsed = parse_local_frontmatter(fm.as_deref().unwrap());
+        assert_eq!(parsed.title.as_deref(), Some("我的标题"));
+        assert_eq!(parsed.tags, vec!["读书".to_string(), "笔记".to_string()]);
+        assert_eq!(parsed.read, Some(true));
+        assert_eq!(parsed.published.as_deref(), Some("2025-03-04"));
+        assert!(body.contains("第一段 **加粗** 文字。"));
+        // 没有闭合的 `---` 时整体当正文。
+        let (plain_fm, plain_body) = split_local_frontmatter("# 只是正文\n内容\n");
+        assert!(plain_fm.is_none());
+        assert!(plain_body.contains("# 只是正文"));
+        // 摘要：跳标题 / 图片 / 围栏，去链接图片与 wiki 嵌入。
+        let summary = summarize_markdown(
+            "# 标题\n\n![图片](a.png)\n[![封面](c.png)](link)\n![[嵌入.png]]\n正文 **重点** [[双链]] 在这里。\n",
+            64,
+        );
+        assert_eq!(summary, "正文 重点 双链 在这里。");
+        // 日期：带时分秒按 UTC；只有日期且贴近 mtime 时保留 mtime。
+        assert_eq!(parse_date_ms(Some("2025-03-04 08:30:00"), 0), 1_741_077_000_000);
+        let mtime = 1_741_060_000_000;
+        assert_eq!(parse_date_ms(Some("2025-03-04"), mtime), mtime);
+    }
+
+    #[test]
+    fn scans_local_vault_as_readonly_feed() {
+        let dir = std::env::temp_dir().join(format!("kn-reader-obsidian-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let vault = dir.join("vault");
+        fs::create_dir_all(vault.join("子目录")).unwrap();
+        fs::create_dir_all(vault.join(".obsidian")).unwrap();
+        fs::write(
+            vault.join("第一篇.md"),
+            "---\ntitle: 第一篇标题\ntags: [读书]\n---\n# 第一篇标题\n\n这是本地库的第一篇正文，足够长以便作为摘要预览展示。\n",
+        )
+        .unwrap();
+        fs::write(
+            vault.join("子目录").join("第二篇.md"),
+            "# 第二篇\n\n没有 frontmatter 的笔记，标题取首个标题行。\n",
+        )
+        .unwrap();
+        fs::write(vault.join(".obsidian").join("app.json"), "{}").unwrap();
+        fs::write(vault.join("忽略.txt"), "not markdown").unwrap();
+
+        let feed = scan_local_feed(&vault.to_string_lossy()).unwrap();
+        assert_eq!(feed.title, "vault");
+        assert_eq!(feed.items.len(), 2);
+        let first = feed.items.iter().find(|item| item.title == "第一篇标题").unwrap();
+        assert!(first.summary.contains("这是本地库的第一篇正文"));
+        assert!(!first.content.contains("# 第一篇标题"));
+        assert!(first.link.starts_with("obsidian://open?path="));
+        let encoded = local_feed_url(&vault.to_string_lossy());
+        assert!(encoded.starts_with("obsidian://open?path="));
+        let round = local_feed_path(&encoded).unwrap();
+        assert_eq!(Path::new(&round), vault.as_path());
+        assert_eq!(local_feed_id("/a/b"), local_feed_id("/a/b/"));
+        assert!(scan_local_feed(&dir.join("不存在").to_string_lossy()).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }

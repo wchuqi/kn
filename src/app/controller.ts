@@ -6486,6 +6486,8 @@ interface KnDebug {
   reader: {
     state: () => Promise<bridge.ReaderState>;
     addFeed: (url: string) => Promise<bridge.ReaderState>;
+    /** 登记本地 Markdown 库为只读订阅源（PLAN §142）。 */
+    addLocalVault: (path: string) => Promise<bridge.ReaderState>;
     refresh: (feedId?: string | null) => Promise<bridge.ReaderState>;
     removeFeed: (feedId: string) => Promise<bridge.ReaderState>;
     setRead: (itemId: string, read: boolean) => Promise<bridge.ReaderState>;
@@ -6761,6 +6763,11 @@ window.__kn = {
       const vault = getState().vault;
       if (!vault) return Promise.reject(new Error("没有打开的库"));
       return bridge.readerAddFeed(vault, url);
+    },
+    addLocalVault: (path) => {
+      const vault = getState().vault;
+      if (!vault) return Promise.reject(new Error("没有打开的库"));
+      return bridge.readerAddLocalVault(vault, path);
     },
     refresh: (feedId) => {
       const vault = getState().vault;

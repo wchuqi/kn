@@ -939,6 +939,7 @@ pub fn run() {
             reader::reader_save_snippet,
             reader::reader_save_transcript,
             reader::reader_fetch_transcript,
+            reader::reader_add_local_vault,
             books::books_state,
             books::books_import,
             books::books_open,

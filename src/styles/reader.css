@@ -327,6 +327,26 @@
   white-space: nowrap;
 }
 
+.kn-reader-local {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kn-reader-local-add {
+  width: 100%;
+  height: 28px;
+  font-size: 12px;
+}
+
+.kn-reader-local .kn-reader-side-hint {
+  margin-top: 0;
+}
+
+.kn-reader-local-error {
+  margin-top: 0;
+}
+
 .kn-reader-clip {
   padding-top: 12px;
   border-top: 1px solid var(--kn-border);
