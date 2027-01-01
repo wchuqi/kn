@@ -1,0 +1,183 @@
+/* ── 内嵌本机 MCP Server 对话框（PLAN §147） ─────────────────
+   沿用 .kn-dialog 的圆角 10 / 浮层阴影；宽度 620 放得下令牌行与工具清单。 */
+
+.kn-dialog.kn-mcp {
+  box-sizing: border-box;
+  width: min(620px, calc(100% - 48px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+
+.kn-mcp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kn-mcp-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+
+.kn-mcp-close {
+  flex: none;
+}
+
+.kn-mcp-hint {
+  margin: 8px 0 12px;
+  color: var(--kn-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.kn-mcp-hint code {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--kn-surface);
+  font-size: 12px;
+}
+
+.kn-mcp-status {
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.kn-mcp-status-line {
+  color: var(--kn-text);
+}
+
+.kn-mcp-status-sub {
+  margin-top: 3px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.kn-mcp-status-sub.kn-mcp-result {
+  color: var(--kn-accent);
+}
+
+.kn-mcp-tokens {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.kn-mcp-token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kn-mcp-token-row .kn-dialog-label {
+  flex: 0 0 150px;
+}
+
+.kn-mcp-token {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--kn-border);
+  border-radius: 6px;
+  background: var(--kn-surface);
+  color: var(--kn-text);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.kn-mcp-token-row .kn-btn {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+
+.kn-mcp-token-row-cli .kn-dialog-label {
+  flex: 0 0 150px;
+}
+
+.kn-mcp-tools {
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--kn-border);
+  border-radius: 8px;
+  background: var(--kn-surface);
+}
+
+.kn-mcp-tools-title {
+  margin-bottom: 6px;
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-mcp-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.kn-mcp-tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.kn-mcp-tool-label {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+.kn-mcp-tool[data-write="true"] .kn-mcp-tool-label {
+  background: var(--kn-surface);
+  color: var(--kn-muted);
+}
+
+.kn-mcp-tool-name {
+  flex: 0 0 auto;
+  color: var(--kn-text);
+  font-size: 11.5px;
+}
+
+.kn-mcp-tool-desc {
+  flex: 1 1 100%;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-mcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.kn-mcp-spacer {
+  flex: 1 1 auto;
+}

@@ -28,6 +28,7 @@ mod index;
 mod memory;
 mod watcher;
 mod webdav;
+mod mcp;
 
 /// 超过这个大小的文本文件不打开，避免把编辑器卡死。
 const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
@@ -759,7 +760,7 @@ fn write_vault_state(vault: String, json: String) -> Result<(), String> {
 ///
 /// 验收脚本靠这个变量把配置隔离到临时目录——它们以前直接写真实
 /// `settings.json`，跑一遍验收就把用户自己的设置冲掉了。
-fn settings_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn settings_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = match std::env::var_os("KN_CONFIG_DIR") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => app
@@ -861,6 +862,7 @@ pub fn run() {
         .manage(ai::AiCancel::default())
         .manage(global_shortcuts::GlobalShortcutsState::default())
         .manage(agent::AgentState::default())
+        .manage(mcp::McpState::new())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -994,7 +996,12 @@ pub fn run() {
             webdav::webdav_has_password,
             webdav::webdav_disconnect,
             webdav::webdav_reset_ledger,
-            webdav::webdav_ledger_count
+            webdav::webdav_ledger_count,
+            mcp::mcp_start,
+            mcp::mcp_stop,
+            mcp::mcp_status,
+            mcp::mcp_set_vault,
+            mcp::mcp_self_test
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

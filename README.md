@@ -67,6 +67,18 @@ PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + �
 - **协议细节**：Basic 认证、`PROPFIND Depth: 1`、`MKCOL`、`PUT`、`GET`、`DELETE`；本机回环地址（验收用的本机假 WebDAV）不走系统代理，真实网盘沿用系统代理设置；HTTP 429 / 503 与网络错误最多退避重试 4 次（有 `Retry-After` 就按它等，最长 30 秒）；坚果云这类对已存在目录 `MKCOL` 回 403 / 405 / 409、对父目录不存在 `PUT` 回 409 的服务器会逐段建目录后重试。网络请求全在 Rust 侧发出（不经过 WebView，不受 CORS 限制）。配置按库路径存进设置文件的 `webdavConfigs`，随「更换文件夹…」一起搬。
 
 协议层（地址与目录归一、Basic 认证、`PROPFIND` / `PUT` / `GET` / `DELETE` / `MKCOL`、重试与限速、`PROPFIND` XML 解析）改写自 Sip（细品）`ext/sip-native/src/webdav_client.rs`，来源记在 `third_party/sip/README.md`；同步台账、冲突处理、界面与命令是 KN 自写。不新增 Cargo 依赖（SHA-256 用已在 `Cargo.lock` 里的 `sha2`，百分号编码用 `percent-encoding`）。
+## MCP Server（本机 AI 工具接入）
+
+KN 启动时会在本机 `127.0.0.1:41938`（端口被占用时自动退回一个临时端口）起一个只监听回环地址的 **MCP Server**（Model Context Protocol 2025-03-26 · Streamable HTTP · JSON-RPC 2.0），让 Claude Code / Codex / Cursor 等本机工具直接检索与整理当前库的 Markdown 笔记（PLAN §147）。标题栏「更多」→「**MCP Server…**」打开对话框：
+
+- **状态**：显示「运行中 · http://127.0.0.1:<端口>/mcp」或「未启动」，副行带当前库、工具数、协议版本与发现文件路径（配置目录下的 `mcp-server.json`）。「启动」「停止」「自检」按钮：停止会关闭端口并删除发现文件（令牌保留，下次启动复用）；自检会真实连一次本机端口做 `initialize` + `tools/list`，提示「✓ 自检通过 · 本机端口返回 8 个工具」。
+- **两条令牌**：**只读令牌**（`kn_ro_…`）与**读写令牌**（`kn_rw_…`），首次启动生成并存在配置目录的 `mcp-tokens.json`（`KN_CONFIG_DIR` 可隔离到临时目录）。只读令牌的 `tools/list` 只返回 5 个只读工具，调写工具会被拒绝（`isError: true`，提示需要读写令牌）；读写令牌返回全部 8 个工具。令牌只在对话框里显示，不写进设置文件、不进库。
+- **工具（8 个）**：`kn_vault_info`（库信息）、`kn_list_notes`（列笔记，可按文件夹前缀过滤）、`kn_search_notes`（按关键字搜标题与正文，返回路径 / 行号 / 片段 / 得分）、`kn_read_note`（读一篇笔记，可限字符数）、`kn_list_tags`（frontmatter `tags` 与正文 `#标签` 统计）、`kn_write_note`（覆盖或追加写笔记）、`kn_create_note`（新建笔记，同名自动加 `-2` / `-3` 后缀）、`kn_append_note`（末尾追加）。写工具只接受库内相对路径的 `.md` / `.markdown`，拒绝 `..`、绝对路径、盘符、隐藏项与依赖目录。
+- **资源与提示词**：资源 `kn://vault/info`、`kn://notes/recent`、`kn://notes/tags`；提示词 `summarize_note`（带 `path` 参数）与 `weekly_review`。
+- **接入方式**：对话框里「复制读写配置」「复制只读配置」复制通用 `mcpServers` JSON（`type: "http"`、`url`、`headers.Authorization: "Bearer …"`）；「复制 claude mcp add 命令」复制 `claude mcp add --transport http kn <url> --header "Authorization: Bearer …"`。也可以直接读配置目录的 `mcp-server.json`（含 `url`、`authorization`、`readOnlyAuthorization`、`protocolVersion`、`vault`）。
+- **传输与安全**：只监听 `127.0.0.1`；`POST /mcp` 走 JSON-RPC 2.0（`initialize` / `ping` / `tools/list` / `tools/call` / `resources/list` / `resources/read` / `prompts/list` / `prompts/get`，`notifications/*` 回 202，未知方法回 `-32601`）；`GET /mcp` 回 405（`Allow: POST, OPTIONS`），`OPTIONS` 回 204 预检，`GET /health` 回 `{ok:true, server:"kn-mcp"}`；鉴权用 `Authorization: Bearer <令牌>` 或 `?token=<令牌>`，缺失 / 错误回 401；带 `Origin` 时只允许 `localhost` / `127.0.0.1` / `[::1]` / `tauri://localhost`，其它来源回 403；请求体上限 8 MiB。换库时服务自动指向新库；应用退出即停止。
+
+协议形状（JSON-RPC 方法分派、`initialize` 的 capabilities / serverInfo / instructions、`tools/call` 的 `content` + `structuredContent` + `isError`、`resources/read` 的 `contents`、`prompts/get` 的 `messages`、读写令牌分离、`/health`、`OPTIONS` 预检、`notifications/*` 回 202、`GET /mcp` 回 405）改写自 Sip（细品）`ext/sip-native/src/mcp_server.rs` 与 `mcp_http.rs`，来源记在 `third_party/sip/README.md`；工具、资源、提示词、笔记检索与写入、界面与命令是 KN 自写。不搬 Sip 的 SQLite 七大数据域、100+ 能力、浏览器扩展 auto-pair、网页剪藏 `/api/clip/` 与 X 书签同步；不新增依赖（标准库 `TcpListener` 起后台线程，每个连接一个线程）。
 ## 阅读收件箱（RSS / Atom 订阅 + 网页剪藏）
 
 标题栏「更多」菜单里的「阅读收件箱（订阅 / 剪藏）…」打开一个三栏浮层。参考软件 Sip（细品）的订阅与剪藏功能；个人自用范围内直接复用 / 改编了 Sip 的 OPML、JSON Feed 与网页自动发现订阅代码（来源见 `third_party/sip/README.md`，许可与使用说明见 [LICENSE.md](LICENSE.md)，调研与分期见 [Sip-调研与移植.md](Sip-调研与移植.md)）：
@@ -487,6 +499,8 @@ node scripts/cards-check.mjs  # 知识卡片纯计算与接线自检：`knowledg
 node scripts/cards-accept.mjs # 知识卡片真窗口验收：内嵌 dist 调试版 + 本机假 OpenAI 流式 `/chat/completions` 返回卡片 JSON，AI 写作面板空态「知识卡片」按钮、流式「正在整理知识卡片…」、卡片组五比例 / 三主题 / 翻页 / 页码圆点 / 灯箱、导出本页与全部 PNG 写 `卡片/<套标题>/` 与伴随笔记、toast、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 node scripts/webdav-check.mjs    # WebDAV 同步纯计算与接线自检：`webdav.ts` 全部纯函数（五网盘预设、地址与远端目录归一、表单校验、配置清洗、自动同步计时、结果行）、`bridge` / `controller` / `store` / `WebDavDialog` / `webdav.css` / Rust `webdav.rs` 接线与文档（见 PLAN §146 的通过条数）
 node scripts/webdav-accept.mjs  # WebDAV 同步真窗口验收：内嵌 dist 调试版 + 本机假 WebDAV（RFC 4918 PROPFIND / MKCOL / PUT / GET / DELETE，Basic 认证），标题栏「更多」→ WebDAV 同步、五预设、测试连接、保存账号与钥匙串密码、立即同步上传 / 下载 / 冲突副本 / 删除、清空台账、断开、自动同步定时触发、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
+node scripts/mcp-check.mjs      # 内嵌本机 MCP Server 纯计算与接线自检：`mcp.ts` 全部纯函数（状态行、令牌、工具分组与中文标签、通用 mcpServers 配置、Claude Code 命令、自检行）、`bridge` / `controller` / `store` / `McpDialog` / `mcp.css` / Rust `mcp.rs` 接线与文档（见 PLAN §147 的通过条数）
+node scripts/mcp-accept.mjs    # 内嵌本机 MCP Server 真窗口验收：内嵌 dist 调试版 + 本机 127.0.0.1 MCP 端口，标题栏「更多」→ MCP Server、状态行 / 两条令牌 / 8 个工具、只读与读写令牌分离、搜 / 读 / 标签 / 新建 / 追加 / 覆盖笔记、路径穿越被拒、资源与提示词、Origin 白名单与 CORS、自检、复制配置、停止 / 再启动、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 
