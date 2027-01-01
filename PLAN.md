@@ -3361,3 +3361,30 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - `mcp_status` 返回 camelCase（`endpointUrl` / `readOnlyToken` / `toolsCount` / `configFile`），前端 bridge 接口要同名；`McpStatus` 与 `McpToolInfo` 在 `bridge.ts` 与 `lib/mcp.ts` 各有一份结构类型，字段要同步。
 - 验收里 `window.__kn.setCopyText` 可替换剪贴板写入（WebView 的 `navigator.clipboard` 在自动化里不一定可用），复制完记得 `setCopyText(null)` 还原。
 - 应用启动时 MCP 先以 `vault: null` 启动，`openVault` 之后才 `mcpSetVault`；验收要等 `status.vault` 指向验收库再发工具调用，否则会得到「还没有打开库」。
+
+## 148. KN 命令行 kn-cli（KN 自研，2027-01-01）
+
+**定位**：Sip 路线图 P6「AI 创作与同步」的第六项（也是 P6 最后一项）。独立的 `kn-cli` 可执行文件：不启动窗口，直接对某个库做检索与整理，复用内嵌 MCP Server 的同一套工具引擎（`crate::mcp::handle_jsonrpc`），所以命令行与 MCP 的工具语义完全一致。决策：**不搬 Sip 的 20+ 子命令与 clap 依赖**（`ext/sip-native/src/cli/` 的 search / research / discover / hn / fetch / clip / sub / summarize / ask / translate / transcribe / cards / briefing / pipe / do / sync / books / stats / export / epub / digest / mark / ep / recommend / highlight / vocab / cap / skill / mcp / rpc / doctor / completions，背后是 SQLite 七大数据域）；KN 手写参数解析、不新增依赖，只做当前库的 Markdown 笔记命令 + `mcp` stdio 模式 + `doctor`。**不把 `kn-cli.exe` 打进当前 NSIS 安装包**（安装包只装桌面应用 `kn.exe`）；需要时 `cargo build --release --bin kn-cli` 单独构建。
+
+**来源**：
+- 命令行形态（`src-tauri/src/cli.rs`）：子命令 + 全局 `--json` / `--vault`、`--help` / `--version`、`mcp` 子命令走 stdio JSON-RPC（逐行读 stdin、通知不回、`initialize` 的 `serverInfo.name`、`tools/list` / `tools/call` 复用同一套工具引擎）、`doctor` 诊断、退出码 0 / 1 / 2——**改写自 Sip** `ext/sip-native/src/cli/mod.rs`（`Cli` 全局选项与子命令分发）、`ext/sip-native/src/cli/cmd/ops.rs`（`run_mcp` 的 stdio 循环、`run_doctor` 的诊断输出）、`ext/sip-native/src/cli/exit.rs`（退出码）；Sip 用 clap，KN 手写参数解析。来源记入 `third_party/sip/README.md` 的「已复制 / 改写的代码」与「KN 自有、非 Sip 来源」。
+- KN 自写：`src-tauri/src/cli.rs` 的 `parse_cli`（纯函数：子命令 / 选项 / 上限钳制 / 用法错误）、`resolve_vault`（`--vault` → `KN_VAULT` → 当前目录）、`execute_cli`（复用 `mcp::handle_jsonrpc` 调 `kn_vault_info` / `kn_list_notes` / `kn_search_notes` / `kn_read_note` / `kn_list_tags` / `kn_create_note` / `kn_write_note`，返回文本与 JSON 两种形态）、`handle_stdio_line` / `run_mcp_stdio`（stdio MCP，`initialize` 的 `serverInfo.name` 改成 `kn-cli`）、`run_cli_with_args` / `run_cli`、`help_text`、`EXIT_OK / EXIT_ERR / EXIT_USAGE`；`src-tauri/src/bin/kn-cli.rs` 入口（`std::process::exit(kn_lib::cli::run_cli())`）；`src-tauri/src/lib.rs` 暴露 `pub mod cli;` 与 `pub mod mcp;`；`scripts/cli-check.mjs` / `scripts/cli-accept.mjs`。
+
+**行为**：
+- 命令：`vault`（库信息）、`list [--folder <目录>] [--limit N]`（按修改时间倒序，默认 50、最多 200）、`search <关键字> [--limit N]`（默认 10、最多 50）、`read <路径> [--max-chars N]`（默认 20000、最多 200000）、`tags [--limit N]`（默认 50、最多 200）、`new <标题> [--content <文本>]`（同名自动 `-2` / `-3` 后缀）、`write <路径> --content <文本> [--append]`（默认覆盖）、`doctor`（版本 / 库 / 笔记数 / 工具数 / 协议 / MCP 首选端口）、`mcp [--write]`（stdio MCP，默认只读）、`help` / `version`。
+- 全局选项：`--vault <路径>` 或 `--vault=<路径>`、`--json`、`-h` / `--help`、`-V` / `--version`；命令选项 `--folder` / `--limit` / `--max-chars` / `--content` / `--append` / `--write`（也支持 `--folder=` 等号写法）。未知选项、未知命令、缺参数、`--limit` / `--max-chars` 不是非负整数 → stderr 中文提示 + 退出码 2；库目录不存在、工具报错（含路径穿越 / 隐藏目录 / 非 `.md` 被拒）→ 退出码 1；成功 → 0。
+- 输出：文本模式按命令给人类可读行（`库：…` / `笔记：N 篇 · B 字节`；`路径  标题`；`路径:行号  片段`；`#标签 ×次数`；`已新建：…`；`已写入：…（N 字节，overwrite / append）`；`没有找到「…」。`；`（没有笔记）` / `（没有标签）`）；`--json` 输出 `structuredContent` 的 pretty JSON（`vault` / `list` / `search` / `read` / `tags` / `new` / `write` / `doctor` 都支持）。
+- `mcp` 子命令：逐行读 stdin 的 JSON-RPC、逐行写 stdout（每条响应一行 JSON，写完 flush）；`notifications/*` 且无 `id` 不回；非法 JSON 回 `-32700`；未知方法回 `-32601`；默认只读（`tools/list` 5 个只读工具、调写工具 `isError: true`），`--write` 开放 8 个工具；`initialize` 的 `serverInfo.name` 是 `kn-cli`、`protocolVersion` 是 `2025-03-26`。可直接作为 stdio MCP 客户端的命令：`kn-cli mcp --vault <库路径>`（只读）或 `kn-cli mcp --write --vault <库路径>`。
+- 安全：写命令与 MCP 写工具走同一条 `safe_note_rel` 校验（库内相对路径的 `.md` / `.markdown`，拒绝 `..`、绝对路径、盘符、隐藏项、依赖 / 构建目录）；不访问网络（`cli.rs` 不引入 reqwest / 网络调用）。
+
+**验收**（2027-01-01）：
+- `node scripts/cli-check.mjs`：**15/15** 通过——Rust 源码接线、子命令 / 选项 / 退出码 / 库定位 / stdio MCP / 复用 MCP 工具引擎、`src/bin/kn-cli.rs`、`lib.rs` 接线与文档断言。
+- `cargo test --lib cli:: --offline`：**7 passed**（帮助 / 版本 / 默认值、子命令与选项解析、用法错误、读命令对临时库、写命令与路径安全、缺库运行错误、stdio MCP 复用工具引擎）。
+- `node scripts/cli-accept.mjs`：**42/42** 通过——直接跑 `src-tauri/target/debug/kn-cli.exe`（不启动窗口）——`--version` / `--help` / 无参数、`vault` / `list` / `search` / `read` / `tags` / `new` / `write` / `doctor` 的文本与 `--json`、`--vault` / `--vault=` / `KN_VAULT` / 当前目录四种库定位、`--folder` / `--limit` / `--max-chars` / `--content` / `--append`、同名 `-2` 后缀、路径穿越 / 隐藏目录 / 非 `.md` 被拒（退出码 1）、未知命令 / 缺参数 / 未知选项 / 非法 `--limit`（退出码 2）、缺库（退出码 1）、`mcp` stdio 只读（initialize / 通知不回 / 5 个工具 / 搜笔记 / 写被拒 / ping / 未知方法 / 非法 JSON）与 `mcp --write`（8 个工具 / 新建 / 追加）；报告 `samples/reports/cli-accept.json`。
+
+**踩坑**：
+- `kn-cli` 是同一 Cargo 包里的第二个 bin（`src-tauri/src/bin/kn-cli.rs`），`[lib] name = "kn_lib"`，所以入口写 `kn_lib::cli::run_cli()`；`cli.rs` 与 `mcp.rs` 在 `lib.rs` 里要 `pub mod`，否则 bin 用不到。
+- `CliOutput` 要 `#[derive(Debug)]`，否则单测里 `Result::unwrap_err()` 编译不过（要求 `T: Debug`）。
+- CLI 单测的临时库只有两篇 `.md`（没有库根 README），`noteCount` 是 2；MCP 单测的临时库多一篇 `README.md`，`noteCount` 是 3——`mcp::walk_notes` 不排除库根 README（与 `lib.rs::is_ignored_rel` 不同口径），写断言前先数清楚。
+- `kn-cli.exe` 调试版约 6.6 MB，`cargo build --bin kn-cli --offline` 约 48 秒；验收脚本只跑已构建的 exe，不负责构建（找不到时第一条检查就失败并提示先构建）。
+- 安装包（NSIS）只装 `kn.exe`，`kn-cli.exe` 不在里面；README 已写明需要单独 `cargo build --release --bin kn-cli`。
