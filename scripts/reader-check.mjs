@@ -320,9 +320,9 @@ check(
 check("Rust feed 状态有 OPML 分组", rs.includes("pub group_name: String") && rs.includes("fn opml_full_group"));
 check("Rust 只允许 http(s)", rs.includes('"http" | "https" => Ok(url)') && rs.includes("只支持 http:// 或 https:// 链接"));
 check("Rust 有正文抽取与 HTML→Markdown", rs.includes("dom_smoothie::Readability::new") && rs.includes("htmd::HtmlToMarkdown"));
-check("Rust 合并刷新时保留已读", rs.includes("read: existing.map(|item| item.read).unwrap_or(false)"));
+check("Rust 合并刷新时保留已读", rs.includes("read: parsed.read.unwrap_or_else(|| existing.as_ref().map(|item| item.read).unwrap_or(false))"));
 check("Rust 同名剪藏编号不覆盖", rs.includes("format!(\"{base} {n}.md\")"));
-check("Rust 单测 13 个", (rs.match(/#\[test\]/g) ?? []).length === 13);
+check("Rust 单测 15 个", (rs.match(/#\[test\]/g) ?? []).length === 15);
 check(
   "Rust 解析订阅描述与图标地址（RSS / Atom / JSON Feed）",
   rs.includes("pub description: String") &&

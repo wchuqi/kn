@@ -3173,3 +3173,32 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - Node 直接 `import("D:/kn/.../hn.ts")` 报 `ERR_UNSUPPORTED_ESM_URL_SCHEME`：Windows 绝对路径必须先 `pathToFileURL(path).href` 再动态 import（`hn-check.mjs` 用 `pathToFileURL`）。
 - `scripts/hn-check.mjs` 的 `msFromIso` 期望值写成 UTC `2026-12-30T10:00:00Z` 对应的毫秒应是 `1798711200000`（不是随手估的 1767136800000）；纯函数测试的时间常量也要用 `Date.UTC` 算出来，别手算。
 - 验收要完全不连外网：HN 端点默认指向真实 Firebase，由页面里 `window.__kn.hn.setEndpoints("http://127.0.0.1:<port>/v0", "http://127.0.0.1:<port>/item?id=")` 指向本机临时 HTTP 服务器（假 `/v0/*stories.json` 与 `/v0/item/<id>.json`）；「打开原文 / 讨论」走 Tauri opener 打开系统浏览器，验收只断言按钮存在 / `aria-label`，或拦截 `open` 插件命令，不要真的弹出浏览器。
+
+
+## 142. Obsidian 本地库只读订阅（KN 自研 + 改编 Sip obsidian_source.rs 的 frontmatter / 摘要规则，2027-01-01）
+
+**定位**：Sip 路线图 P5 的最后一项非登录态能力——把一个本地 Obsidian 库或任意 Markdown 文件夹登记成阅读收件箱的**只读订阅源**，让库内笔记和外部 RSS 在同一处阅读，但不改写、不移动源笔记，也不联网。决策：不做双向同步（写回 Obsidian 库会引入冲突与权限风险，超出「订阅源」语义），不做 SQLite / 缓存库（直接扫盘即可，规模上限 1000 篇 / 16 层 / 每源 80 条），不新增依赖与存储文件（复用 `.kn/reader.json`）。
+
+**来源**：`ext/sip-native/src/obsidian_source.rs` 的本地库扫描 / frontmatter 解析 / 摘要规则（个人自用授权，见 `third_party/sip/README.md`）。KN 用自己的 `ReaderFeed` / `ReaderItem` 与只读结果模型，没有搬 Sip 的 SQLite 索引与增量同步。
+
+**Rust `src-tauri/src/reader.rs`**（不新增依赖、不新增文件）
+- `reader_add_local_vault(vault, path)`：校验目录存在 → `scan_local_feed` → 以 `local-<fnv1a>` 为 id 新增或更新订阅源 → `merge_feed_items` → `write_state`。路径归一 `normalize_local_path`（去首尾空白与尾部斜杠、盘符保留 `C:\`、其余小写），同一目录重复添加只更新同一订阅源。
+- `scan_local_feed`：递归 `.md`（跳过 `.` 开头目录与 `node_modules` / `target` / `dist` / `build` / `coverage` / `vendor` / `trash`，忽略 `.txt` 等），最多 1000 篇、16 层、每源 80 条，按发布时间倒序。标题取 frontmatter `title`，否则首个 `# 标题`，否则文件名；`link` 优先 frontmatter `source`（仅 http/https），否则 `obsidian://open?path=<百分号编码绝对路径>`；`tags` / `tag`（行内列表、逗号或 `- item` 列表）进标签，`sip_read: true` 映射成已读；摘要取去标题 / 去高亮正文前 220 字，正文截断存 `content`。
+- `reader_refresh_feeds`：识别 `is_local_feed`（id 以 `local-` 开头或 url 以 `obsidian://` 开头）后走 `local_feed_path` + `scan_local_feed`，**不发任何 HTTP 请求**；失败写 `feed.error`。
+- `reader_article_for_item`：`obsidian://` 链接不再走 `fetch_article`，直接返回缓存正文（防止把本地链接当网页抓）；预览头部对这类条目也不显示「打开原文」（不把 `obsidian://` 地址交给系统浏览器 / Tauri opener）。
+- **Rust 单测**：`local_frontmatter_and_summary`、`scans_local_vault_as_readonly_feed`（`cargo test --lib reader:: --offline` 15 passed / 0 failed）。
+
+**前端**
+- `src/lib/reader.ts`：`isLocalFeed`、`localVaultPath`（还原 `obsidian://open?path=` 参数）、`LOCAL_VAULT_HINT`、`localVaultAddedMessage`；`feedTooltip` 对本地库第一行显示本地路径而不是 `obsidian://` 地址。
+- `src/lib/bridge.ts`：`readerAddLocalVault(vault, path)` → `reader_add_local_vault`；`src/app/controller.ts` 的 `window.__kn.reader.addLocalVault` 调它（验收钩子）。
+- `src/components/ReaderDialog.tsx`：左栏 OPML 行下方新增 `.kn-reader-local` 区——`.kn-btn.kn-reader-local-add[aria-label="添加本地库"]`（文案「添加本地库… / 读取中…」）、只读说明 `.kn-reader-local-hint`、错误 `.kn-reader-local-error[role=alert]`；点按钮走 `pickOpenPath`（原生目录选择框，验收用 `window.__kn.setOpenFile` 替身）→ `bridge.readerAddLocalVault` → 找新增或匹配的本地库订阅源 → toast `localVaultAddedMessage(标题, 条目数)`。订阅条目的 `title` 对本地库显示本地路径。
+- `src/styles/reader.css`：`.kn-reader-local` / `.kn-reader-local-add` / `.kn-reader-local-error` 样式。
+
+**验收（2027-01-01）**：`node scripts/obsidian-check.mjs` 与 `node scripts/obsidian-accept.mjs`（见下「验收」），并跑 `node node_modules\typescript\bin\tsc --noEmit`、`space-check`、`geometry-accept`、`reader-check`、`reader-accept`、`pnpm build`、`agents-check`。
+
+**踩坑**：
+- `parse_date_ms` 在「只有日期、且与文件 mtime 相差 ≤36 小时」时保留 mtime（避免同一批笔记日期相同而失去顺序）；日期字符串按 UTC 解析，测试常量要用真实 epoch 值（`2025-03-04 08:30:00` → `1741077000000`，别手算）。
+- `summarize_markdown` 不会跳围栏代码块里的内容（Sip 口径只跳空行 / 标题 / 图片 / 分隔线），要跳过代码块得在调用方或测试用例里别放围栏；测试不要假设它跳 ```。
+- 幂等键 `local_feed_id` 在哈希前必须做路径归一（去尾斜杠 + 小写），否则 `/a/b` 与 `/a/b/` 会登记成两个订阅源。
+- 本地库不能出现在 OPML 导出里：`exportableFeedCount` 与 Rust `export_opml` 只认 http(s)，天然排除 `obsidian://`，验收里务必断言一次。
+- 验收里「只读」要对比源文件前后字节与 mtime（不要只看没有报错）；刷新用一个新增文件证明真的重扫，而不是只断言 toast。

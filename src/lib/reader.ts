@@ -206,6 +206,33 @@ export function feedDisplayTitle(feed: Pick<ReaderFeed, "title" | "siteUrl" | "u
   return "未命名订阅";
 }
 
+/* ── 本地库只读订阅（Obsidian 库 / 任意 Markdown 文件夹；PLAN §142） ── */
+
+/** 本地库订阅源：id 以 `local-` 开头，url 是 `obsidian://open?path=<库路径>`，刷新时只重扫本地文件夹。 */
+export function isLocalFeed(feed: Pick<ReaderFeed, "id" | "url">): boolean {
+  return (feed.id ?? "").startsWith("local-") || (feed.url ?? "").startsWith("obsidian://");
+}
+
+/** 还原本地库订阅源指向的文件夹路径（`obsidian://open?path=` 的百分号编码参数）。 */
+export function localVaultPath(feed: Pick<ReaderFeed, "id" | "url">): string {
+  const url = feed.url ?? "";
+  if (!url.startsWith("obsidian://open?path=")) return "";
+  const raw = url.slice("obsidian://open?path=".length).split("&")[0] ?? "";
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** 侧栏本地库区的固定说明：只读、不改写源笔记。 */
+export const LOCAL_VAULT_HINT = "本地库只读：只读取 Markdown 笔记，不改写源文件；刷新时重新扫描。";
+
+/** 添加本地库后的提示：`已添加本地库「书架」，扫描到 N 篇笔记（只读）`。 */
+export function localVaultAddedMessage(title: string, count: number): string {
+  return `已添加本地库「${title}」，扫描到 ${count} 篇笔记（只读）`;
+}
+
 /** 与 Rust `sanitize_file_name` 一致：去掉 Windows 非法字符、压空白、截 80 字。 */
 export function sanitizeClipTitle(title: string): string {
   const raw = (title ?? "").trim();
@@ -313,8 +340,10 @@ export function feedSwatchIndex(id: string): number {
 }
 
 /** 订阅源标题属性：地址 + 分组（如果有）+ 站点描述（如果有）。 */
-export function feedTooltip(feed: Pick<ReaderFeed, "url" | "groupName" | "description">): string {
-  const lines = [feed.url];
+export function feedTooltip(
+  feed: Pick<ReaderFeed, "id" | "url" | "groupName" | "description">,
+): string {
+  const lines = [isLocalFeed(feed) ? localVaultPath(feed) || feed.url : feed.url];
   const group = (feed.groupName ?? "").trim();
   if (group) lines.push(`分组：${group}`);
   const description = (feed.description ?? "").trim();

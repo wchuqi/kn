@@ -87,6 +87,10 @@ KN 对反向导入与 TSV 的适配：Sip 的 `to_csv` 用逗号，KN 导出用*
 
 KN 对 Hacker News 精读的适配：Sip 的 `hn.rs` 依赖它自己的 `social` / `rss_db` / `state` 与 Algolia 讨论接口、AI 总结与翻译；KN 新写只读 Firebase JSON 客户端（`hn_list` / `hn_story`），评论先序树改由前端 `hnCommentThreads` 按 `parentId` 挂树、`depth` 兜底（Sip 输出的是已拍平数组，前端没有重建树）；端点默认值可被 `KN_HN_API_BASE` / `KN_HN_WEB_BASE` 或运行时 `window.__kn.hn.setEndpoints` 覆盖（验收本机假 Firebase，不连外网）；存笔记复用 KN 自己的 `reader_save_clip` 与 `剪藏/` 目录，不写阅读收件箱状态；Sip 的 AI 讨论摘要、评论翻译、立场条、外链正文抓取与「精选书单（Hacker Books）」未移植（AI 总结留待 P6 AI 伴读）。
 
+| `src-tauri/src/reader.rs` / `src/lib/reader.ts` / `src/components/ReaderDialog.tsx` | 本地库只读订阅（PLAN §142）：`scan_local_feed` / `local_item_from_file` / `split_local_frontmatter` / `parse_local_frontmatter` / `summarize_markdown` / `parse_date_ms`，`reader_add_local_vault` 登记只读订阅源，`reader_refresh_feeds` 对 `is_local_feed` 重扫不联网，`reader_article_for_item` 对 `obsidian://` 直接返回缓存正文；前端 `isLocalFeed` / `localVaultPath` / `LOCAL_VAULT_HINT` / `localVaultAddedMessage` 与 ReaderDialog 左栏「添加本地库…」 | `ext/sip-native/src/obsidian_source.rs:600-647`（`summarize_markdown`）、`:650-700`（frontmatter 的 `title` / `tags` / `sip_read` / `published` 解析与日期回退）及目录扫描跳隐藏目录 / 常见忽略目录的口径；Sip 的 SQLite 索引、增量同步与写回能力未移植 |
+
+KN 对本地库只读订阅的适配：Sip 把 Obsidian 库做成带 SQLite 索引与双向同步的完整数据源；KN 只在阅读收件箱里登记一个只读订阅源（`obsidian://open?path=` 编码），直接扫盘（≤1000 篇 / 16 层 / 每源 80 条），不改写源笔记、不写缓存库、不联网，复用 `.kn/reader.json` 状态；摘要与 frontmatter 规则取自 Sip，其余（台账模型、刷新分支、命令与界面）为 KN 自有实现。
+
 ## KN 自有、非 Sip 来源
 
 - **今日阅读（今日简报与探索目录）**（PLAN §140）：`src/lib/briefing.ts`、`src/lib/feedDirectory.ts`、`src/components/BriefingDialog.tsx` 与 `src/styles/briefing.css` 是 KN 自研代码与数据，**没有复制或改写任何 Sip 代码**。Sip 路线图 P5 的「今日简报」在 Sip 侧靠订阅源与 AI 摘要驱动，KN 只落地了其中不依赖登录态、不联网抓取的部分：基于未读 RSS 与库内笔记汇总的简报、可存为 `读报/今日阅读 YYYY-MM-DD.md`，以及离线内置的 50 个订阅源探索目录；社交连接器与 Obsidian 本地库订阅仍待做（HN 精读已做，见上表，改编了 Sip `hn.rs` 的评分口径）。目录中的地址只是公开订阅源入口，点「订阅」前不会发起请求。
