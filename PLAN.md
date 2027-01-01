@@ -3449,3 +3449,29 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - 控制器里 `bridge.readerSaveClip(vault, article)` 有两处（社交存笔记与剪贴板链接直读），替换要带上下文锚点，否则命中 2 次。
 - PowerShell `@('a' + "`n" + 'b', 'c')` 的逗号优先级高于 `+`，多行锚点 / 替换串要先赋变量再放进 `@($a, $b)`；`store.ts` 的 `import type { SocialFeed }` 就因这个假成功过一次（tsc 报 `Cannot find name 'SocialFeed'`）。
 - 对话框按 `feed.platform === 当前平台` 决定显示哪些条目：抓取失败时 `loadSocialFeed` 不写 `socialFeed`，切到别的平台后列表为空是预期行为，验收要断言「列表为空」而不是「保留上一个平台条目」。
+
+## 151. 浏览器扩展（Chrome MV3，KN 自研，2027-01-01）
+
+**定位**：Sip 路线图 P1「订阅与剪藏增强」最后一项「浏览器扩展」。`extensions/kn-extension/` 是一个手写的最小 Chrome Manifest V3 扩展「KN 剪藏」：把当前网页或选中文字剪藏到本机 KN 知识库。只连 `127.0.0.1` 的 KN MCP 服务（`POST /api/clip`），不访问外部网络；令牌只存在本机浏览器的 `chrome.storage.local`。决策：**不搬 Sip 扩展的 WXT 构建、侧边栏伴读、双语翻译、划词词典、悬浮球、视频字幕、独立模型与 IndexedDB 离线同步**（`extensions/sip-extension/` 是 WXT + 大量 TS 组件，依赖 Sip 桌面端 auto-pair 与 100+ 能力）；KN 只做「剪藏当前页 / 选中文字」这一件事，手写 MV3（无构建步骤、无依赖），`/api/clip` 用 Bearer 读写令牌而不是扩展 auto-pair，剪藏函数复用阅读收件箱的 `fetch_article` / `save_clip_to_vault`。**不新增依赖**（扩展是纯 JS/HTML/JSON；Rust 侧复用 `reqwest` / `serde_json`）。
+
+**来源**：
+- 扩展形态（浏览器工具栏弹窗 + 把当前页交给桌面端剪藏 + 本机回环 HTTP 接口）参考 Sip `extensions/sip-extension/README.md`（「安装与连接」「阅读与保存」）与 `wxt.config.ts`（权限与 `host_permissions`）、`ext/sip-native/src/mcp_http.rs` 的 `/api/clip/` 路由；Sip 扩展的 WXT 构建、侧边栏伴读、双语翻译、划词词典、悬浮球、视频字幕、独立模型、IndexedDB 离线同步与 auto-pair 未搬。来源记入 `third_party/sip/README.md` 的「KN 自有、非 Sip 来源」。
+- KN 自写：`extensions/kn-extension/manifest.json`（MV3、`permissions: ["activeTab", "scripting", "storage"]`、`host_permissions: ["http://127.0.0.1/*", "http://localhost/*"]`、`action.default_popup: "popup.html"`）、`popup.html`（令牌 / 端口输入、剪藏当前页 / 剪藏选中文字按钮、状态区）、`popup.js`（`chrome.storage.local` 存令牌与端口、`chrome.tabs.query` 取当前标签页、`chrome.scripting.executeScript` 读选区、`POST http://127.0.0.1:<端口>/api/clip` 带 `Authorization: Bearer <读写令牌>`、`isHttpUrl` 校验、成功 / 失败状态文案）、`README.md`；`src-tauri/src/reader.rs` 的 `reader_clip_from_extension(vault, url, title, selection)`（`validate_url` → `fetch_article` → 可选覆盖标题 / 追加 `## 选中文字` 引用块 → `READER_LOCK` 下 `save_clip_to_vault(..., &["浏览器扩展"])`）；`src-tauri/src/mcp.rs` 的 `POST /api/clip` 路由（读写令牌才可写、`mcp_write_forbidden`、缺 `url` / 非法 JSON / 无库 / 抓取失败回 400、`GET` 405、`OPTIONS` 204、`Origin` 允许 `chrome-extension://` / `moz-extension://` / `safari-web-extension://`、`tauri::async_runtime::block_on` 调异步剪藏）；`scripts/extension-check.mjs`、`scripts/extension-accept.mjs`。
+
+**行为**：
+- 扩展：`manifest_version: 3`、名称「KN 剪藏」、版本 `0.1.0`、弹窗 `popup.html`；权限只有 `activeTab` / `scripting` / `storage`，`host_permissions` 只有 `http://127.0.0.1/*` 与 `http://localhost/*`；没有 `background` / `content_scripts` / `web_accessible_resources` / `<all_urls>`；不加载远程脚本、不收集遥测。
+- 弹窗：令牌输入（`type=password`，存 `chrome.storage.local` 的 `knToken`）、端口输入（默认 `41938`，存 `knPort`）；「剪藏当前页」把当前标签页的 `url` / `title` POST 到 `/api/clip`；「剪藏选中文字」先用 `chrome.scripting.executeScript` 读 `window.getSelection()`，没有选中文字时提示改用「剪藏当前页」，有则把选区作为 `selection` 一起 POST；成功显示「已剪藏：<路径>（N 字）」，失败显示 KN 返回的中文错误或「连不上本机 KN」；当前标签页不是 http(s) 时提示无法剪藏。
+- `/api/clip`：`POST` + `Authorization: Bearer <读写令牌>`（或 `?token=`）；只读令牌 403 `mcp_write_forbidden`；缺失 / 错误令牌 401 `mcp_unauthorized`；请求体 `{ url, title?, selection? }`，缺 `url` 400「缺少 url」，非法 JSON 400，没有打开库 400「还没有打开库」，`validate_url` 只接受 http(s)（`ftp://` 400「只支持 http:// 或 https:// 链接」），抓取失败 400（`ok: false` + 错误文本）；成功 200 `{ ok: true, path, title, chars }`。`GET /api/clip` 405（`Allow: POST, OPTIONS`），`OPTIONS` 204 预检（`Allow-Methods: POST, OPTIONS`、`Allow-Headers: Authorization, Content-Type, Mcp-Session-Id`）；`Origin` 允许 `chrome-extension://` / `moz-extension://` / `safari-web-extension://` 与 localhost / 127.0.0.1 / `[::1]` / `tauri://localhost`，其它来源 403。
+- 剪藏结果：`剪藏/<标题>.md`（标题取扩展传的 `title`，空则用页面标题），frontmatter `title` / `source` / `date` / `tags: [剪藏, 浏览器扩展]`（`normalize_clip_tags` 强制加「剪藏」），正文含来源行、抽取到的正文（图片照常本地化到 `剪藏/assets/`）；有 `selection` 时末尾追加 `## 选中文字` 与逐行 `> ` 引用块。
+
+**验收**（2027-01-01）：
+- `node scripts/extension-check.mjs`：**20/20** 通过——扩展文件（manifest / popup.html / popup.js / README）、KN 侧剪藏端点（`reader_clip_from_extension` + MCP `/api/clip`）、文档与脚本清单断言。
+- `cargo test --lib mcp:: --offline`：**10 passed**（含扩展 Origin 允许的断言）；`cargo test --lib reader:: --offline` 原有单测保持通过。
+- `node scripts/extension-accept.mjs`：**25/25** 通过——真窗口验收（内嵌 dist 调试版，支持 `KN_EXE=1`）——本机假文章服务（`/article` 正文页、`/missing` 404）+ 真窗口 KN（打开验收库、MCP 运行中）：读写令牌 + `Origin: chrome-extension://…` POST `/api/clip` → 200 `{ok, path, title, chars}`、回 `Access-Control-Allow-Origin`、写出 `剪藏/扩展剪藏测试.md`（frontmatter `tags: [剪藏, 浏览器扩展]`、正文含 alpha / beta、末尾 `## 选中文字` 引用块）；只读令牌 403 `mcp_write_forbidden` 且不抓取不写盘；无令牌 / 错令牌 401；缺 `url` 400「缺少 url」；`ftp://` 400「只支持 http:// 或 https:// 链接」；404 页面 400 且不写笔记；`GET /api/clip` 405；`OPTIONS` 204 并回 `Allow-Origin`；扩展文件静态校验（manifest MV3 / 权限 / host_permissions / popup.html / popup.js 调 `/api/clip` + Bearer + storage + scripting + 无外部主机 / `node --check` 通过）；全程 0 外部请求、0 控制台错误；报告 `samples/reports/extension-accept.json`。
+
+**踩坑**：
+- 在 `reader.rs` 里把新函数插在 `pub async fn reader_save_clip(` 前面时，锚点落在 `#[tauri::command]` 与函数之间，结果属性被新函数吃掉、`reader_save_clip` 失去 `#[tauri::command]`，`generate_handler!` 报 `could not find __cmd__reader_save_clip`；插入后要检查 `reader_save_clip` 仍带属性（`extension-check` 有断言）。
+- `mcp.rs` 的 `handle_connection` 是同步线程函数，调异步的 `reader_clip_from_extension` 用 `tauri::async_runtime::block_on`（Tauri 全局运行时，任意线程可用），不要自己再起 tokio runtime。
+- 扩展弹窗的 `fetch` 带 `Origin: chrome-extension://<id>`，`origin_allowed` 原来只放行 localhost / 127.0.0.1 / tauri，会把扩展请求 403；要显式放行 `chrome-extension://` / `moz-extension://` / `safari-web-extension://`（仍要求 Bearer 令牌）。
+- `extension-check` 里检查 popup.js「没有外部主机地址」时，`isHttpUrl` 的正则 `^https?://` 会被 `https?://` 匹配误报；先把正则字面量替换掉再匹配，或只检查 `http://127.0.0.1:` 与 `https://` 字面量。
+- 扩展没有图标（`icons` 省略）也能在 `chrome://extensions` 加载；不要为了图标引入二进制文件。

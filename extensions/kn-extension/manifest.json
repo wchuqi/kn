@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "KN 剪藏",
+  "version": "0.1.0",
+  "description": "把当前网页或选中文字剪藏到本机 KN 知识库（只连 127.0.0.1 的 KN MCP 服务，不访问外部网络）。",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "action": {
+    "default_title": "KN 剪藏",
+    "default_popup": "popup.html"
+  }
+}

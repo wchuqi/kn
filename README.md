@@ -115,6 +115,17 @@ kn-cli help / version                 # 帮助 / 版本
 - **边界**：只读公开接口；不登录、不读 Cookie、不写远端、不抓取需要登录的内容；不搬 Sip 的 `social_discover.rs` / `social_filter.rs` 与流式视图。端点可用调试钩子 `social_set_endpoints` 覆盖（验收指向本机假服务，与 Hacker News 精读同一做法）。
 
 连接器清单与「平台 → 目标」的交互形态参考 Sip（细品）`ext/sip-native/src/social.rs` 的 `SocialTarget` / `list_platform_specs` 与 `src/components/SocialPlatformTab.tsx`；抓取、解析、去 HTML、时间格式化、存笔记 Markdown 与界面为 KN 自写，来源记在 `third_party/sip/README.md`。不新增依赖（复用 `reqwest` / `serde_json` / `percent-encoding`）。
+## 浏览器扩展（Chrome MV3）
+
+`extensions/kn-extension/` 是一个最小的 Chrome Manifest V3 扩展（PLAN §151）：把当前网页或选中文字剪藏到本机 KN 知识库。只连 `127.0.0.1` 的 KN MCP 服务，不访问外部网络；令牌只存在本机浏览器的 `chrome.storage.local`。
+
+- **安装**：打开 `chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选择 `extensions/kn-extension/`（含 `manifest.json`）。打开 KN 并打开一个库，标题栏「更多」→「MCP Server…」确认服务「运行中」，复制**读写令牌**（`kn_rw_…`）；点浏览器工具栏的「KN 剪藏」，把令牌粘进弹窗、端口默认 `41938`（被占用时以 KN 对话框里显示的端口为准）。
+- **剪藏当前页**：把当前标签页的网址与标题 `POST` 到 `http://127.0.0.1:<端口>/api/clip`（`Authorization: Bearer <读写令牌>`）；KN 抓取正文（图片照常本地化到 `剪藏/assets/`）并写进当前库 `剪藏/<标题>.md`，frontmatter `tags: [剪藏, 浏览器扩展]`，弹窗显示「已剪藏：<路径>（N 字）」。
+- **剪藏选中文字**：先抓当前页正文，再把页面上选中的文字以 `## 选中文字` 引用块追加到笔记末尾（用 `chrome.scripting.executeScript` 读当前页选区）；没有选中文字时提示改用「剪藏当前页」。
+- **接口**：`POST /api/clip`，请求体 `{ "url": "https://…", "title": "…", "selection": "可选" }`；成功 `{ ok: true, path, title, chars }`；只读令牌 403（`mcp_write_forbidden`）、缺失 / 错误令牌 401、缺 `url` / 非 http(s) / 抓取失败 400、`GET` 405、`OPTIONS` 204 预检；`Origin` 允许 `chrome-extension://` / `moz-extension://` / `safari-web-extension://` 与 localhost。`/api/clip` 与 MCP 的 `/mcp` 共用同一个本机端口、同一套读写令牌与 `Origin` 白名单。
+- **权限与边界**：`permissions` 只有 `activeTab` / `scripting` / `storage`，`host_permissions` 只有 `http://127.0.0.1/*` 与 `http://localhost/*`；不请求 `<all_urls>`、不加载远程脚本、不收集遥测。只做「剪藏当前页 / 选中文字」这一件事；不搬 Sip 扩展的侧边栏伴读、双语翻译、划词词典、悬浮球、视频字幕、独立模型与 IndexedDB 离线同步。
+
+扩展形态（浏览器工具栏弹窗 + 把当前页交给桌面端剪藏 + 本机回环 HTTP 接口）参考 Sip `extensions/sip-extension/`（`README.md` 的「安装与连接」「阅读与保存」、`wxt.config.ts` 的权限与 `host_permissions`）与 `ext/sip-native/src/mcp_http.rs` 的 `/api/clip/` 路由；KN 的扩展是手写 MV3（无 WXT 构建步骤、无依赖）、`/api/clip` 用 Bearer 读写令牌而不是扩展 auto-pair，剪藏函数 `reader_clip_from_extension` 复用阅读收件箱的 `fetch_article` / `save_clip_to_vault`，均为 KN 自写，记入 `third_party/sip/README.md` 的「KN 自有、非 Sip 来源」。
 ## 阅读收件箱（RSS / Atom 订阅 + 网页剪藏）
 
 标题栏「更多」菜单里的「阅读收件箱（订阅 / 剪藏）…」打开一个三栏浮层。参考软件 Sip（细品）的订阅与剪藏功能；个人自用范围内直接复用 / 改编了 Sip 的 OPML、JSON Feed 与网页自动发现订阅代码（来源见 `third_party/sip/README.md`，许可与使用说明见 [LICENSE.md](LICENSE.md)，调研与分期见 [Sip-调研与移植.md](Sip-调研与移植.md)）：
@@ -544,6 +555,8 @@ node scripts/cli-check.mjs      # KN 命令行自检：`src-tauri/src/cli.rs` �
 node scripts/cli-accept.mjs    # KN 命令行验收：直接跑 `src-tauri/target/debug/kn-cli.exe`（不启动窗口），`--version` / `--help`、`vault` / `list` / `search` / `read` / `tags` / `new` / `write` / `doctor` 的文本与 `--json`、`--vault` / `KN_VAULT` / 当前目录、同名后缀、路径穿越与隐藏目录被拒、退出码 1 / 2、`mcp` stdio 只读与 `--write`
 node scripts/social-check.mjs     # 社交连接器纯计算与接线自检：`social.ts` 全部纯函数（五平台规格、目标校验、条目元信息、时间、状态行、存笔记标题与 ReaderArticle、提示）、`bridge` / `controller` / `store` / `SocialDialog` / `social.css` / Rust `social.rs` 接线与文档（见 PLAN §150 的通过条数）
 node scripts/social-accept.mjs   # 社交连接器真窗口验收：内嵌 dist 调试版 + 本机假社交接口（Reddit / GitHub / Bluesky / V2EX / Mastodon），标题栏「更多」→ 社交连接器、五平台切换与默认目标、逐个抓取与请求路径、条目与详情、存为笔记写 `剪藏/社交：…md` 并打开、HTTP 500 错误提示、空目标禁用、Esc 关闭、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
+node scripts/extension-check.mjs  # 浏览器扩展自检：`extensions/kn-extension/` 的 manifest（MV3 / 权限 / host_permissions）、popup.html、popup.js（`/api/clip` / Bearer / storage / scripting / 无外部主机 / `node --check`）、KN 侧 `reader_clip_from_extension` 与 MCP `/api/clip` 路由、文档与脚本清单（见 PLAN §151 的通过条数）
+node scripts/extension-accept.mjs # 浏览器扩展验收：内嵌 dist 调试版 + 本机假文章服务，读写令牌 POST `/api/clip`（带 chrome-extension Origin）→ 200 并写 `剪藏/扩展剪藏测试.md`（tags: [剪藏, 浏览器扩展]、正文、`## 选中文字`）、只读令牌 403、无令牌 401、缺 url / ftp:// / 404 页面 400、GET 405、OPTIONS 204、扩展文件静态校验、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 
