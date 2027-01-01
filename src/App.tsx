@@ -19,6 +19,7 @@ import { AssetsNameDialog } from "./components/AssetsNameDialog";
 import { TagRenameDialog } from "./components/TagRenameDialog";
 import { ReplaceAllDialog } from "./components/ReplaceAllDialog";
 import { GitDialog } from "./components/GitDialog";
+import { WebDavDialog } from "./components/WebDavDialog";
 import { ReaderDialog } from "./components/ReaderDialog";
 import { BooksDialog } from "./components/BooksDialog";
 import { BriefingDialog } from "./components/BriefingDialog";
@@ -48,6 +49,7 @@ import "./styles/writing.css";
 import "./styles/ai.css";
 import "./styles/space.css";
 import "./styles/git.css";
+import "./styles/webdav.css";
 import "./styles/reader.css";
 import "./styles/books.css";
 import "./styles/briefing.css";
@@ -221,6 +223,7 @@ export default function App() {
       <TagRenameDialog />
       <ReplaceAllDialog />
       <GitDialog />
+      <WebDavDialog />
       <ReaderDialog />
       <BooksDialog />
       <BriefingDialog />

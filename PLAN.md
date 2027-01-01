@@ -3292,3 +3292,40 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - 离屏 `canvas.toBlob` 需要把 `Image` 的 `src` 设为 `data:image/svg+xml` 的百分号编码（不是 `encodeBase64`），并且给 canvas 先填白底；光栅化后的 PNG 字节要转普通数组（`Array.from`）才能进 `write_binary_file`。
 - 导出文件名与目录名都要先过 `sanitizeCardFilePart`（Windows 非法字符、尾点、控制字符），否则 `卡片/<标题>/` 会在真实库里建失败；伴随笔记标签同时带「知识卡片」与「卡片」，`cardDeckMarkdown` 的 frontmatter 里用 `tags: [知识卡片, 卡片]`。
 - 验收里 `KN_EXE=1` 连已启动调试版时不能 `kill` 进程，只能还原 `ai.settings` 并关闭本机假 OpenAI 服务；等流式「正在整理知识卡片…」要在 SSE 分片之间留间隔。
+
+## 146. WebDAV 同步（KN 自研，2027-01-01）
+
+**定位**：Sip 路线图 P6「AI 创作与同步」的第四项。每个库单独配置一个 RFC 4918 WebDAV 网盘（坚果云 / Nextcloud / 群晖 NAS / Alist / 自建），标题栏「更多」→「WebDAV 同步…」打开对话框；把库里的 Markdown 笔记双向同步到远端目录，并把同步状态、上次结果与自动同步间隔写回设置。决策：**不搬 Sip 的电子书同步**（`book_webdav.rs` 的 SQLite 七大数据域、远端索引 `_sip/index.json`、云端按需下载、封面与阅读状态合并、书本二进制对象存储）；KN 同步的对象就是库里的 `.md` 工作副本本身，不建远端元数据目录，不搬 Android / iOS 云盘检测。协议层改写 Sip `webdav_client.rs`（自用授权，见 `third_party/sip/README.md`），台账、规划、冲突、命令、界面为 KN 自写。**不新增 Cargo 下载**：SHA-256 用 `sha2`、百分号编码用 `percent-encoding`，两者本来就在 `Cargo.lock` 里（tauri 的传递依赖），这里只是直接声明（`src-tauri/Cargo.toml`）。**密码只进系统钥匙串**：按库路径的 SHA-256 前 16 位做条目名（`webdav:<hash>`），`KN_CONFIG_DIR` 或 debug + `KN_AUTOMATION=1` 时隔离到 `KN-AUTOMATION` 服务，不碰用户真实凭据；设置文件只存地址、远端目录、账号、间隔与上次结果。
+
+**来源**：
+- 协议层（`src-tauri/src/webdav.rs`）：`normalize_base_url` / `normalize_remote_dir` / `encode_rel_segments` / `decode_href_path` / `extract_url_path`、`WebDavClient::new`（Basic 认证、http1_only、超时、回环不走代理）、`send_with_retry`（429 / 503 退避 + `Retry-After`，最多 4 次）、`ensure_dir` / `ensure_root_dir`（逐段 `MKCOL`，403 / 405 / 409 当已存在）、`propfind`（`Depth: 1` + XML 正文）、`parse_propfind_xml`（`getresourcetype` / `getcontentlength` / `getetag` / `getlastmodified`，跳过目录自身、按根路径裁相对路径）、`get_bytes` / `put_bytes`（409 自动建父目录后重试）/ `delete`、`test_connection`（根目录 404 / 409 时建根再查）——**改写自 Sip** `ext/sip-native/src/webdav_client.rs:407-1009`（`WebDavClient` 与 `parse_propfind_xml`），`WebDavConfig` 的字段命名参考 `book_webdav.rs:51-112`；Sip 的同步实现 `book_webdav.rs:945-1668` 未搬。
+- 五网盘预设与文案（`src/lib/webdav.ts` 的 `WEBDAV_PRESETS`）：同口径改写自 Sip `src/components/WebDavSettings.tsx:28-92` 的 `PRESETS`（坚果云 / Nextcloud / 群晖 NAS / Alist / 其他；官方 WebDAV 入口 `https://dav.jianguoyun.com/dav/`）；Sip 的 `WebDavBrowserModal.tsx` 远端浏览与导入、`card_ai.rs` 无关。来源记入 `third_party/sip/README.md` 的「已复制 / 改写的代码」与「KN 自有、非 Sip 来源」。
+- KN 自写：`.kn/webdav.json` 台账（`baseHash` / `remoteHash` / `remoteSize` / `remoteMtime` / `remoteEtag`）、三路规划 `plan_sync` 与 `build_plan`（单测覆盖 9 种矩阵 + 无台账 5 种）、冲突处理（本地为准推到远端主路径，远端版本另写 `*.conflict-<stamp>.md` 同时落远端与本地并登记台账）、`webdav_status / webdav_test / webdav_sync_now / webdav_save_password / webdav_has_password / webdav_disconnect / webdav_reset_ledger / webdav_ledger_count` 八个命令、`src/lib/webdav.ts` 的 `normalizeBaseUrl` / `normalizeRemoteDir` / `isLoopbackUrl` / `webdavConfigError` / `cleanWebDavConfig` / `parseWebDavConfigs` / `webdavConfigFor` / `withWebDavConfig` / `autoSyncDue` / `webdavConfigured` / `formatSyncTime` / `syncReportLine`、`src/components/WebDavDialog.tsx`（`.kn-webdav`、`.kn-webdav-preset[data-preset][aria-pressed]`、`.kn-webdav-test` / `.kn-webdav-sync` / `.kn-webdav-save` / `.kn-webdav-disconnect` / `.kn-webdav-clear-ledger`）、`src/styles/webdav.css`、`src/lib/bridge.ts` 的 `webdavStatus / webdavTest / webdavSyncNow / webdavSavePassword / webdavHasPassword / webdavDisconnect / webdavResetLedger / webdavLedgerCount`、`controller` 的 `openWebDavDialog / closeWebDavDialog / saveWebDavConfig / testWebDavConnection / syncWebDavNow / disconnectWebDav / resetWebDavLedger / checkWebDavAutoSync / startWebDavAutoTimer`、`window.__kn.webdav`、`TitleBar` 的「更多」菜单入口、`App.tsx` 挂载。
+
+**行为**：
+- 配置按库路径存设置文件的 `webdavConfigs`（随「更换文件夹…」搬）；密码不进设置文件、不进库、不回显；对话框只显示「已保存密码 / 还没有保存密码」与台账条数。保存时密码留空保持不变，勾「清除已保存的密码」再保存才删除（等同断开）。
+- 测试连接用表单里当前填的地址 / 账号 / 密码（密码空则沿用已存的）做 `PROPFIND`，根目录不存在就建；不写台账、不改配置。坚果云预设要求 https，自建允许 `http://127.0.0.1` / `localhost` / `[::1]`。
+- 同步前先把正在编辑的文档落盘；同步后按结果刷新文件树，如果当前打开的文档被远端删了会关掉它的标签。状态行显示 `上次同步 YYYY-MM-DD HH:mm · 上传 N · 下载 N · 远端删除 N · 本地删除 N · 冲突 N`，失败的写 `上次同步失败（…）：原因`。
+- 冲突：本地保留为主，远端主路径写本地版本；远端版本写 `笔记名.conflict-<本地毫秒时间戳>.md`，**同时写本地与远端**并登记进台账（下次同步直接是「已同步」，不会又把副本拉一遍或再触发冲突）。冲突副本本身是普通 `.md`，按规则参与后续同步。
+- 删除：本地删了而远端还是上次同步的版本 → 删远端；远端删了而本地没改 → 删本地（只有本地有台账 baseline 才删，没台账的两端差异一律按上传 / 下载 / 冲突，不删）。本地删了但远端被别人改过 → 拉回来（删除被远端新改动推翻）；远端删了但本地改过 → 重新上传。
+- 自动同步只在「已配置好（地址 + 账号 + 有密码）+ 勾了启用 + 间隔 > 0」时触发；每 15 秒检查一次，距上次尝试满 N 分钟就同步一次（与 Git 自动提交同一条定时器写法）；换库、保存配置、每次同步结束重置计时。改配置不丢上次同步摘要（`lastSyncAt / lastSyncSummary / lastSyncError` 从已存的配置带过来）。
+- 范围：只同步 `.md` / `.markdown`；任一路径段是隐藏项（`.` 开头）或依赖 / 构建目录（与 `lib.rs::is_ignored_dir_name` 同表：`node_modules` / `dist` / `build` / `target` / `coverage` / `vendor` / `__pycache__`）、库根 `README.md` / `README.markdown`、非 Markdown 文件（附件、`.kn/`、`.git/` 等）都不同步。单篇超过 16 MiB 跳过（读不下）。本地相对路径统一 `/`，`safe_rel_path` 拒绝 `..` 与绝对路径，写本地前还会按同一规则再校验一次。
+- 远端读取：先 `PROPFIND Depth: 1`；台账里已有且远端摘要与台账一致（ETag 优先，其次大小 + 修改时间）直接复用台账里的 `remoteHash`，不再 `GET` 正文；否则 `GET` 取正文算 SHA-256（不盲信 ETag）；台账里没有的远端 `.md` 一律 `GET`。`PUT` 的响应头有 ETag 就记下，没有就记本地大小、时间留 0（下次靠大小判断）。
+- 本机回环地址不走系统代理（验收的本机假 WebDAV 走直连）；真实网盘沿用 reqwest 默认系统代理；429 / 503 / 网络错误退避重试，最多 4 次，本机回环的重试等待压到毫秒级（验收不等）。同步互斥：一次只跑一个同步（`WEBDAV_BUSY` 原子标志），并发点「立即同步」提示「正在同步中，请稍候」。
+- `KN_WEBDAV_TEST_PASSWORD` 环境变量：仅当 keyring 不可用时（读密码出错）作为兜底读取；正常路径仍走 Windows 凭据管理器。
+
+**验收**（2027-01-01）：
+- `node scripts/webdav-check.mjs`：**67/67** 通过——纯函数（预设 / 归一 / 校验 / 清洗 / 计时 / 结果行）与前后端接线、文档断言。
+- `cargo test --lib webdav:: --offline`：**11 passed**（URL / 远端目录归一、`safe_rel_path` 拒绝穿越、同步范围与忽略规则、SHA-256 已知向量、HTTP-date 解析、冲突副本命名、无台账 5 种规划情形、有台账 9 种矩阵、远端「未变」判断优先 ETag 再大小 + 时间、Sip 风格 PROPFIND XML 解析、`build_plan` 排序与过滤）。
+- `node scripts/webdav-accept.mjs`：**76/76** 通过——真窗口验收（内嵌 dist 调试版 + 本机假 WebDAV，支持 `KN_EXE=1`）——标题栏「更多」→ WebDAV 同步、五预设、表单校验报错、测试连接（本机假 WebDAV 收到 `PROPFIND` / `MKCOL`、Basic 认证正确）、保存配置与密码（设置文件不出现密码明文，keyring 存到 `KN-AUTOMATION`）、立即同步上传 / 下载 / 冲突副本 / 远端删 / 本地删、清空台账、断开、自动同步定时触发、全程 0 外部请求、0 控制台错误；报告 `samples/reports/webdav-accept.json`、截图 `samples/reports/webdav-accept-*.png`。
+
+**踩坑**：
+- 子目录 `README.md` 是正常笔记，只有库根 README 被忽略（与 `lib.rs::is_ignored_rel` 一致）；单测一开始把 `a/README.md` 写成不可同步，跑出来就报。
+- `reqwest::ClientBuilder::no_proxy()` 不是无条件能加的：真实网盘经常要走系统代理，只有本机回环地址才加；写成两个 builder 分支（回环 / 非回环）而不是一个 builder 再条件调用。
+- `PROPFIND` 返回的相对路径可能带中文、空格等需要百分号编码；`decode_href_path` 要先从 `href` 提路径（去掉 `https://host` 与查询串）再解码，最后按库根解出的路径裁出相对路径；Sip 的 `parse_propfind_xml` 里 `href_raw.ends_with('/')` 判断目录，这里照搬（有些服务器目录 href 不带尾斜杠时靠 `resourcetype` 里的 `collection` 兜底）。
+- `PUT` 成功后响应头不一定带 ETag，也不一定带内容长度；台账里的 `remote_size` 只能用刚读的本地字节数、`remote_mtime` 记 0。下一次「远端未变」判断就退回到比大小（大小相同当作没变）；远端文件被别处改成恰好同样大小且服务端不给 ETag / 时间才会漏判，这是远端不支持 ETag 时的已知边界。
+- 冲突副本既要写到远端（`PUT`），也要写到本地（`write_local_note`），并且要登记进台账；只写一端的话，下次同步会把副本当成新文件再下载 / 再上传。副本名用本地毫秒时间戳，正常不会撞。
+- `webdav_status` 命令必须带 `#[tauri::command]`，否则 `generate_handler!` 找不到 `__cmd__` 符号；`webdav_sync_now` 返回的 `SyncReport` 必须是 `pub`，否则 Tauri 宏报「private type」。
+- 验收里 `KN_EXE=1` 连已启动调试版时不能杀进程，要还原该库的 `webdavConfigs`、删除测试写进钥匙串的密码（`webdav.disconnect`）并关掉本机假 WebDAV 服务；用独立 `KN_CONFIG_DIR` / `KN_AUTOMATION=1` 避免碰真实凭据。
+- 控制器里 `webdavConfigs` 的 `setState` 类型必须先加进 `AppState`（`store.ts`），否则 `setState({ webdavConfigs })` 全报「不存在于 Partial<AppState>」；`formatSyncTime` 原来多了一个 `nowMs` 参数没用，tsc 报未使用参数，删掉。
+- 检查脚本里多行锚点不要写成 PowerShell 双引号字符串：反引号在 PowerShell 里是转义符，脚本内锚点要用单引号 here-string 或 JS 模板字面量。

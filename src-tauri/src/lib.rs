@@ -27,6 +27,7 @@ mod global_shortcuts;
 mod index;
 mod memory;
 mod watcher;
+mod webdav;
 
 /// 超过这个大小的文本文件不打开，避免把编辑器卡死。
 const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
@@ -985,7 +986,15 @@ pub fn run() {
             agent::agent_status,
             agent::agent_prompt,
             agent::agent_cancel,
-            agent::agent_stop
+            agent::agent_stop,
+            webdav::webdav_status,
+            webdav::webdav_test,
+            webdav::webdav_sync_now,
+            webdav::webdav_save_password,
+            webdav::webdav_has_password,
+            webdav::webdav_disconnect,
+            webdav::webdav_reset_ledger,
+            webdav::webdav_ledger_count
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

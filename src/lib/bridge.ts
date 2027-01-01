@@ -370,6 +370,88 @@ export function gitCommit(
   return invoke<GitCommitResult>("git_commit", { vault, remote, branch, message, push });
 }
 
+/* ── WebDAV 同步（src-tauri/src/webdav.rs，PLAN §146） ── */
+
+export interface WebDavStatus {
+  configured: boolean;
+  /** Rust 侧 `webdav_status` 返回 camelCase（与 SyncReport / TestResult 一致）。 */
+  hasPassword: boolean;
+  syncing: boolean;
+  syncedCount: number;
+  /** 回显配置（camelCase 的配置对象，由 controller 传入的那份）。 */
+  config: Record<string, unknown>;
+}
+
+export interface WebDavTestResult {
+  ok: boolean;
+  latencyMs: number;
+  rootCreated: boolean;
+  entries: number;
+  message: string;
+}
+
+export interface WebDavSyncStep {
+  rel: string;
+  action: string;
+}
+
+export interface WebDavSyncReport {
+  uploaded: number;
+  downloaded: number;
+  remoteDeleted: number;
+  localDeleted: number;
+  conflicts: number;
+  conflictPaths: string[];
+  unchanged: number;
+  tracked: number;
+  steps: WebDavSyncStep[];
+  summary: string;
+}
+
+/** 查当前库的 WebDAV 状态（台账条数、是否已存密码、是否正在同步）。 */
+export function webdavStatus(vault: string, config?: Record<string, unknown>): Promise<WebDavStatus> {
+  return invoke<WebDavStatus>("webdav_status", { vault, config: config ?? null });
+}
+
+/** 用表单里的地址 / 账号 / 密码做一次 PROPFIND 测试（根目录不存在会顺手创建）。 */
+export function webdavTest(payload: {
+  url: string;
+  remoteDir: string;
+  username: string;
+  password: string;
+}): Promise<WebDavTestResult> {
+  return invoke<WebDavTestResult>("webdav_test", { payload });
+}
+
+/** 立即同步一次（读钥匙串里的密码）。 */
+export function webdavSyncNow(vault: string, config: Record<string, unknown>): Promise<WebDavSyncReport> {
+  return invoke<WebDavSyncReport>("webdav_sync_now", { vault, config });
+}
+
+/** 保存密码到系统凭据库（空串 = 删除）。不回显密码，也不写进设置文件。 */
+export function webdavSavePassword(vault: string, password: string): Promise<void> {
+  return invoke<void>("webdav_save_password", { vault, password });
+}
+
+export function webdavHasPassword(vault: string): Promise<boolean> {
+  return invoke<boolean>("webdav_has_password", { vault });
+}
+
+/** 断开同步：删密码 + 清台账（不动远端与本地笔记）。 */
+export function webdavDisconnect(vault: string): Promise<void> {
+  return invoke<void>("webdav_disconnect", { vault });
+}
+
+/** 清空台账（不改两端文件；下次同步重新对一遍）。 */
+export function webdavResetLedger(vault: string): Promise<void> {
+  return invoke<void>("webdav_reset_ledger", { vault });
+}
+
+/** 台账条目数（验收 / 调试用）。 */
+export function webdavLedgerCount(vault: string): Promise<number> {
+  return invoke<number>("webdav_ledger_count", { vault });
+}
+
 /* ── 索引与搜索（src-tauri/src/index.rs） ── */
 
 export interface IndexStatus {

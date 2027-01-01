@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { ReviewCard } from "../components/memory/ReviewView";
 import type { Backlink, DirEntry, GitStatus, GraphData, IndexStatus, NoteSummary, TagCount, TrashItem, UnusedAttachment } from "./bridge";
 import type { GitConfig } from "./git";
+import type { WebDavConfig } from "./webdav";
 import type {
   BackupInfo,
   DueItem,
@@ -166,6 +167,7 @@ export interface AppState {
   attachmentNames: Record<string, string>;
   /** 每个库的版本管理（Git）配置：库路径 → 远程、分支、自动提交间隔、是否推送。 */
   gitConfigs: Record<string, GitConfig>;
+  webdavConfigs: Record<string, WebDavConfig>;
   tree: TreeNode[];
   expanded: string[];
   tabs: Tab[];
@@ -290,6 +292,14 @@ export interface AppState {
   gitStatus: GitStatus | null;
   /** 正在提交或查询 Git 状态。 */
   gitBusy: boolean;
+  /** 「WebDAV 同步」对话框是否打开（PLAN §146）。 */
+  webdavOpen: boolean;
+  /** 当前库是否已存 WebDAV 密码（不回显密码本身）。 */
+  webdavHasPassword: boolean;
+  /** 台账里的同步条目数。 */
+  webdavSyncedCount: number;
+  /** 正在同步 / 测试连接。 */
+  webdavBusy: boolean;
   /** 「阅读收件箱」（RSS 订阅 + 网页剪藏）对话框是否打开。 */
   readerOpen: boolean;
   /** 「书架」（电子书与 PDF）对话框是否打开（PLAN §132）。 */
@@ -369,6 +379,7 @@ const initialState: AppState = {
   attachmentDirs: {},
   attachmentNames: {},
   gitConfigs: {},
+  webdavConfigs: {},
   tree: [],
   expanded: [],
   tabs: [],
@@ -435,6 +446,10 @@ const initialState: AppState = {
   gitOpen: false,
   gitStatus: null,
   gitBusy: false,
+  webdavOpen: false,
+  webdavHasPassword: false,
+  webdavSyncedCount: 0,
+  webdavBusy: false,
   readerOpen: false,
   booksOpen: false,
   briefingOpen: false,
