@@ -3104,6 +3104,36 @@ pub async fn reader_article_for_item(
     Ok(article)
 }
 
+/// 浏览器扩展剪藏（PLAN §151）：抓取 URL 正文 → 可选覆盖标题 / 追加选中文字 → 存成
+/// `剪藏/<标题>.md`（tags: [剪藏, 浏览器扩展]）。由 MCP Server 的 `POST /api/clip` 调用。
+pub async fn reader_clip_from_extension(
+    vault: String,
+    url: String,
+    title: Option<String>,
+    selection: Option<String>,
+) -> Result<SavedClip, String> {
+    let parsed = validate_url(&url)?;
+    let root = Path::new(&vault);
+    if !root.is_dir() {
+        return Err(format!("库目录不存在：{vault}"));
+    }
+    let mut article = fetch_article(parsed.as_str(), Some(&vault), &|_| {}).await?;
+    if let Some(title) = title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        article.title = title.to_string();
+    }
+    if let Some(selection) = selection.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let quote: String = selection.lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n");
+        if !article.markdown.trim().is_empty() {
+            article.markdown.push_str("\n\n");
+        }
+        article.markdown.push_str("## 选中文字\n\n");
+        article.markdown.push_str(&quote);
+        article.markdown.push('\n');
+    }
+    let _guard = READER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    save_clip_to_vault(&vault, &article, &["浏览器扩展".to_string()])
+}
+
 #[tauri::command]
 pub async fn reader_save_clip(
     vault: String,

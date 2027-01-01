@@ -909,6 +909,9 @@ fn origin_allowed(origin: &str) -> bool {
     clean.starts_with("http://localhost")
         || clean.starts_with("http://127.0.0.1")
         || clean.starts_with("http://[::1]")
+        || clean.starts_with("chrome-extension://")
+        || clean.starts_with("moz-extension://")
+        || clean.starts_with("safari-web-extension://")
         || clean == "tauri://localhost"
         || clean == "http://tauri.localhost"
         || clean == "https://tauri.localhost"
@@ -1084,6 +1087,55 @@ fn handle_connection(
         respond(&mut stream, 401, &headers, &body);
         return;
     };
+    // 浏览器扩展剪藏（PLAN §151）：POST /api/clip，Bearer 读写令牌；抓正文存 `剪藏/<标题>.md`。
+    if path == "/api/clip" {
+        if request.method != "POST" {
+            let mut headers: Vec<(&str, String)> = vec![("Allow", "POST, OPTIONS".into())];
+            if let Some(origin) = origin.filter(|o| origin_allowed(o) && !o.trim().is_empty()) {
+                headers.push(("Access-Control-Allow-Origin", origin.to_string()));
+            }
+            respond(&mut stream, 405, &headers, b"");
+            return;
+        }
+        if scope != AuthScope::ReadWrite {
+            json_reply(
+                &mut stream,
+                403,
+                &json!({ "ok": false, "code": "mcp_write_forbidden", "error": "Forbidden: write-enabled MCP token required" }),
+                origin,
+            );
+            return;
+        }
+        let parsed: Value = match serde_json::from_slice(&request.body) {
+            Ok(v) => v,
+            Err(e) => {
+                json_reply(&mut stream, 400, &json!({ "ok": false, "error": format!("请求不是合法 JSON：{e}") }), origin);
+                return;
+            }
+        };
+        let url = parsed.get("url").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if url.is_empty() {
+            json_reply(&mut stream, 400, &json!({ "ok": false, "error": "缺少 url" }), origin);
+            return;
+        }
+        let title = parsed.get("title").and_then(Value::as_str).map(str::to_string);
+        let selection = parsed.get("selection").and_then(Value::as_str).map(str::to_string);
+        let vault_now = vault.lock().ok().and_then(|g| g.clone());
+        let Some(vault_now) = vault_now else {
+            json_reply(&mut stream, 400, &json!({ "ok": false, "error": "还没有打开库" }), origin);
+            return;
+        };
+        match tauri::async_runtime::block_on(crate::reader::reader_clip_from_extension(vault_now, url, title, selection)) {
+            Ok(saved) => json_reply(
+                &mut stream,
+                200,
+                &json!({ "ok": true, "path": saved.path, "title": saved.title, "chars": saved.chars }),
+                origin,
+            ),
+            Err(e) => json_reply(&mut stream, 400, &json!({ "ok": false, "error": e }), origin),
+        }
+        return;
+    }
     if path != "/mcp" {
         json_reply(&mut stream, 404, &json!({ "ok": false, "error": "Not found" }), origin);
         return;
@@ -1481,6 +1533,9 @@ mod tests {
         assert!(origin_allowed("http://localhost:1420"));
         assert!(origin_allowed("http://127.0.0.1:5538"));
         assert!(origin_allowed("tauri://localhost"));
+        assert!(origin_allowed("chrome-extension://abcdefghijklmnop"));
+        assert!(origin_allowed("moz-extension://abc"));
+        assert!(origin_allowed("safari-web-extension://abc"));
         assert!(!origin_allowed("https://evil.example"));
         assert_eq!(query_param("/mcp?token=kn_ro_x&x=1", "token"), "kn_ro_x");
         assert_eq!(query_param("/mcp", "token"), "");

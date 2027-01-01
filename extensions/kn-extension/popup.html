@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KN 剪藏</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f7f5f0;
+        --fg: #1f1b16;
+        --muted: #6f6658;
+        --border: rgba(31, 27, 22, 0.16);
+        --accent: #b0522d;
+        --accent-fg: #ffffff;
+        --panel: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14171c;
+          --fg: #f3efe6;
+          --muted: #a9a295;
+          --border: rgba(243, 239, 230, 0.16);
+          --accent: #d6a654;
+          --accent-fg: #14171c;
+          --panel: #1d222a;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        width: 320px;
+        padding: 14px;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 15px;
+      }
+      p.hint {
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      label {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      input {
+        width: 100%;
+        margin-top: 3px;
+        padding: 6px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--fg);
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      button {
+        flex: 1 1 0;
+        padding: 7px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--fg);
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      button.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      #status {
+        margin-top: 10px;
+        padding: 7px 9px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--fg);
+        font-size: 12px;
+        word-break: break-all;
+        min-height: 30px;
+      }
+      #status.error {
+        color: #c0392b;
+      }
+      #status.ok {
+        color: var(--accent);
+      }
+      code {
+        font-size: 11.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>KN 剪藏</h1>
+    <p class="hint">
+      把当前网页或选中文字剪藏到本机 KN 知识库。只连 <code>127.0.0.1</code> 的 KN MCP 服务，不访问外部网络。
+    </p>
+    <label>
+      KN MCP 读写令牌
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="kn_rw_…（在 KN「更多 → MCP Server…」里复制）" />
+    </label>
+    <label>
+      端口
+      <input id="port" type="number" min="1" max="65535" value="41938" />
+    </label>
+    <div class="row">
+      <button id="clip-page" class="primary" type="button">剪藏当前页</button>
+      <button id="clip-selection" type="button">剪藏选中文字</button>
+    </div>
+    <div id="status" role="status">填好读写令牌后点「剪藏当前页」。</div>
+    <script src="popup.js"></script>
+  </body>
+</html>
