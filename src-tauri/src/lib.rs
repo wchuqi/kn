@@ -28,7 +28,8 @@ mod index;
 mod memory;
 mod watcher;
 mod webdav;
-mod mcp;
+pub mod mcp;
+pub mod cli;
 
 /// 超过这个大小的文本文件不打开，避免把编辑器卡死。
 const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;

@@ -4,6 +4,8 @@ version = "0.10.0"
 description = "KN — 本地优先的 Markdown 知识库"
 authors = ["you"]
 edition = "2024"
+# 同一包里有第二个 bin（src/bin/kn-cli.rs，PLAN §148）：告诉 Tauri / cargo 默认跑桌面应用 kn。
+default-run = "kn"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
