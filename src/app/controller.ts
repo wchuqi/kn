@@ -74,6 +74,17 @@ import {
 import * as bridge from "../lib/bridge";
 import { cleanReaderUrl, feedDisplayTitle } from "../lib/reader";
 import { normalizeFeedUrl } from "../lib/feedDirectory";
+import {
+  COMPANION_CONTEXT_CHARS,
+  companionHistory,
+  companionMessages,
+  companionNoteMarkdown,
+  companionNotePath,
+  companionSources,
+  type CompanionMessage,
+  type CompanionSource,
+} from "../lib/companion";
+import { localDateKey } from "../lib/briefing";
 import { buildBilingualMessages, parseTranslationResponse } from "../lib/bilingual";
 import {
   buildSelectionPrompt,
@@ -4471,6 +4482,94 @@ export function cancelAi(): void {
   void bridge.aiCancel().catch(() => {});
 }
 
+export interface CompanionAskResult {
+  stopped: boolean;
+}
+
+/**
+ * 原文引用的 AI 伴读（PLAN §143）：把当前原文切成带编号的 `[S#]` 段落，
+ * 连同历史与提问一起送进写作模型的流式通路。
+ *
+ * 和写作面板共用 `ai.text` 的接口配置与密钥，但不碰面板的对话历史（`aiTurns`）；
+ * 伴读的上下文与对话只活在这篇原文的伴读栏里。
+ */
+export async function companionAskStream(
+  article: { title: string; url: string },
+  question: string,
+  markdown: string,
+  history: readonly CompanionMessage[],
+  onChunk: (chunk: string) => void,
+): Promise<CompanionAskResult> {
+  const { ai } = getState();
+  if (!ai.text.baseUrl.trim()) throw new Error("先到「AI 设置」里填写作模型的接口地址");
+  if (!ai.text.model.trim()) throw new Error("先到「AI 设置」里填写作模型");
+  const sources = companionSources(markdown);
+  let text = "";
+  const unlisten = await bridge.onAiStream((chunk) => {
+    text += chunk;
+    onChunk(chunk);
+  });
+  try {
+    const stopped = await bridge.companionAskStream({
+      config: aiConfig("text"),
+      model: ai.text.model.trim(),
+      messages: companionMessages({
+        title: article.title,
+        url: article.url,
+        sources,
+        question,
+        history: companionHistory(history),
+      }),
+      temperature: 0.4,
+      maxTokens: 1600,
+      contextTokens: Math.max(2048, Math.ceil(COMPANION_CONTEXT_CHARS / 2.5)),
+    });
+    return { stopped };
+  } finally {
+    unlisten();
+  }
+}
+
+export interface CompanionSaveInput {
+  title: string;
+  url: string;
+  siteName?: string | null;
+  question: string;
+  answer: string;
+  sources: readonly CompanionSource[];
+}
+
+/** 把一轮伴读问答存成 `伴读/` 下的笔记：提问、回答（保留 `[S#]`）、原文引用清单。 */
+export async function saveCompanionNote(input: CompanionSaveInput): Promise<string | null> {
+  const { vault } = getState();
+  if (!vault) {
+    toast("先打开一个库");
+    return null;
+  }
+  const answer = input.answer.trim();
+  if (!answer) return null;
+  const path = await companionNotePath(vault, input.title, (candidate) => bridge.pathExists(candidate));
+  const markdown = companionNoteMarkdown({
+    title: input.title,
+    url: input.url,
+    siteName: input.siteName,
+    dateKey: localDateKey(Date.now()),
+    question: input.question,
+    answer,
+    sources: input.sources,
+  });
+  try {
+    await bridge.createFile(path, markdown);
+  } catch (err) {
+    toast(`保存伴读笔记失败：${errorMessage(err)}`);
+    return null;
+  }
+  touchSelf(path);
+  await refreshTree();
+  toast(`已存为伴读笔记：${basename(path)}`);
+  return path;
+}
+
 /**
  * 让模型画一张图，存进笔记同级的 `assets/`，返回相对路径。
  *
@@ -6597,6 +6696,12 @@ interface KnDebug {
     /** 直接调免费翻译命令（验收脚本用）：验证引擎回退与错误文案，不经过写作模型。 */
     freeTranslate: (texts: string[], target: string, engine?: string) => Promise<{ translations: string[]; engine: string }>;
   };
+  /** 原文引用的 AI 伴读（PLAN §143；验收脚本用）。 */
+  companion: {
+    ask: typeof companionAskStream;
+    save: typeof saveCompanionNote;
+    sources: (markdown: string, limit?: number) => CompanionSource[];
+  };
   /** Agent 对话面板（验收脚本用）。 */
   agent: {
     open: () => void;
@@ -6899,6 +7004,11 @@ window.__kn = {
     organize: aiOrganizeNote,
     applyOrganize: applyAiOrganize,
     dismissOrganize: dismissAiOrganize,
+  },
+  companion: {
+    ask: companionAskStream,
+    save: saveCompanionNote,
+    sources: (markdown, limit) => companionSources(markdown, limit),
   },
   agent: {
     open: openAgentPanel,

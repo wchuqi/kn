@@ -548,6 +548,21 @@ pub async fn ai_chat_stream(
     chat_stream(request, app, &state).await
 }
 
+/// 原文引用的 AI 伴读（PLAN §143）：把带 `[S#]` 原文段落的消息送进同一条流式通路。
+///
+/// 与 `ai_chat_stream` 共用 `AiCancel`，所以「停止」对伴读同样有效；
+/// 单独成一个命令是为了验收时能分辨普通写作请求与伴读请求，
+/// 也方便以后在 Rust 侧给伴读加独立的上下文预算策略而不影响写作面板。
+#[tauri::command]
+pub async fn companion_ask_stream(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AiCancel>,
+    request: ChatRequest,
+) -> Result<bool, String> {
+    state.reset();
+    chat_stream(request, app, &state).await
+}
+
 /// 服务只返回 URL 时，由 Rust 侧把图片下载下来。
 #[tauri::command]
 pub async fn ai_download(url: String) -> Result<Vec<u8>, String> {
@@ -633,6 +648,24 @@ mod tests {
         // 下一次生成开始时会复位，用户还能接着用。
         cancel.reset();
         assert!(!cancel.is_stopped());
+    }
+
+    #[test]
+    fn fit_messages_keeps_companion_question_and_system() {
+        // 伴读的第一条消息里塞了整篇原文段落，超出预算时只能砍掉中间的旧上下文，
+        // system 规则与最后一条提问必须完整保留，否则模型收不到「用 [S#] 标注」的约束。
+        let sources = "字".repeat(30000);
+        let mut messages = vec![
+            msg("system", "你是 KN 的原文伴读助手。"),
+            msg("user", &format!("<原文段落>\n[S1] {sources}\n</原文段落>")),
+            msg("assistant", "好的，请提问。"),
+            msg("user", "这篇讲了什么？"),
+        ];
+        fit_messages(&mut messages, 4000);
+        assert_eq!(messages[0].content, "你是 KN 的原文伴读助手。");
+        let last = messages.last().unwrap();
+        assert_eq!(last.content, "这篇讲了什么？");
+        assert!(messages.iter().all(|m| estimate_tokens(&m.content) < 4000));
     }
 
     #[test]

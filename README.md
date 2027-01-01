@@ -59,6 +59,7 @@ PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + �
 - **右栏 · 正文预览**：订阅条目点开时先看源自带的正文；正文太短（少于 200 字）或没有正文时，会去抓原文链接再抽取缓存。预览顶部显示标题、站点 / 作者 / 发布时间，以及「存为笔记」「标为已读 / 未读」「打开原文」。抽取失败会明确说明原因（如需要登录或正文由脚本渲染）。
 - **右栏 · 双语对照**：外文文章（标题 + 正文以非中文为主）的预览顶部会出现「原文 / 双语 / 仅译文」三态按钮，默认停在「原文」、不调用模型。切到「双语」时保留原文段落，并在每段下方追加一条引用块译文；切到「仅译文」时用译文替换可翻译段落，代码块、中文段落与不可翻译块原样保留。翻译复用「AI 设置」里的写作模型（OpenAI 兼容 `/chat/completions`，一次请求最多带 48 段，逐项 1:1 返回 `{"translations": [...]}`；也可在 AI 设置里把「翻译引擎」换成内置免费端点，失败自动回退、冷却 300 秒，见下文「免费翻译引擎」），提示词带文章标题与作者作上下文；模型没按条返回、缺段或返回非 JSON 时给出中文错误并可点「重试」，重试只补缺译文的段落。译文按「文章 URL + 正文长度与哈希」缓存在本机 `localStorage`，重开同一篇文章直接复用、不再请求模型；点「重新翻译」会强制重新请求并替换旧译文。翻译进行中显示「正在翻译双语对照 N/M…」，切回「原文」或关闭浮层会立即取消，迟到的译文不再写入界面。中文文章不显示双语栏、不调用模型；未配置写作模型时提示先到「AI 设置」里填写。
 - **右栏 · 划词翻译与离线词典**：在只读预览里拖选文字（单词、短语、整句或中文段落）后，选区旁弹出浮层：英文单词 / 短语（≤ 6 词）先显示本地离线词典（预置词本 / 我的生词本 / 真人例句库，含音标、中文释义与来源词本），再调用「AI 设置」里的写作模型给出语境义；整句或中文选区直接走句子提示词（中文译为英文）。浮层显示目标语言、引用原文、译文与错误提示，可「复制译文」「重试」；英文单词 / 短语的译文可一键「加入生词本」（写入本机 `vocab/state.json` 的「我的生词本」，带音标与释义）。按 `Esc` 先关浮层、再按才关收件箱；点浮层外或滚动预览也会收起。离线词典不联网；只有翻译请求会访问你配置的写作模型接口，未配置时提示先到「AI 设置」里填写。中文文章不显示双语栏，但划词翻译照常可用。
+- **右栏 · AI 伴读（原文引用）**：正文预览下方有一条可折叠的「AI 伴读」栏（决策与踩坑见 `PLAN.md` §143）。它把当前原文切成带编号的 `[S#]` 段落（标题、引用块、列表项、代码围栏、段落各自成段，超长按 420 字切，最多 48 段），连同提问与多轮历史一起交给「AI 设置」里的写作模型流式回答。回答里的 `[S#]` 渲染成引用按钮：编号在本篇原文段落里查得到的，点一下滚到上方正文对应段落并临时高亮；查不到的标「未核实」（划线置灰、不可点，悬停说明原因）。栏里有五个快捷提问（概括 / 要点 / 术语 / 质疑 / 怎么用）与自由输入（Enter 发送、Shift+Enter 换行）；生成中按钮变「停止」，停止或出错时保留已生成的部分并标明。没配写作模型时给出「去 AI 设置」按钮；伴读不读也不写写作面板的对话历史，每篇原文的伴读对话各自独立。最后一条回答下方可「存为笔记」：写入当前库 `伴读/伴读 · <标题>.md`（重名自动编号 ` 2`、` 3`…），frontmatter 带 `title` / `date` / `tags: [伴读]` / `source`，正文是提问、回答（保留 `[S#]`）与核对过的原文引用清单；存好后可点「打开笔记」直接查看。
 - **存为笔记**：写入当前库的 `剪藏/` 目录（没有就自动创建），文件名为清洗后的标题（去掉 `< > : " / \ | ? *` 等非法字符、压空白、最多 80 字）；同名自动编号为 `标题 2.md`、`标题 3.md`…，不覆盖旧笔记。剪藏输入框下方可填可选标签（逗号、中文逗号或空格分隔，可带 `#`）；标签按 KN 标签规则归一（只留字母、数字、`_`、`-`、`/`，去重忽略大小写、最多 20 个、至少含一个非数字字符），并强制带上「剪藏」。输入框下方还会给出最多 3 个「推荐标签」chip（只显示标签名、不带 `#`，点一下按逗号追加进输入框、已填的不再推荐）：优先复用库里已有的标签（按使用频次排好，匹配标题 + 站点 + 作者 + 摘要 + 正文前 1500 字，且沿用库里的大小写），不够再按 15 组双语主题词典（AI / 大模型 / 芯片 / 产品 / 设计 / 编程 / 开源 / 创业 / 商业 / 效率 / 写作 / 播客 / 阅读 / 科学 / 投资，只查标题）兜底；这套规则改编自 Sip 的 `tagSuggestions.ts`，1–3 位英文 / 数字词按词边界匹配（避免 `daily` 命中 `ai`），纯数字与单字符已有标签跳过。frontmatter 写 `title`、`source`、`date`、`tags: [剪藏, …]`（例如填 `#技术，读书, 2026, AI!` 得到 `tags: [剪藏, 技术, 读书, AI]`），正文是 `# 标题`、一行 `> 来源：[站点](网址) · 剪藏于 时间`（有作者 / 发布时间时附上）和抽取出的 Markdown。保存后自动刷新文件树并打开这篇笔记。
 - **剪藏图片本地化**：抓取正文时把 Markdown 里的远程图片下载到 `<库>/剪藏/assets/clip-<8位>/img-01.png` 这类位置（`<8位>` 是文章最终 URL 的 FNV-1a 哈希前 8 位），并把正文里的图片地址改写成相对路径 `assets/clip-<8位>/img-NN.<扩展名>`；预览和存下的笔记都直接显示本地图片，换库位置 / 换机器也能找到。预览顶部会显示「已本地化 N 张图片，M 张未下载」这样的摘要，存为笔记后的 toast 也会报成功 / 失败数量。下载失败的图片保留原远程地址、不阻断其它图片；单张超时 12 秒、上限 10 MB、最多 30 张，只收图片响应（拒绝 HTML / JSON 等），带 Safari UA 与 Referer，GitHub `blob` 图片地址自动换成 `raw`；`[![缩略图](小图)](原图)` 这类链接图片优先下载原图，原图不是图片时退回缩略图。订阅条目抓原文时同样本地化，RSS 自带的正文保持原样。
 - **数据与边界**：订阅（含 OPML 分组 `groupName`）、已读状态存在库内 `.kn/reader.json`（隐藏、不进版本库、不进索引）；抓取超时 25 秒、单页上限 8 MB，网络请求放在 Rust 侧（避开 WebView 的跨域限制），只允许 http(s)。关闭浮层按 `Esc` 或点遮罩。
@@ -300,7 +301,7 @@ pnpm smoke                 # 单独跑发布包冒烟（node scripts/smoke-relea
 pnpm package            # = tauri build + NSIS 完整性校验
 ```
 
-产物：`src-tauri/target/release/bundle/nsis/KN_0.9.0_x64-setup.exe`
+产物：`src-tauri/target/release/bundle/nsis/KN_0.10.0_x64-setup.exe`
 
 ### GitHub Actions 自动出包（Windows AMD64）
 
@@ -312,7 +313,7 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 步骤：检出 → `pnpm/action-setup@v6.1.1`（pnpm 12.8.1）→ `actions/setup-node@v7.2.0`（Node 22）→ `dtolnay/rust-toolchain@v1`（Rust 1.96.1 MSVC）→ `Swatinem/rust-cache@v2.9.3`（Cargo 缓存）→ `pnpm install --frozen-lockfile` → `pnpm package`（`tauri build` 出 NSIS + `scripts/verify-setup.mjs` 校验 CRC）→ 复制到 `src-tauri/target/ci-artifact/windows-amd64/`、生成 `SHA256SUMS.txt`、写运行摘要 → `actions/upload-artifact@v7.0.2` 上传 Artifact `kn-windows-amd64-setup`（保留 30 天，找不到安装包直接失败）。所有 action 固定在上面的版本标签，构建 job 权限只有 `contents: read`（发布 job 的权限见下），没有使用任何 secrets；`CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 沿用本机踩坑后的编译参数。
 
-**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.9.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
+**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.10.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
 
 下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；仓库已公开，无需登录即可下载）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
 
@@ -454,6 +455,8 @@ node scripts/hn-check.mjs         # Hacker News 精读纯计算自检：`hn.ts` 
 node scripts/hn-accept.mjs        # Hacker News 精读真窗口验收：更多菜单打开、五榜单切换与刷新、点帖子看详情、高信号评论、评论树折叠 / 展开、OP 与已删标记、存为笔记写 `剪藏/HN：<标题>.md` 并打开、Esc / 遮罩关闭、重开持久化、本机假 Firebase 不连外网、0 控制台错误（支持 KN_EXE=1 连已启动的调试版）
 node scripts/obsidian-check.mjs   # Obsidian 本地库只读订阅纯计算自检：`reader.ts` 本地订阅源判定 / 路径还原 / 提示文案 / 工具提示、导出 OPML 计数、`bridge` / `controller` / `ReaderDialog` 接线、`reader.rs` 本地库扫描命令与 `lib.rs` 注册、`reader.css` 样式、文档状态
 node scripts/obsidian-accept.mjs  # Obsidian 本地库只读订阅真窗口验收：`setOpenFile` 替身选本地库 → 添加本地库与 toast → 侧栏与只读说明 → 选中只列该库条目 → 预览不抓 `obsidian://` → 刷新重扫新增笔记 → 源文件内容与 mtime 未改写 → 0 外部请求 → 导出 OPML 不含本地库 → 移除 → 重复添加只保留一个 → 任意 Markdown 文件夹也能添加（支持 KN_EXE=1 连已启动的调试版）
+node scripts/companion-check.mjs # 原文引用的 AI 伴读纯计算自检：`companion.ts` 全部纯函数（段落切分与预算、引用核对与未核实、消息拼装与多轮历史、存盘标题 / 路径与 Markdown）、`bridge` / `controller` / `ReaderDialog` / `App` 接线、`ai.rs` 的 `companion_ask_stream` 命令与单测、`companion.css` 与文档（49 项）
+node scripts/companion-accept.mjs # 原文引用的 AI 伴读真窗口验收：内嵌 dist 调试版 + 本机假 OpenAI 流式 `/chat/completions`，快捷提问、自由提问、流式回答、`[S#]` 已验证与未核实、点引用定位正文并高亮、停止、存为伴读笔记与打开笔记、未配写作模型提示、多轮带历史、换文章清空、0 外部请求、0 控制台错误（57 项；支持 `KN_EXE=1`）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 

@@ -25,6 +25,7 @@ import {
   type BilingualMode,
 } from "../lib/bilingual";
 import type { ReaderArticle, ReaderFeed, ReaderItem, ReaderProgress, ReaderState } from "../lib/reader";
+import { CompanionBar } from "./CompanionBar";
 import {
   canQuickSaveToVocab,
   clampSelection,
@@ -166,6 +167,9 @@ function ReaderPanel({ vault }: { vault: string }) {
   const [selectionPop, setSelectionPop] = useState<SelectionPop | null>(null);
   const selectionPopRef = useRef<SelectionPop | null>(null);
   selectionPopRef.current = selectionPop;
+  const aiSettingsOpen = useStore((s) => s.aiSettingsOpen);
+  const aiSettingsOpenRef = useRef(aiSettingsOpen);
+  aiSettingsOpenRef.current = aiSettingsOpen;
   const selectionSeq = useRef(0);
   const previewBodyRef = useRef<HTMLDivElement>(null);
   const selectionPanelRef = useRef<HTMLDivElement>(null);
@@ -176,6 +180,8 @@ function ReaderPanel({ vault }: { vault: string }) {
     let cancelled = false;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // 从伴读栏「去 AI 设置」打开的设置页浮在上面时，Esc 只关设置，不连阅读收件箱一起关（PLAN §143）。
+      if (aiSettingsOpenRef.current) return;
       // 划词浮层开着时，Esc 先关浮层，不关整个阅读收件箱（PLAN §123）。
       if (selectionPopRef.current) {
         event.preventDefault();
@@ -1476,6 +1482,19 @@ function ReaderPanel({ vault }: { vault: string }) {
                     <p className="kn-reader-preview-plain">{article.excerpt || "这篇内容只有摘要。"}</p>
                   )}
                 </div>
+                <CompanionBar
+                  key={`${article.url}\n${article.title}`}
+                  title={article.title}
+                  url={article.url}
+                  siteName={article.siteName}
+                  markdown={displayMarkdown}
+                  sourceKey={`${article.url}\n${article.title}\n${selectedItem?.id ?? ""}`}
+                  previewBodyRef={previewBodyRef}
+                  onOpenNote={(path) => {
+                    closeReaderDialog();
+                    openFile(path);
+                  }}
+                />
               </>
             ) : (
               <div className="kn-reader-preview-empty">
