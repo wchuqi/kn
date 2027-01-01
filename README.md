@@ -363,6 +363,8 @@ opt-level = 3
 
 回答里会带出处（`[《标题》]`）：对得上这次交给模型的笔记时显示成可点的小标签，点一下直接跳到那篇笔记；对不上的标成灰色「未核实」，提醒你多看一眼。每条回答下面还有「存为笔记」和「追加到本篇」——前者把这段（连同出处链接）存成当前笔记同目录的新笔记，开头注明由 AI 生成；后者接到当前笔记末尾。
 
+**思维导图 / SVG Artifact**：面板空对话时，快捷指令下面还有「思维导图」「画成图」两个按钮，点一下把当前内容交给模型生成图形（决策与踩坑见 `PLAN.md` §144）。回答里的 ```` ```mindmap ````（或 ```` ```markmap ````）围栏会被渲染成一张思维导图卡片：`#` 是中心主题、`##` 是分支、`###` 及更深的标题和缩进列表项是子要点，左根右枝、贝塞尔连线、按分支上色（浅色与深色各 6 色）；`#` 解析不了时，列表第一项当根，多个顶层 `#` 用「核心脉络」当根。```` ```svg ```` 围栏渲染成 SVG 图解卡片，预览前先去掉脚本、`foreignObject`、事件属性、`javascript:` 链接与外部样式引用。流式生成时未闭合的围栏也先出卡片并标「生成中…」，此时不能导出；普通 ```` ```md ```` 等代码块原样留在正文里，不受影响。每张卡片有「复制代码」（复制围栏内的原始代码，不含围栏行）和「导出 SVG」：导出写进当前库的 `图形/<标题>.svg`（思维导图现算静态 SVG，SVG 保留模型给的图形并补 `xmlns` 与 XML 声明），存好刷新文件树并 toast 相对路径。
+
 面板底部的**「整理笔记」**把整篇笔记交给模型，让它给出摘要、待办和标签。结果先出现在面板的卡片里，逐项可以改、可以取消勾选，点「写回 frontmatter」才落盘：摘要写进 `summary`，待办并进 `todo`，标签并进 `tags`；笔记里已经有的待办和标签会标成「已有」，不会重复写，frontmatter 里的其他字段原样保留。整理途中换了笔记，这次结果就作废。
 
 模型配置在 **更多菜单 → AI 设置…**，分两类：**写作模型**（对话、续写用）和**生图模型**（配图用），各自填接口地址（OpenAI 兼容）、密钥和模型名——写作和生图可以指向完全不同的服务。点「测试写作连接」确认能用；不想手打模型 id 就点各自那一栏的「拉取模型」，服务自己列的模型会进输入框的下拉列表。生图模型的模型名留空就是不配图。接口地址直接贴完整的 `/chat/completions` 也行，拉列表时会自己找到 `/models`。预设里有 OpenAI、DeepSeek、通义千问、智谱、Moonshot、本地 Ollama 和自定义（点预设会填写作模型；预设带生图模型时才动生图那一栏）。
@@ -457,6 +459,8 @@ node scripts/obsidian-check.mjs   # Obsidian 本地库只读订阅纯计算自�
 node scripts/obsidian-accept.mjs  # Obsidian 本地库只读订阅真窗口验收：`setOpenFile` 替身选本地库 → 添加本地库与 toast → 侧栏与只读说明 → 选中只列该库条目 → 预览不抓 `obsidian://` → 刷新重扫新增笔记 → 源文件内容与 mtime 未改写 → 0 外部请求 → 导出 OPML 不含本地库 → 移除 → 重复添加只保留一个 → 任意 Markdown 文件夹也能添加（支持 KN_EXE=1 连已启动的调试版）
 node scripts/companion-check.mjs # 原文引用的 AI 伴读纯计算自检：`companion.ts` 全部纯函数（段落切分与预算、引用核对与未核实、消息拼装与多轮历史、存盘标题 / 路径与 Markdown）、`bridge` / `controller` / `ReaderDialog` / `App` 接线、`ai.rs` 的 `companion_ask_stream` 命令与单测、`companion.css` 与文档（49 项）
 node scripts/companion-accept.mjs # 原文引用的 AI 伴读真窗口验收：内嵌 dist 调试版 + 本机假 OpenAI 流式 `/chat/completions`，快捷提问、自由提问、流式回答、`[S#]` 已验证与未核实、点引用定位正文并高亮、停止、存为伴读笔记与打开笔记、未配写作模型提示、多轮带历史、换文章清空、0 外部请求、0 控制台错误（57 项；支持 `KN_EXE=1`）
+node scripts/artifacts-check.mjs  # 思维导图 / SVG Artifact 纯计算自检：`artifacts.ts` 全部纯函数（思维导图解析与上限、左根右枝 SVG 布局与深浅色、SVG 清洗与导出补 xmlns / XML 声明、回复分段与流式未闭合、标题与 `图形/` 路径）、`controller` / `AiPanel` / `ArtifactCard` / `ai.css` 接线与文档（85 项）
+node scripts/artifacts-accept.mjs # 思维导图 / SVG Artifact 真窗口验收（31 项）：内嵌 dist 调试版 + 本机假 OpenAI（非流式 `{"mindmap":"```…```"}` 与流式 SSE），AI 写作面板空态快捷芯片、导图卡片预览与 `data-depth`、SVG 卡片清洗（无 script / onclick）、流式未闭合与导出禁用、复制围栏内原始代码、导出 SVG 写 `图形/<标题>.svg` 并 toast、Esc 收起、主题纸色与分支色、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 

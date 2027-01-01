@@ -1385,3 +1385,84 @@ html.dark .kn-agent-tool-summary.is-stopped {
 .kn-agent-send {
   color: var(--kn-accent);
 }
+
+/* ── 图形 Artifact（思维导图 / SVG 图解，PLAN §144） ─────── */
+
+.kn-ai-artifact-chips {
+  margin-top: 4px;
+}
+
+.kn-artifact {
+  margin: 8px 0 2px;
+  border: 1px solid var(--kn-border);
+  border-radius: 10px;
+  background: var(--kn-raised);
+  overflow: hidden;
+}
+
+.kn-artifact-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--kn-border);
+  font-size: 12px;
+}
+
+.kn-artifact-kind {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-artifact-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kn-text);
+  font-weight: 600;
+}
+
+.kn-artifact-status {
+  flex: 0 0 auto;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+.kn-artifact-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.kn-artifact-actions .kn-btn {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+.kn-artifact-preview {
+  padding: 10px;
+  background: var(--kn-surface);
+  overflow: auto;
+  max-height: 420px;
+}
+
+.kn-artifact-preview svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.kn-artifact-empty {
+  margin: 0;
+  padding: 14px 10px;
+  color: var(--kn-muted);
+  font-size: 12px;
+  text-align: center;
+}

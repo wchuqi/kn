@@ -85,6 +85,13 @@ import {
   type CompanionSource,
 } from "../lib/companion";
 import { localDateKey } from "../lib/briefing";
+import {
+  ARTIFACT_DIR,
+  artifactExportContent,
+  artifactNotePath,
+  artifactRelPath,
+  type Artifact,
+} from "../lib/artifacts";
 import { buildBilingualMessages, parseTranslationResponse } from "../lib/bilingual";
 import {
   buildSelectionPrompt,
@@ -4668,6 +4675,38 @@ export async function saveAiAnswerAsNote(
   return path;
 }
 
+/**
+ * 把 AI 回复里的图形 Artifact 导出成库里的「图形/<标题>.svg」。
+ *
+ * 思维导图现算静态 SVG，SVG 图解先清洗再补 XML 声明；同名覆盖，
+ * 导出后刷新文件树并 toast 相对路径。
+ */
+export async function exportArtifact(artifact: Artifact): Promise<string | null> {
+  const { vault } = getState();
+  if (!vault) {
+    toast("先打开一个库");
+    return null;
+  }
+  const content = artifactExportContent(artifact);
+  if (!content) {
+    toast("图形内容为空，无法导出");
+    return null;
+  }
+  const dir = `${vault.replace(/[\\/]+$/, "")}/${ARTIFACT_DIR}`;
+  const path = artifactNotePath(vault, artifact.title, artifact.kind);
+  try {
+    if (!(await bridge.pathExists(dir))) await bridge.createDir(dir);
+    await bridge.writeTextFile(path, content, false, false);
+  } catch (err) {
+    toast(errorMessage(err));
+    return null;
+  }
+  touchSelf(path);
+  await refreshTree();
+  toast(`已导出图形：${artifactRelPath(artifact.title, artifact.kind)}`);
+  return path;
+}
+
 /* ── 专注 / 打字机 / 编辑区宽度 ─────────────────────────── */
 
 /**
@@ -6695,6 +6734,12 @@ interface KnDebug {
     setTranslateEngine: (engine: TranslateEngineId) => Promise<void>;
     /** 直接调免费翻译命令（验收脚本用）：验证引擎回退与错误文案，不经过写作模型。 */
     freeTranslate: (texts: string[], target: string, engine?: string) => Promise<{ translations: string[]; engine: string }>;
+    /** 导出回复里的图形 Artifact 到「图形/」目录（验收脚本用）。 */
+    exportArtifact: typeof exportArtifact;
+  };
+  /** 图形 Artifact（PLAN §144；验收脚本用）。 */
+  artifacts: {
+    export: typeof exportArtifact;
   };
   /** 原文引用的 AI 伴读（PLAN §143；验收脚本用）。 */
   companion: {
@@ -7004,6 +7049,10 @@ window.__kn = {
     organize: aiOrganizeNote,
     applyOrganize: applyAiOrganize,
     dismissOrganize: dismissAiOrganize,
+    exportArtifact,
+  },
+  artifacts: {
+    export: exportArtifact,
   },
   companion: {
     ask: companionAskStream,

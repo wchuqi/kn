@@ -3203,6 +3203,35 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - 本地库不能出现在 OPML 导出里：`exportableFeedCount` 与 Rust `export_opml` 只认 http(s)，天然排除 `obsidian://`，验收里务必断言一次。
 - 验收里「只读」要对比源文件前后字节与 mtime（不要只看没有报错）；刷新用一个新增文件证明真的重扫，而不是只断言 toast。
 
+## 144. 思维导图 / SVG Artifact（KN 自研，2027-01-01）
+
+**定位**：Sip 路线图 P6「AI 创作与同步」的第二项。AI 回复里的 ```` ```mindmap ````（含 ```` ```markmap ````）与 ```` ```svg ```` 围栏不再当普通代码块显示，而是渲染成卡片：思维导图按 `#` 中心 / `##` 分支 / `###` 与列表子项现算一张左根右枝的静态 SVG；SVG 图解清洗后预览；闭合后可导出到当前库 `图形/<标题>.svg`，也可以只复制原始代码。**不改模型设置与流式通路**：AI 写作面板空对话时新增「思维导图」「画成图」两个快捷按钮，直接走现有 `runText(item.ask)` → `aiGenerateStream`；流式期间未闭合的围栏也先出卡片并标「生成中…」（导出禁用）。决策：不搬 Sip 的 `aiArtifacts.ts` 渲染器与 PPTX 导出；KN 自研纯函数，不新增依赖，渲染在 WebView 里完成（与导出静态 SVG 同一份文本）。
+
+**来源**：Sip 的 AI Artifact 交互（回复里的围栏代码块变成卡片、思维导图 / SVG 两类）对应 `src/utils/aiArtifacts.ts` 与 `src/components/AiArtifactCard.tsx`。KN 的 `parseMindMapMarkdown`（`#` / `##` / `###` 与缩进列表、单根 / 多根「核心脉络」、空则「思维导图」、标签清洗）与 `splitArtifactSegments`（围栏识别、闭围栏匹配、流式尾部半截围栏头藏起）改写自 Sip `src/utils/aiArtifacts.ts:79-233` 与 `:426-640`；静态 SVG 布局与配色、SVG 清洗、`ArtifactCard.tsx`、导出 `图形/<标题>.svg`、验收脚本为 KN 自写。不搬 Sip 的离线 WKWebView HTML 渲染器、PPTX 导出、提示词原文与 mermaid / html / infographic / video / image / sip-ui 类型（记入 `third_party/sip/README.md`，见其末节）。
+
+**前端 `src/lib/artifacts.ts`（纯函数，约 660 行）**
+- 常量：`ARTIFACT_DIR="图形"`、`ARTIFACT_MAX_NODES=200`、`ARTIFACT_SVG_MAX_CHARS=200_000`、`ARTIFACT_FENCE_LANGS=["mindmap","markmap","svg"]`、`ARTIFACT_PROMPTS`（两个快捷提示词：思维导图 `#` 中心 / `##` 3～6 分支 / `###` 2～4 要点；SVG `viewBox="0 0 800 450"` 方框与箭头、不用脚本或外部资源）、`ARTIFACT_PALETTE_LIGHT`（纸 `#f7f5f0`、卡 `#ffffff`、墨 `#1c1c1c`、强调 `#0f6cbd`）与 `ARTIFACT_PALETTE_DARK`（纸 `#1e1e1e`、卡 `#2b2b2b`、墨 `#f0f0f0`、强调 `#60cdff`）、分支色浅色 `["#D4631E","#2D7A56","#2E67A0","#B07518","#7E4B8E","#237882"]` / 深色 `["#F08C4B","#52B788","#68A6E8","#E6B450","#C586D6","#4EC0C6"]`。
+- `parseMindMapMarkdown(raw)`：`#` 根、`##` 分支、`###` 及更深与缩进列表项挂到最近标题下（最多 200 节点）；无 `#` 时列表第一项当根；多个顶层 `#` 用「核心脉络」当根；标签去 `[x](url)`、时间戳、`**`、反引号，压空白，超 80 字截断加「…」；空输入根是「思维导图」。返回 `nodeCount`（含根）与 `branchCount`。
+- `buildMindMapSvg(root, { palette?, dark? })`：左根右枝、贝塞尔连线（`M x1 y1 C …`）、按分支取色；根节点用强调色填充白 / 深字，一级分支白底描分支色，更深层淡底描边框；节点按深度定字号与内边距（根 18 / 20×12 / 圆角 14，一级 14.5 / 14×8 / 10，二级及以下 13 / 11×6 / 8），标签按估算字宽折行；输出带 `<svg xmlns viewBox role="img" aria-label>`、`<title>` 与 `g[data-depth]` 的静态 SVG；宽高由布局算出（实测「中心 / 分支一 / 要点 A / 要点 B / 分支二 / 子项 1 / 子项 2」为 `viewBox="0 0 369 214"`，3732 字符）。
+- `sanitizeSvg(raw)`：截到 200000 字符，去 XML 声明 / DOCTYPE / 注释；整块删 `<script>`、`<foreignObject>`、`<iframe>`、`<embed>`、`<object>`、`<link>`、`<meta>`、`<base>`、`<form>`、`<input>`、`<textarea>`、`<select>`、`<button>`、`<audio>`、`<video>`、`<canvas>`；删 `on*=` 事件属性、`href/xlink:href/src="javascript:…"`、`javascript:`、`url(http:… | data:text/html… | javascript:…)` 改 `none`；无 `<svg` 返回空串。`buildSvgExport(code)` 清洗后补 `xmlns` 与 `<?xml version="1.0" encoding="UTF-8"?>`。
+- `splitArtifactSegments(markdown, isStreaming=false)`：切 ```` ```mindmap / ```markmap / ```svg ```` 与 `~~~` 围栏；普通 ```` ```md ```` 等代码块留在文本段；流式时藏起长度 <32 的残缺围栏头（如 ```` ```mind ````），未闭合围栏也出 `closed:false` 的 Artifact；空 mindmap 与非流式且不含 `<svg` 的 svg 围栏不作 Artifact；文本段 trim 后非空才出。`hasArtifacts` 判断是否含 Artifact；`artifactTitle`（思维导图取根标签，SVG 取 `<title>` 文本，缺省「矢量图解」）。
+- `artifactSvg(artifact)`（思维导图现算、SVG 清洗）、`artifactFileName(title, kind)`（去 `\/:*?"<>|` 与控制字符、压空白、截 60 字、空兜底「思维导图」/「矢量图解」+ `.svg`）、`artifactRelPath` = `图形/<名>.svg`、`artifactNotePath(vault, title, kind)`、`artifactExportContent(artifact)`（思维导图 = XML 声明 + 现算 SVG；SVG = `buildSvgExport`）。
+
+**界面**
+- `src/components/ArtifactCard.tsx`：根 `.kn-artifact[data-kind][data-artifact-index]`（未闭合加 `is-streaming`）；头 `.kn-artifact-head` 含 `.kn-artifact-kind`（思维导图 / SVG 图解）、`.kn-artifact-title`、未闭合 `.kn-artifact-status`「生成中…」、按钮 `.kn-btn.kn-artifact-copy`（复制代码 / 已复制，复制围栏内的原始代码、不含围栏行，1500ms 还原）与 `.kn-btn.kn-artifact-export`（导出 SVG / 导出中…，`disabled={!artifact.closed || exporting}`，调 `exportArtifact(artifact)`）；预览 `.kn-artifact-preview[aria-label="<类>预览"]` 用 `dangerouslySetInnerHTML` 注入清洗后 SVG；无法渲染时 `.kn-artifact-empty`（闭合「这张图暂时无法渲染。」/ 未闭合「正在生成图形…」）。
+- `src/components/AiPanel.tsx`：新增 `renderReplyBody(text, sources, streaming)`——没有 Artifact 段时仍走原 `renderReply`，有则逐个渲染 `<ArtifactCard>` 与 `<span className="kn-ai-text">`；空对话时在快捷指令 chips 下加 `.kn-ai-chips.kn-ai-artifact-chips[aria-label="图形 Artifact"]` 的 `.kn-ai-chip.kn-ai-artifact-chip` 两个按钮（`title` 为完整提示词，`disabled` 同其他快捷芯片），点击 `void runText(item.ask)`。
+- `src/styles/ai.css`：追加 `.kn-artifact*` 样式（圆角 10 卡片、`--kn-raised` 底、`--kn-border` 边框、预览 `--kn-surface`、`.kn-artifact-preview svg` 限宽居中）。
+- `src/app/controller.ts`：新增 `exportArtifact(artifact)`（无库 / 空内容给 toast；`pathExists(dir)` 否则 `createDir`，`writeTextFile(path, content, false, false)`，`touchSelf` + `refreshTree` + toast「已导出图形：图形/<名>.svg」）；`window.__kn.ai.exportArtifact` 与 `window.__kn.artifacts.export` 暴露给验收；`KnDebug` 接口同步补上。
+
+**验收（2027-01-01）**：`node scripts/artifacts-check.mjs` 85/85（纯函数 51 项 + 接线 10 项 + 文档 4 项，见 `scripts/artifacts-check.mjs`）；`node scripts/artifacts-accept.mjs` 真窗口 **31/31**（内嵌 dist 调试版 + 本机假 OpenAI 非流式 / SSE，支持 `KN_EXE=1`，约 9 s；覆盖空态两枚快捷芯片、导图卡片预览与 `data-depth`、复制围栏内原始代码、导出 `图形/测试主题.svg`、SVG 卡片清洗与导出 `图形/测试图解.svg`、流式未闭合「生成中…」与导出禁用、放行后完成态、Esc 收起、主题纸色与分支色、0 外部请求、0 控制台错误；截图 `samples/reports/artifacts-accept-mindmap.png`、`artifacts-accept-svg.png`、`artifacts-accept-streaming.png`，报告 `samples/reports/artifacts-accept.json`）；`node node_modules\typescript\bin\tsc --noEmit` 0 错误；`space-check`、`geometry-accept`、`companion-check/accept`、`pnpm build`、`agents-check` 全绿（数字见 README 验收清单与日志）。
+
+**踩坑**：
+- 多个顶层 `#` 要在解析前就判断 `topCount > 1` 并把根名改成「核心脉络」，否则第一个 `#` 会被当成根、其余顶层 `#` 变成它的子节点。
+- 分段断言按实现：普通 ```` ```md ```` 代码块不切段，会和它前后的文本并进同一个文本段（`前言 / 导图 / 中间的话 + 普通 md / 图解 / 后记` 共 5 段），别按 7 段写测试。
+- 审核 SVG 清洗后，`<svg viewBox=…>`（无 `xmlns`）要能保留并在导出时补 `xmlns`；不要用「必须含 `xmlns`」的清洗条件。
+- 导出文件的标题取自 Artifact：思维导图取根标签、SVG 取 `<title>`；标题里的 `/ : * ? " < > |` 与空白都要归一，文件名截到 60 字，避免 Windows 非法文件名。
+- 验收的流式用例要在 SSE 分片之间留间隔，并在未闭合时断言 `.kn-artifact-export` 为 `disabled`、`.kn-artifact-status` 显示「生成中…」；收尾后用 `data-artifact-index` 选中第二张卡片再断言导出。
+
 ## 143. 原文引用的 AI 伴读（KN 自研，2027-01-01）
 
 **定位**：Sip 路线图 P6「AI 创作与同步」的第一项。在阅读收件箱的正文预览下方加一条可折叠的「AI 伴读」栏：把当前原文切成带编号的 `[S#]` 段落，和提问、历史一起送进写作模型的**流式**通路，回答里的 `[S#]` 引用按本地段落核对——能查到的在正文里定位并高亮，查不到的标「未核实」。**不碰写作面板的对话历史与状态**（伴读的上下文与多轮只活在这篇原文的伴读栏里），**不改预览正文的 DOM 结构**（`.kn-reader-preview-body .milkdown .ProseMirror` 保持原样）。决策：伴读不另起一条 AI 通路（复用 `ai_read` 的接口配置与密钥、复用 `ai-stream` 事件与 `ai_cancel`），不搬 Sip 的云端讨论摘要 / 伴读服务。
