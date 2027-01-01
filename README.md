@@ -365,6 +365,8 @@ opt-level = 3
 
 **思维导图 / SVG Artifact**：面板空对话时，快捷指令下面还有「思维导图」「画成图」两个按钮，点一下把当前内容交给模型生成图形（决策与踩坑见 `PLAN.md` §144）。回答里的 ```` ```mindmap ````（或 ```` ```markmap ````）围栏会被渲染成一张思维导图卡片：`#` 是中心主题、`##` 是分支、`###` 及更深的标题和缩进列表项是子要点，左根右枝、贝塞尔连线、按分支上色（浅色与深色各 6 色）；`#` 解析不了时，列表第一项当根，多个顶层 `#` 用「核心脉络」当根。```` ```svg ```` 围栏渲染成 SVG 图解卡片，预览前先去掉脚本、`foreignObject`、事件属性、`javascript:` 链接与外部样式引用。流式生成时未闭合的围栏也先出卡片并标「生成中…」，此时不能导出；普通 ```` ```md ```` 等代码块原样留在正文里，不受影响。每张卡片有「复制代码」（复制围栏内的原始代码，不含围栏行）和「导出 SVG」：导出写进当前库的 `图形/<标题>.svg`（思维导图现算静态 SVG，SVG 保留模型给的图形并补 `xmlns` 与 XML 声明），存好刷新文件树并 toast 相对路径。
 
+**知识卡片（小红书风多页图文卡片）**：面板空对话时「思维导图」「画成图」旁边多一枚「知识卡片」按钮（决策、来源与踩坑见 `PLAN.md` §145）。模型按提示词返回 `{title, slides:[…]}` JSON（第 1 张 kind 为 cover、末张为 summary、中间为 point，字段 `kicker` / `title` / `subtitle` / `bullets` / `quote` / `timestamp`；容忍 `<think>` 思考段、```` ```json ```` 围栏、前后说明文字以及 `cards` / `items` / `data` / `deck` / `pages` 包装，少于 2 张不算卡片）；流式还没闭合时显示「正在整理知识卡片…」，解析成功后整条回复渲染成知识卡片组。卡片组提供五种比例（**3:4** 1080×1440 默认、**4:5** 1080×1350、**1:1** 1080×1080、**16:9** 1600×900、**9:16** 1080×1920）与三套纸色主题（宣纸 / 墨玉 / 青岚）；中英文与数字之间按 CLReq / 盘古之白补半角空格，全角标点旁不留空格，标题与要点按字宽换行、标点禁则、超行加「…」，要点区放不下时自动缩小字号。底部有页码圆点、上一张 / 下一张；点预览图进全屏灯箱（Esc 或点遮罩关闭，←/→ 翻页）。「导出本页 PNG」写 `卡片/<套标题>/NN-<卡片标题>.png`；「导出全部 PNG」逐页写同一目录的 PNG 并另写一份 `卡片/<套标题>/<套标题>.md` 伴随笔记（frontmatter 带 `tags: [知识卡片, 卡片]` 与比例 / 主题，正文列出每页要点并嵌入对应 PNG），刷新文件树并 toast。PNG 由 WebView 离屏 canvas 把同一份静态 SVG 光栅化后经 Rust `write_binary_file` 写盘，不引新依赖、不拉外链字体，离线可用。
+
 面板底部的**「整理笔记」**把整篇笔记交给模型，让它给出摘要、待办和标签。结果先出现在面板的卡片里，逐项可以改、可以取消勾选，点「写回 frontmatter」才落盘：摘要写进 `summary`，待办并进 `todo`，标签并进 `tags`；笔记里已经有的待办和标签会标成「已有」，不会重复写，frontmatter 里的其他字段原样保留。整理途中换了笔记，这次结果就作废。
 
 模型配置在 **更多菜单 → AI 设置…**，分两类：**写作模型**（对话、续写用）和**生图模型**（配图用），各自填接口地址（OpenAI 兼容）、密钥和模型名——写作和生图可以指向完全不同的服务。点「测试写作连接」确认能用；不想手打模型 id 就点各自那一栏的「拉取模型」，服务自己列的模型会进输入框的下拉列表。生图模型的模型名留空就是不配图。接口地址直接贴完整的 `/chat/completions` 也行，拉列表时会自己找到 `/models`。预设里有 OpenAI、DeepSeek、通义千问、智谱、Moonshot、本地 Ollama 和自定义（点预设会填写作模型；预设带生图模型时才动生图那一栏）。
@@ -461,6 +463,8 @@ node scripts/companion-check.mjs # 原文引用的 AI 伴读纯计算自检：`c
 node scripts/companion-accept.mjs # 原文引用的 AI 伴读真窗口验收：内嵌 dist 调试版 + 本机假 OpenAI 流式 `/chat/completions`，快捷提问、自由提问、流式回答、`[S#]` 已验证与未核实、点引用定位正文并高亮、停止、存为伴读笔记与打开笔记、未配写作模型提示、多轮带历史、换文章清空、0 外部请求、0 控制台错误（57 项；支持 `KN_EXE=1`）
 node scripts/artifacts-check.mjs  # 思维导图 / SVG Artifact 纯计算自检：`artifacts.ts` 全部纯函数（思维导图解析与上限、左根右枝 SVG 布局与深浅色、SVG 清洗与导出补 xmlns / XML 声明、回复分段与流式未闭合、标题与 `图形/` 路径）、`controller` / `AiPanel` / `ArtifactCard` / `ai.css` 接线与文档（85 项）
 node scripts/artifacts-accept.mjs # 思维导图 / SVG Artifact 真窗口验收（31 项）：内嵌 dist 调试版 + 本机假 OpenAI（非流式 `{"mindmap":"```…```"}` 与流式 SSE），AI 写作面板空态快捷芯片、导图卡片预览与 `data-depth`、SVG 卡片清洗（无 script / onclick）、流式未闭合与导出禁用、复制围栏内原始代码、导出 SVG 写 `图形/<标题>.svg` 并 toast、Esc 收起、主题纸色与分支色、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
+node scripts/cards-check.mjs  # 知识卡片纯计算与接线自检：`knowledgeCards.ts` 全部纯函数（卡片 JSON 容错解析与 kind 缺省、五比例尺寸、CJK 与拉丁间距、页脚品牌规则、静态 SVG 与换行、文件名与伴随笔记）、`AiPanel` / `KnowledgeCardsCard` / `cardRaster` / `bridge` / `controller` / `ai.css` 接线与文档（见 PLAN §145 的通过条数）
+node scripts/cards-accept.mjs # 知识卡片真窗口验收：内嵌 dist 调试版 + 本机假 OpenAI 流式 `/chat/completions` 返回卡片 JSON，AI 写作面板空态「知识卡片」按钮、流式「正在整理知识卡片…」、卡片组五比例 / 三主题 / 翻页 / 页码圆点 / 灯箱、导出本页与全部 PNG 写 `卡片/<套标题>/` 与伴随笔记、toast、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 
