@@ -47,6 +47,26 @@ PR 描述使用 `.github/pull_request_template.md` 的清单（本地验证 + �
 
 对话框顶部显示当前仓库状态：是否已初始化、当前分支、未提交改动数、上次提交、未推送提交数与 `origin` 地址。配置按库路径存进设置文件的 `gitConfigs`，随「更换文件夹…」一起搬。依赖系统已安装 Git；找不到时对话框会提示。推送目标（GitHub 等）的登录与权限由系统 Git 自己处理。
 
+## WebDAV 同步
+
+每个工作空间可以单独配置一个 RFC 4918 WebDAV 网盘（坚果云 / Nextcloud / ownCloud / 群晖 NAS / Alist、OpenList / 自建），把库里的 Markdown 笔记双向同步到远端目录（PLAN §146）。在标题栏「更多」菜单里点「**WebDAV 同步…**」打开对话框（需要先打开一个库）：
+
+- **网盘预设**：「坚果云」「Nextcloud」「群晖 NAS」「Alist / OpenList」「自建 / 其他」五枚按钮，只把官方入口地址填进地址框作提示，点「测试连接」「立即同步」之前不会发起任何请求。坚果云需填网页版「安全选项 → 第三方应用管理」里生成的应用密码，不是登录密码。
+- **网盘地址与远端目录**：地址以 `https://` 或 `http://` 开头（预设要求 https，自建允许 `http://127.0.0.1` 本机调试）；远端目录默认 `/KN`，自动补前导 `/`、去掉尾斜杠与 `.` / `..`。如果把完整文件夹 URL 贴进地址框、远端目录又填了同一个名字，不会重复拼接。
+- **账号与密码**：密码只保存进系统凭据库（Windows 凭据管理器，按库路径分开存），**不写进设置文件、不进库、不上传、不显示**；对话框只显示「已保存密码 / 还没有保存密码」。保存时密码留空表示保持原密码；勾「清除已保存的密码」再保存才删除。
+- **自动同步**：勾「启用自动同步」并填间隔（分钟，0 = 关闭，最多 1440）后，应用每 15 秒检查一次，距上次尝试满 N 分钟且当前库已配置好就同步一次；只有开着 KN 并打开这个库时生效，换库或保存配置后重新计时。
+- **测试连接**：用表单里当前填的地址 / 账号 / 密码做一次 `PROPFIND`（根目录不存在就逐段 `MKCOL` 建出来），提示「✓ 连接正常 · 毫秒 · 目录里有 N 项」或「✓ 目录就绪 · 已新建同步文件夹」。不写台账、不改任何笔记，不改已保存的配置。
+- **立即同步**：先把正在编辑的文档落盘，再对比本地、远端与同步台账：
+  - 本地改了、远端没改 → **上传**（`PUT`）；远端改了、本地没改 → **下载**（`GET`，本地原子替换写入）；
+  - 本地删了、远端还是上次同步的版本 → **删除远端**；远端删了、本地没改 → **删除本地**；本地改了、远端删了 → 重新上传；
+  - 两边都改了（或两边都新出现且内容不同）→ **冲突**：本地版本推到远端主路径，远端版本另写成 `笔记名.conflict-<时间戳>.md`，同时放到远端与本地（两边都看得到另一版，不会静默丢字）；内容相同的新文件直接认领为已同步；
+  - 已经同步且两端都没变 → 什么都不传。同步后刷新文件树，并在对话框状态行与提示条里显示 `上传 N · 下载 N · 远端删除 N · 本地删除 N · 冲突 N`，同时记下上次同步时间与上次错误。
+- **范围**：只同步库里的 `.md` / `.markdown` 笔记；`.kn/`、隐藏文件与隐藏目录、`node_modules` / `dist` / `build` / `target` 等依赖与构建目录、附件与非 Markdown 文件、库根 `README.md` 都不同步（子目录里的 `README.md` 是正常笔记，照常同步）。单篇超过 16 MiB 的笔记跳过。
+- **台账**：存当前库 `.kn/webdav.json`（随 `.kn/` 不进 Git、不进索引、不上传）。记录每个路径上次同步后的共同版本 `baseHash`、远端内容 `remoteHash`、远端摘要（ETag / 大小 / 修改时间）。有台账才知道是「本地改」还是「远端改」；远端不支持 ETag 时退回用大小 + 修改时间判断远端有没有变。
+- **断开 / 清空台账**：「断开」删除保存的密码、清空台账并移除这个库的同步配置（不动远端与本地笔记）；「清空台账」只清 `.kn/webdav.json`，下次同步会把两端重新对一遍（内容相同的直接认领，不同的按冲突处理）。
+- **协议细节**：Basic 认证、`PROPFIND Depth: 1`、`MKCOL`、`PUT`、`GET`、`DELETE`；本机回环地址（验收用的本机假 WebDAV）不走系统代理，真实网盘沿用系统代理设置；HTTP 429 / 503 与网络错误最多退避重试 4 次（有 `Retry-After` 就按它等，最长 30 秒）；坚果云这类对已存在目录 `MKCOL` 回 403 / 405 / 409、对父目录不存在 `PUT` 回 409 的服务器会逐段建目录后重试。网络请求全在 Rust 侧发出（不经过 WebView，不受 CORS 限制）。配置按库路径存进设置文件的 `webdavConfigs`，随「更换文件夹…」一起搬。
+
+协议层（地址与目录归一、Basic 认证、`PROPFIND` / `PUT` / `GET` / `DELETE` / `MKCOL`、重试与限速、`PROPFIND` XML 解析）改写自 Sip（细品）`ext/sip-native/src/webdav_client.rs`，来源记在 `third_party/sip/README.md`；同步台账、冲突处理、界面与命令是 KN 自写。不新增 Cargo 依赖（SHA-256 用已在 `Cargo.lock` 里的 `sha2`，百分号编码用 `percent-encoding`）。
 ## 阅读收件箱（RSS / Atom 订阅 + 网页剪藏）
 
 标题栏「更多」菜单里的「阅读收件箱（订阅 / 剪藏）…」打开一个三栏浮层。参考软件 Sip（细品）的订阅与剪藏功能；个人自用范围内直接复用 / 改编了 Sip 的 OPML、JSON Feed 与网页自动发现订阅代码（来源见 `third_party/sip/README.md`，许可与使用说明见 [LICENSE.md](LICENSE.md)，调研与分期见 [Sip-调研与移植.md](Sip-调研与移植.md)）：
@@ -465,6 +485,8 @@ node scripts/artifacts-check.mjs  # 思维导图 / SVG Artifact 纯计算自检�
 node scripts/artifacts-accept.mjs # 思维导图 / SVG Artifact 真窗口验收（31 项）：内嵌 dist 调试版 + 本机假 OpenAI（非流式 `{"mindmap":"```…```"}` 与流式 SSE），AI 写作面板空态快捷芯片、导图卡片预览与 `data-depth`、SVG 卡片清洗（无 script / onclick）、流式未闭合与导出禁用、复制围栏内原始代码、导出 SVG 写 `图形/<标题>.svg` 并 toast、Esc 收起、主题纸色与分支色、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 node scripts/cards-check.mjs  # 知识卡片纯计算与接线自检：`knowledgeCards.ts` 全部纯函数（卡片 JSON 容错解析与 kind 缺省、五比例尺寸、CJK 与拉丁间距、页脚品牌规则、静态 SVG 与换行、文件名与伴随笔记）、`AiPanel` / `KnowledgeCardsCard` / `cardRaster` / `bridge` / `controller` / `ai.css` 接线与文档（见 PLAN §145 的通过条数）
 node scripts/cards-accept.mjs # 知识卡片真窗口验收：内嵌 dist 调试版 + 本机假 OpenAI 流式 `/chat/completions` 返回卡片 JSON，AI 写作面板空态「知识卡片」按钮、流式「正在整理知识卡片…」、卡片组五比例 / 三主题 / 翻页 / 页码圆点 / 灯箱、导出本页与全部 PNG 写 `卡片/<套标题>/` 与伴随笔记、toast、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
+node scripts/webdav-check.mjs    # WebDAV 同步纯计算与接线自检：`webdav.ts` 全部纯函数（五网盘预设、地址与远端目录归一、表单校验、配置清洗、自动同步计时、结果行）、`bridge` / `controller` / `store` / `WebDavDialog` / `webdav.css` / Rust `webdav.rs` 接线与文档（见 PLAN §146 的通过条数）
+node scripts/webdav-accept.mjs  # WebDAV 同步真窗口验收：内嵌 dist 调试版 + 本机假 WebDAV（RFC 4918 PROPFIND / MKCOL / PUT / GET / DELETE，Basic 认证），标题栏「更多」→ WebDAV 同步、五预设、测试连接、保存账号与钥匙串密码、立即同步上传 / 下载 / 冲突副本 / 删除、清空台账、断开、自动同步定时触发、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 

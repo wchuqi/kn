@@ -13,6 +13,7 @@ import {
   openAppearance,
   openGraph,
   openGitDialog,
+  openWebDavDialog,
   openReaderDialog,
   openBooksDialog,
   openBriefingDialog,
@@ -405,6 +406,9 @@ export function TitleBar() {
               </button>
               <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); openGitDialog(); }}>
                 <Icon name="git" size={15} /> 版本管理…
+              </button>
+              <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); openWebDavDialog(); }}>
+                <Icon name="cloud" size={15} /> WebDAV 同步…
               </button>
               <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); void commitWorkspace(false); }}>
                 <Icon name="git" size={15} /> 立即提交

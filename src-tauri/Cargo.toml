@@ -55,6 +55,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 tauri-plugin-global-shortcut = "2"
 arboard = { version = "3.7", default-features = false }
 # 摸鱼背单词发音（PLAN §136）：Windows SAPI 离线 TTS（美式 Zira 优先，英式回退），不联网。
+# WebDAV 同步（PLAN §146）：远端内容 SHA-256 与 URL 路径百分号编码。两者都已经在 Cargo.lock 里
+# （sha2 / percent-encoding，tauri 的传递依赖），这里只是直接声明，不新增下载、不升版本。
+sha2 = "0.11"
+percent-encoding = "2"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Media_Speech", "Win32_System_Com", "Win32_Foundation"] }
 

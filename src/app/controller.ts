@@ -160,6 +160,19 @@ import {
   withGitConfig,
   type GitConfig,
 } from "../lib/git";
+import {
+  autoSyncDue,
+  cleanWebDavConfig,
+  normalizeBaseUrl,
+  normalizeRemoteDir,
+  parseWebDavConfigs,
+  syncReportLine,
+  webdavConfigured,
+  webdavConfigError,
+  webdavConfigFor,
+  withWebDavConfig,
+  type WebDavConfig,
+} from "../lib/webdav";
 import { replaceFold } from "../lib/replace";
 import {
   findNode,
@@ -278,6 +291,8 @@ interface Settings {
   attachmentNames: Record<string, string>;
   /** 每个库的版本管理（Git）配置：库路径 → 远程、分支、自动提交间隔、是否推送。 */
   gitConfigs: Record<string, GitConfig>;
+  /** 每个库的 WebDAV 同步配置（PLAN §146）：库路径 → 端点、远端目录、账号、自动同步间隔。密码不进这里。 */
+  webdavConfigs: Record<string, WebDavConfig>;
   theme: ThemeMode;
   accent: Accent;
   /** 空间主题（窗口底色洗染）。跟库无关，存在设置文件里。 */
@@ -359,6 +374,7 @@ let settings: Settings = {
   attachmentDirs: {},
   attachmentNames: {},
   gitConfigs: {},
+  webdavConfigs: {},
   theme: "system",
   accent: "blue",
   space: { ...DEFAULT_SPACE },
@@ -552,6 +568,7 @@ function parseSettings(raw: string | null): Settings {
   attachmentDirs: {},
   attachmentNames: {},
     gitConfigs: {},
+    webdavConfigs: {},
     theme: "system",
     accent: "blue",
     space: { ...DEFAULT_SPACE },
@@ -604,6 +621,7 @@ function parseSettings(raw: string | null): Settings {
       attachmentDirs: parseAttachmentDirs(data.attachmentDirs),
       attachmentNames: parseAttachmentNames(data.attachmentNames),
       gitConfigs: parseGitConfigs(data.gitConfigs),
+      webdavConfigs: parseWebDavConfigs(data.webdavConfigs),
       theme: isThemeMode(data.theme) ? data.theme : "system",
       accent: isAccent(data.accent) ? data.accent : "blue",
       space: isSpaceTheme(data.space) ? clampSpaceTheme(data.space) : { ...DEFAULT_SPACE },
@@ -1378,6 +1396,10 @@ export async function openVault(
   // 换库后自动提交的计时从头算，别在上一个库刚提交完立刻替新库提交。
   gitAutoAt = Date.now();
   setState({ gitStatus: null });
+  // WebDAV 同样：换库后自动同步从新库的配置重新计时，并读一次密码 / 台账状态。
+  webdavAutoAt = Date.now();
+  setState({ webdavHasPassword: false, webdavSyncedCount: 0 });
+  void refreshWebDavStatus(vault);
   // 立即探测已有仓库：没保存过配置时，远程地址、分支和默认提交间隔都靠它推断。
   void refreshGitStatus(vault);
   for (const dir of expanded) await loadDir(dir);
@@ -1506,6 +1528,7 @@ export async function relocateSpaceTo(dir: string): Promise<boolean> {
     attachmentDirs: moveVaultPath(settings.attachmentDirs, from, to),
     attachmentNames: moveVaultPath(settings.attachmentNames, from, to),
     gitConfigs: moveVaultPath(settings.gitConfigs, from, to),
+    webdavConfigs: moveVaultPath(settings.webdavConfigs, from, to),
     docZooms: moveVaultPath(settings.docZooms, from, to),
     favorites: settings.favorites.map((p) => replacePrefix(p, from, to) ?? p),
     recent: settings.recent.map((p) => (samePath(p, from) ? to : p)),
@@ -1517,6 +1540,7 @@ export async function relocateSpaceTo(dir: string): Promise<boolean> {
     attachmentDirs: settings.attachmentDirs,
     attachmentNames: settings.attachmentNames,
     gitConfigs: settings.gitConfigs,
+    webdavConfigs: settings.webdavConfigs,
     docZooms: settings.docZooms,
     favorites: settings.favorites,
     recent: settings.recent,
@@ -1912,6 +1936,246 @@ export function openGitDialog(): void {
 /** 关掉「版本管理」对话框。 */
 export function closeGitDialog(): void {
   setState({ gitOpen: false });
+}
+
+/* ── WebDAV 同步（PLAN §146） ─────────────────────────── */
+
+/** 自动同步计时：距上一次尝试的时间（换库、保存配置、每次触发后重置）。 */
+let webdavAutoAt = Date.now();
+let webdavAutoTimer: number | undefined;
+
+/** 当前库的同步配置（没记就用默认）以及是否已存密码。 */
+export function webdavStateFor(vault: string | null): { config: WebDavConfig; hasPassword: boolean; configured: boolean } {
+  const config = webdavConfigFor(settings.webdavConfigs, vault);
+  const hasPassword = getState().webdavHasPassword;
+  return { config, hasPassword, configured: webdavConfigured(config, hasPassword) };
+}
+
+/** 读一次当前库的同步状态：有没有密码、台账里多少条。 */
+export async function refreshWebDavStatus(vaultPath?: string): Promise<void> {
+  const vault = vaultPath ?? getState().vault;
+  if (!vault) return;
+  const config = webdavConfigFor(settings.webdavConfigs, vault);
+  try {
+    const status = await bridge.webdavStatus(vault, config as unknown as Record<string, unknown>);
+    if (getState().vault !== vault) return;
+    setState({ webdavHasPassword: status.hasPassword, webdavSyncedCount: status.syncedCount });
+  } catch (err) {
+    debug("webdav-status-error", { vault, message: errorMessage(err) });
+  }
+}
+
+/** 打开「WebDAV 同步」对话框。 */
+export function openWebDavDialog(): void {
+  const vault = getState().vault;
+  if (!vault) return;
+  setState({ webdavOpen: true });
+  void refreshWebDavStatus(vault);
+}
+
+/** 关掉「WebDAV 同步」对话框。 */
+export function closeWebDavDialog(): void {
+  setState({ webdavOpen: false });
+}
+
+/**
+ * 保存当前库的 WebDAV 配置：地址 / 账号 / 自动同步间隔写进设置文件；密码单独写钥匙串
+ * （不回显、不进设置文件、不进库）。空密码表示保持原有密码；`clearPassword` 才删除。
+ */
+export async function saveWebDavConfig(
+  vaultPath: string,
+  raw: WebDavConfig,
+  password: string,
+  options: { quiet?: boolean; clearPassword?: boolean } = {},
+): Promise<boolean> {
+  const clean = cleanWebDavConfig(raw);
+  if (clean.url.trim() && !normalizeBaseUrl(clean.url)) {
+    toast("网盘地址格式不正确");
+    return false;
+  }
+  clean.remoteDir = normalizeRemoteDir(clean.remoteDir);
+  if (options.clearPassword) {
+    await bridge.webdavSavePassword(vaultPath, "");
+  } else if (password) {
+    await bridge.webdavSavePassword(vaultPath, password);
+  }
+  const webdavConfigs = withWebDavConfig(settings.webdavConfigs, vaultPath, clean);
+  settings = { ...settings, webdavConfigs };
+  setState({ webdavConfigs });
+  void saveSettings();
+  webdavAutoAt = Date.now();
+  const hasPassword = options.clearPassword ? false : password ? true : getState().webdavHasPassword;
+  if (getState().vault === vaultPath) setState({ webdavHasPassword: hasPassword });
+  if (!options.quiet) {
+    const timer = clean.enabled && clean.autoMinutes > 0 ? `每 ${clean.autoMinutes} 分钟自动同步` : "自动同步已关闭";
+    toast(`WebDAV 设置已保存（${clean.remoteDir}，${timer}）。`);
+  }
+  debug("webdav-config", { vault: vaultPath, config: clean });
+  return true;
+}
+
+/** 测试连接：用表单里当前的地址 / 账号 / 密码（密码空则沿用已存的）。只做 PROPFIND，不写台账。 */
+export async function testWebDavConnection(input: {
+  url: string;
+  remoteDir: string;
+  username: string;
+  password: string;
+}): Promise<bridge.WebDavTestResult | null> {
+  const vault = getState().vault;
+  if (!vault) return null;
+  const error = webdavConfigError({
+    preset: "custom",
+    url: input.url,
+    remoteDir: input.remoteDir,
+    username: input.username,
+    password: input.password,
+    hasPassword: getState().webdavHasPassword,
+    autoMinutes: 0,
+  });
+  if (error) {
+    toast(`测试连接失败：${error}`);
+    return null;
+  }
+  setState({ webdavBusy: true });
+  try {
+    const result = await bridge.webdavTest({
+      url: normalizeBaseUrl(input.url) ?? input.url.trim(),
+      remoteDir: normalizeRemoteDir(input.remoteDir),
+      username: input.username.trim(),
+      password: input.password,
+    });
+    toast(result.message);
+    return result;
+  } catch (err) {
+    toast(`测试连接失败：${errorMessage(err)}`);
+    return null;
+  } finally {
+    setState({ webdavBusy: false });
+  }
+}
+
+/**
+ * 立即同步一次当前库：先把正在编辑的文档落盘，再让 Rust 侧对比台账与两端，最终刷新文件树。
+ * `auto=true` 表示定时触发，不看按钮。返回报告（失败返回 null）。
+ */
+export async function syncWebDavNow(auto = false): Promise<bridge.WebDavSyncReport | null> {
+  const state = getState();
+  const vault = state.vault;
+  if (!vault || state.phase !== "ready") return null;
+  if (state.webdavBusy) return null;
+  const config = webdavConfigFor(settings.webdavConfigs, vault);
+  if (!webdavConfigured(config, state.webdavHasPassword)) {
+    if (!auto) toast("请先填写并保存 WebDAV 地址、账号和密码");
+    return null;
+  }
+  setState({ webdavBusy: true });
+  try {
+    await flush();
+    const payload = { ...config, lastSyncAt: 0, lastSyncSummary: "", lastSyncError: "" };
+    const report = await bridge.webdavSyncNow(vault, payload as unknown as Record<string, unknown>);
+    debug("webdav-sync", { auto, vault, report });
+    const line = syncReportLine(report);
+    await refreshWebDavStatus(vault);
+    const nextConfig = {
+      ...config,
+      lastSyncAt: Date.now(),
+      lastSyncSummary: line,
+      lastSyncError: "",
+    };
+    const webdavConfigs = withWebDavConfig(settings.webdavConfigs, vault, nextConfig);
+    settings = { ...settings, webdavConfigs };
+    setState({ webdavConfigs });
+    void saveSettings();
+    if (!auto) {
+      toast(
+        report.uploaded + report.downloaded + report.remoteDeleted + report.localDeleted + report.conflicts === 0
+          ? "已是最新，没有需要同步的改动。"
+          : `WebDAV 同步完成：${line}`,
+      );
+    }
+    // 远端删了 / 下载了新笔记：刷新文件树与当前打开的文档。
+    if (getState().vault === vault) {
+      try {
+        const tree = await bridge.listDir(vault);
+        setState({ tree });
+        const active = getState().active;
+        if (active && !(await bridge.pathExists(active))) {
+          setState({ active: null, tabs: getState().tabs.filter((t) => t.path !== active) });
+        }
+      } catch (err) {
+        debug("webdav-refresh-error", { vault, message: errorMessage(err) });
+      }
+    }
+    return report;
+  } catch (err) {
+    const message = errorMessage(err);
+    debug("webdav-sync-error", { auto, vault, message });
+    const nextConfig = { ...config, lastSyncAt: Date.now(), lastSyncError: message };
+    const webdavConfigs = withWebDavConfig(settings.webdavConfigs, vault, nextConfig);
+    settings = { ...settings, webdavConfigs };
+    setState({ webdavConfigs });
+    void saveSettings();
+    toast(`WebDAV 同步失败：${message}`);
+    return null;
+  } finally {
+    setState({ webdavBusy: false });
+    webdavAutoAt = Date.now();
+  }
+}
+
+/** 断开同步：删密码 + 清台账（不动远端与本地笔记），并清掉该库的配置。 */
+export async function disconnectWebDav(vaultPath: string): Promise<void> {
+  try {
+    await bridge.webdavDisconnect(vaultPath);
+    const webdavConfigs = { ...settings.webdavConfigs };
+    delete webdavConfigs[vaultPath];
+    settings = { ...settings, webdavConfigs };
+    setState({ webdavConfigs });
+    void saveSettings();
+    if (getState().vault === vaultPath) setState({ webdavHasPassword: false, webdavSyncedCount: 0 });
+    toast("已断开 WebDAV 同步（远端与本地笔记都没动）。");
+  } catch (err) {
+    toast(`断开失败：${errorMessage(err)}`);
+  }
+}
+
+/** 清空台账（不改两端文件，下次同步重新对一遍）。 */
+export async function resetWebDavLedger(vaultPath: string): Promise<void> {
+  try {
+    await bridge.webdavResetLedger(vaultPath);
+    if (getState().vault === vaultPath) setState({ webdavSyncedCount: 0 });
+    toast("已清空同步台账，下次同步会重新对比两端。");
+  } catch (err) {
+    toast(`清空台账失败：${errorMessage(err)}`);
+  }
+}
+
+/** 距上次尝试是否已到自动同步的间隔（给验收用；不触发同步）。 */
+export function webdavAutoDue(now = Date.now()): boolean {
+  const state = getState();
+  if (state.phase !== "ready" || !state.vault || state.webdavBusy) return false;
+  const config = webdavConfigFor(settings.webdavConfigs, state.vault);
+  if (!webdavConfigured(config, state.webdavHasPassword)) return false;
+  return autoSyncDue(webdavAutoAt, now, config.autoMinutes, config.enabled);
+}
+
+/** 定时器每次触发时看一眼：当前库开了自动同步、并且距上次尝试已到间隔就同步。 */
+export function checkWebDavAutoSync(now = Date.now()): boolean {
+  if (!webdavAutoDue(now)) return false;
+  webdavAutoAt = now;
+  void syncWebDavNow(true);
+  return true;
+}
+
+/** 验收 / 调试用：把「上次尝试时间」拨到某个时刻（让定时触发的到点判断可测，不必真等）。 */
+export function setWebdavAutoAt(ms: number): void {
+  webdavAutoAt = ms;
+}
+
+/** 启动自动同步的检查定时器（每 15 秒看一次；间隔按分钟配置，误差最多十几秒）。 */
+function startWebDavAutoTimer(): void {
+  if (webdavAutoTimer !== undefined) return;
+  webdavAutoTimer = window.setInterval(() => checkWebDavAutoSync(), 15_000);
 }
 
 /* ── 阅读收件箱（RSS / Atom 订阅 + 网页剪藏，PLAN §110） ── */
@@ -6541,6 +6805,7 @@ export function boot(): void {
       }
       initTheme();
       setState({ recent: settings.recent, favorites: settings.favorites, recentCommands: settings.recentCommands, spaceIcons: settings.spaceIcons, spaceNames: settings.spaceNames, treeSorts: settings.treeSorts, attachmentDirs: settings.attachmentDirs, attachmentNames: settings.attachmentNames, gitConfigs: settings.gitConfigs, pageZoom: settings.pageZoom, docZooms: settings.docZooms, translateEngine: settings.translateEngine, ai: settings.ai, aiSecrets });
+      setState({ webdavConfigs: settings.webdavConfigs, webdavHasPassword: false });
       setState({ agent: settings.agent });
       if (legacySecret && !legacySecretNeedsAttention) void saveSettings();
       if (legacySecretNeedsAttention) toast("旧版 AI 密钥还没搬进 Windows 凭据库；本次仍可用，但请检查凭据库后重新保存一次 AI 设置");
@@ -6559,6 +6824,7 @@ export function boot(): void {
       setupShortcuts();
       setupGlobalShortcuts();
       startGitAutoTimer();
+      startWebDavAutoTimer();
       void quiet(bridge.onVaultChanged(onVaultChanged));
       void quiet(memory.onMemoryChanged(() => scheduleMemoryRefresh()));
       // Agent 面板的事件订阅：面板打开后按需重启进程，平时不拉起子进程。
@@ -6776,6 +7042,23 @@ interface KnDebug {
   gitConfigs: () => Record<string, GitConfig>;
   refreshGitStatus: typeof refreshGitStatus;
   checkAutoCommit: typeof checkAutoCommit;
+  /** WebDAV 同步（PLAN §146；验收脚本用）。 */
+  webdav: {
+    open: typeof openWebDavDialog;
+    close: typeof closeWebDavDialog;
+    state: () => { config: WebDavConfig; hasPassword: boolean; configured: boolean };
+    configs: () => Record<string, WebDavConfig>;
+    save: typeof saveWebDavConfig;
+    test: typeof testWebDavConnection;
+    sync: typeof syncWebDavNow;
+    disconnect: typeof disconnectWebDav;
+    resetLedger: typeof resetWebDavLedger;
+    refresh: typeof refreshWebDavStatus;
+    checkAuto: typeof checkWebDavAutoSync;
+    autoDue: typeof webdavAutoDue;
+    setAutoAt: typeof setWebdavAutoAt;
+    ledgerCount: (vault: string) => Promise<number>;
+  };
   /** 把「在资源管理器中显示」的落点换成给定的函数（验收用）；传 null 恢复 tauri opener。 */
   setRevealFile: typeof setRevealFile;
   /** 把「复制路径」的剪贴板写入换成给定的函数（验收用）；传 null 恢复 navigator.clipboard。 */
@@ -7113,6 +7396,22 @@ window.__kn = {
   setGitConfig,
   commitWorkspace,
   gitConfigs: () => settings.gitConfigs,
+  webdav: {
+    open: openWebDavDialog,
+    close: closeWebDavDialog,
+    state: () => webdavStateFor(getState().vault),
+    configs: () => settings.webdavConfigs,
+    save: saveWebDavConfig,
+    test: testWebDavConnection,
+    sync: syncWebDavNow,
+    disconnect: disconnectWebDav,
+    resetLedger: resetWebDavLedger,
+    refresh: refreshWebDavStatus,
+    checkAuto: checkWebDavAutoSync,
+    autoDue: webdavAutoDue,
+    setAutoAt: setWebdavAutoAt,
+    ledgerCount: (vault: string) => bridge.webdavLedgerCount(vault),
+  },
   refreshGitStatus,
   checkAutoCommit,
   setRevealFile,
