@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const EXE = process.env.KN_CLI_EXE ?? path.join(root, "src-tauri", "target", "debug", "kn-cli.exe");
+const VERSION = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
 const reports = path.join(root, "samples", "reports");
 const vault = path.join(os.tmpdir(), `kn-cli-accept-${process.pid}`);
 const results = [];
@@ -88,7 +89,7 @@ async function main() {
 
   // ① 版本与帮助。
   const ver = run(["--version"]);
-  check("--version → kn-cli 0.10.0，退出码 0", ver.status === 0 && ver.stdout.trim() === "kn-cli 0.10.0", JSON.stringify(ver));
+  check(`--version → kn-cli ${VERSION}，退出码 0`, ver.status === 0 && ver.stdout.trim() === `kn-cli ${VERSION}`, JSON.stringify(ver));
   const help = run(["--help"]);
   check("--help 列出全部子命令与全局选项，退出码 0", help.status === 0 && ["vault", "list", "search", "read", "tags", "new", "write", "doctor", "mcp", "--vault", "--json"].every((s) => help.stdout.includes(s)), help.stdout.slice(0, 120));
   const noArgs = run([]);
@@ -157,9 +158,9 @@ async function main() {
   // ⑤ doctor。
   const doctor = run(["doctor", "--json"]);
   const doctorData = JSON.parse(doctor.stdout);
-  check("doctor --json → version / vault / noteCount / toolsCount=8 / protocolVersion=2025-03-26 / mcpPreferredPort=41938", doctor.status === 0 && doctorData.version === "0.10.0" && doctorData.toolsCount === 8 && doctorData.protocolVersion === "2025-03-26" && doctorData.mcpPreferredPort === 41938 && doctorData.noteCount >= 3, JSON.stringify(doctorData));
+  check("doctor --json → version / vault / noteCount / toolsCount=8 / protocolVersion=2025-03-26 / mcpPreferredPort=41938", doctor.status === 0 && doctorData.version === VERSION && doctorData.toolsCount === 8 && doctorData.protocolVersion === "2025-03-26" && doctorData.mcpPreferredPort === 41938 && doctorData.noteCount >= 3, JSON.stringify(doctorData));
   const doctorText = run(["doctor"]);
-  check("doctor 文本含 kn-cli 版本、库、工具数与 MCP 首选端口", doctorText.status === 0 && doctorText.stdout.includes("kn-cli 0.10.0") && doctorText.stdout.includes("工具") && doctorText.stdout.includes("41938"), doctorText.stdout);
+  check("doctor 文本含 kn-cli 版本、库、工具数与 MCP 首选端口", doctorText.status === 0 && doctorText.stdout.includes(`kn-cli ${VERSION}`) && doctorText.stdout.includes("工具") && doctorText.stdout.includes("41938"), doctorText.stdout);
 
   // ⑥ 用法错误（退出码 2）与运行错误（退出码 1）。
   const unknown = run(["nope"]);

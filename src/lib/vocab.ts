@@ -86,6 +86,17 @@ export interface AnkiSyncResult {
   url: string;
 }
 
+/** 同步 FSRS 复习进度到 Anki（PLAN §149）的结果：total 已学词数、matched 牌组里找到的、updated 实际更新、skipped 找不到的。 */
+export interface AnkiProgressResult {
+  ok: boolean;
+  total: number;
+  matched: number;
+  updated: number;
+  skipped: number;
+  deck: string;
+  url: string;
+}
+
 /** 导出 Anki 牌组包（.apkg，PLAN §125）的结果：不联网，只写本机文件。 */
 export interface AnkiExportResult {
   ok: boolean;
@@ -256,6 +267,17 @@ export function vocabAnkiSync(
     url: url ?? null,
     deck: deck ?? null,
     testOnly,
+  });
+}
+
+/**
+ * 同步 FSRS 复习进度到 Anki（PLAN §149）：把已学过（reps > 0）的词在 Anki 牌组里按 Word 找到，
+ * 更新到期日与 `kn-fsrs*` 进度标签；只更新已存在的卡片，不新建笔记。
+ */
+export function vocabAnkiSyncProgress(url?: string | null, deck?: string | null): Promise<AnkiProgressResult> {
+  return invoke<AnkiProgressResult>("vocab_anki_sync_progress", {
+    url: url ?? null,
+    deck: deck ?? null,
   });
 }
 
