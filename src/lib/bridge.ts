@@ -451,6 +451,51 @@ export function webdavResetLedger(vault: string): Promise<void> {
 export function webdavLedgerCount(vault: string): Promise<number> {
   return invoke<number>("webdav_ledger_count", { vault });
 }
+/* ── 内嵌本机 MCP Server（src-tauri/src/mcp.rs，PLAN §147） ── */
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+}
+
+export interface McpStatus {
+  running: boolean;
+  port: number;
+  endpointUrl: string;
+  token: string;
+  readOnlyToken: string;
+  vault: string | null;
+  configFile: string;
+  protocolVersion: string;
+  tools: McpToolInfo[];
+  toolsCount: number;
+}
+
+/** 启动本机 MCP 服务（已在运行则只更新当前库）；优先 41938，被占用时退回临时端口。 */
+export function mcpStart(vault: string | null): Promise<McpStatus> {
+  return invoke<McpStatus>("mcp_start", { vault });
+}
+
+/** 停止本机 MCP 服务并删除发现文件。 */
+export function mcpStop(): Promise<McpStatus> {
+  return invoke<McpStatus>("mcp_stop");
+}
+
+/** 读当前 MCP 状态（是否在跑、端口、令牌、工具清单）。 */
+export function mcpStatus(): Promise<McpStatus> {
+  return invoke<McpStatus>("mcp_status");
+}
+
+/** 换库时更新 MCP 服务指向的当前库。 */
+export function mcpSetVault(vault: string): Promise<void> {
+  return invoke<void>("mcp_set_vault", { vault });
+}
+
+/** 自检：真实连一次本机端口，initialize + tools/list。 */
+export function mcpSelfTest(): Promise<{ ok: boolean; toolsCount: number }> {
+  return invoke<{ ok: boolean; toolsCount: number }>("mcp_self_test");
+}
 
 /* ── 索引与搜索（src-tauri/src/index.rs） ── */
 

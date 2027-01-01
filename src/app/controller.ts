@@ -173,6 +173,12 @@ import {
   withWebDavConfig,
   type WebDavConfig,
 } from "../lib/webdav";
+import {
+  mcpCliCommand,
+  mcpClientConfig,
+  mcpSelfTestLine,
+  type McpTokenKind,
+} from "../lib/mcp";
 import { replaceFold } from "../lib/replace";
 import {
   findNode,
@@ -1400,6 +1406,8 @@ export async function openVault(
   webdavAutoAt = Date.now();
   setState({ webdavHasPassword: false, webdavSyncedCount: 0 });
   void refreshWebDavStatus(vault);
+  // MCP 服务指向新库（没启动时忽略）。
+  void bridge.mcpSetVault(vault).catch(() => undefined);
   // 立即探测已有仓库：没保存过配置时，远程地址、分支和默认提交间隔都靠它推断。
   void refreshGitStatus(vault);
   for (const dir of expanded) await loadDir(dir);
@@ -2176,6 +2184,101 @@ export function setWebdavAutoAt(ms: number): void {
 function startWebDavAutoTimer(): void {
   if (webdavAutoTimer !== undefined) return;
   webdavAutoTimer = window.setInterval(() => checkWebDavAutoSync(), 15_000);
+}
+/* ── 内嵌本机 MCP Server（PLAN §147） ─────────────────── */
+
+/** 打开「MCP Server」对话框并读一次状态。 */
+export function openMcpDialog(): void {
+  setState({ mcpOpen: true });
+  void refreshMcpStatus();
+}
+
+/** 关掉「MCP Server」对话框。 */
+export function closeMcpDialog(): void {
+  setState({ mcpOpen: false });
+}
+
+/** 读一次本机 MCP 服务状态（是否在跑、端口、令牌、工具清单）。 */
+export async function refreshMcpStatus(): Promise<bridge.McpStatus | null> {
+  try {
+    const status = await bridge.mcpStatus();
+    setState({ mcpStatus: status });
+    return status;
+  } catch (err) {
+    debug("mcp-status-error", { message: errorMessage(err) });
+    return null;
+  }
+}
+
+/** 启动本机 MCP 服务（已在跑则只更新当前库）；不传 vault 就用当前库。 */
+export async function startMcpServer(vaultPath?: string | null): Promise<bridge.McpStatus | null> {
+  const vault = vaultPath === undefined ? getState().vault : vaultPath;
+  setState({ mcpBusy: true });
+  try {
+    const status = await bridge.mcpStart(vault);
+    setState({ mcpStatus: status });
+    return status;
+  } catch (err) {
+    toast(`启动 MCP 服务失败：${errorMessage(err)}`);
+    return null;
+  } finally {
+    setState({ mcpBusy: false });
+  }
+}
+
+/** 停止本机 MCP 服务（删除发现文件；令牌保留）。 */
+export async function stopMcpServer(): Promise<bridge.McpStatus | null> {
+  setState({ mcpBusy: true });
+  try {
+    const status = await bridge.mcpStop();
+    setState({ mcpStatus: status });
+    return status;
+  } catch (err) {
+    toast(`停止 MCP 服务失败：${errorMessage(err)}`);
+    return null;
+  } finally {
+    setState({ mcpBusy: false });
+  }
+}
+
+/** 自检：真实连一次本机端口，initialize + tools/list。 */
+export async function selfTestMcp(): Promise<{ ok: boolean; toolsCount: number } | null> {
+  setState({ mcpBusy: true });
+  try {
+    const result = await bridge.mcpSelfTest();
+    toast(mcpSelfTestLine(result));
+    return result;
+  } catch (err) {
+    toast(`MCP 自检失败：${errorMessage(err)}`);
+    return null;
+  } finally {
+    setState({ mcpBusy: false });
+  }
+}
+
+/** 复制 MCP 客户端配置（通用 mcpServers JSON 或 Claude Code 命令），默认读写令牌。 */
+export async function copyMcpConfig(
+  kind: McpTokenKind = "write",
+  format: "json" | "cli" = "json",
+): Promise<boolean> {
+  const status = getState().mcpStatus ?? (await refreshMcpStatus());
+  if (!status || !status.running) {
+    toast("MCP 服务还没启动");
+    return false;
+  }
+  const text = format === "cli" ? mcpCliCommand(status, kind) : mcpClientConfig(status, kind);
+  try {
+    await copyText(text);
+    toast(
+      format === "cli"
+        ? "已复制 Claude Code 命令"
+        : `已复制 MCP 客户端配置（${kind === "write" ? "读写" : "只读"}令牌）`,
+    );
+    return true;
+  } catch (err) {
+    toast(`复制失败：${errorMessage(err)}`);
+    return false;
+  }
 }
 
 /* ── 阅读收件箱（RSS / Atom 订阅 + 网页剪藏，PLAN §110） ── */
@@ -6825,6 +6928,8 @@ export function boot(): void {
       setupGlobalShortcuts();
       startGitAutoTimer();
       startWebDavAutoTimer();
+      // 本机 MCP 服务随应用启动（只监听 127.0.0.1，令牌保护；失败不打断启动）。
+      void startMcpServer();
       void quiet(bridge.onVaultChanged(onVaultChanged));
       void quiet(memory.onMemoryChanged(() => scheduleMemoryRefresh()));
       // Agent 面板的事件订阅：面板打开后按需重启进程，平时不拉起子进程。
@@ -7058,6 +7163,17 @@ interface KnDebug {
     autoDue: typeof webdavAutoDue;
     setAutoAt: typeof setWebdavAutoAt;
     ledgerCount: (vault: string) => Promise<number>;
+  };
+  /** 内嵌本机 MCP Server（PLAN §147；验收脚本用）。 */
+  mcp: {
+    open: typeof openMcpDialog;
+    close: typeof closeMcpDialog;
+    status: () => bridge.McpStatus | null;
+    refresh: typeof refreshMcpStatus;
+    start: typeof startMcpServer;
+    stop: typeof stopMcpServer;
+    selfTest: typeof selfTestMcp;
+    copyConfig: typeof copyMcpConfig;
   };
   /** 把「在资源管理器中显示」的落点换成给定的函数（验收用）；传 null 恢复 tauri opener。 */
   setRevealFile: typeof setRevealFile;
@@ -7411,6 +7527,16 @@ window.__kn = {
     autoDue: webdavAutoDue,
     setAutoAt: setWebdavAutoAt,
     ledgerCount: (vault: string) => bridge.webdavLedgerCount(vault),
+  },
+  mcp: {
+    open: openMcpDialog,
+    close: closeMcpDialog,
+    status: () => getState().mcpStatus,
+    refresh: refreshMcpStatus,
+    start: startMcpServer,
+    stop: stopMcpServer,
+    selfTest: selfTestMcp,
+    copyConfig: copyMcpConfig,
   },
   refreshGitStatus,
   checkAutoCommit,

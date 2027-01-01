@@ -14,6 +14,7 @@ import {
   openGraph,
   openGitDialog,
   openWebDavDialog,
+  openMcpDialog,
   openReaderDialog,
   openBooksDialog,
   openBriefingDialog,
@@ -409,6 +410,9 @@ export function TitleBar() {
               </button>
               <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); openWebDavDialog(); }}>
                 <Icon name="cloud" size={15} /> WebDAV 同步…
+              </button>
+              <button type="button" className="kn-menu-item" role="menuitem" onClick={() => { setMoreOpen(false); openMcpDialog(); }}>
+                <Icon name="terminal" size={15} /> MCP Server…
               </button>
               <button type="button" className="kn-menu-item" role="menuitem" disabled={!vault} onClick={() => { setMoreOpen(false); void commitWorkspace(false); }}>
                 <Icon name="git" size={15} /> 立即提交

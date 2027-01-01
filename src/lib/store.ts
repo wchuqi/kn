@@ -3,6 +3,7 @@ import type { ReviewCard } from "../components/memory/ReviewView";
 import type { Backlink, DirEntry, GitStatus, GraphData, IndexStatus, NoteSummary, TagCount, TrashItem, UnusedAttachment } from "./bridge";
 import type { GitConfig } from "./git";
 import type { WebDavConfig } from "./webdav";
+import type { McpStatus } from "./mcp";
 import type {
   BackupInfo,
   DueItem,
@@ -300,6 +301,12 @@ export interface AppState {
   webdavSyncedCount: number;
   /** 正在同步 / 测试连接。 */
   webdavBusy: boolean;
+  /** 「MCP Server」对话框是否打开（PLAN §147）。 */
+  mcpOpen: boolean;
+  /** 本机 MCP 服务状态（是否在跑、端口、令牌、工具清单）。 */
+  mcpStatus: McpStatus | null;
+  /** 正在启动 / 停止 / 自检 MCP。 */
+  mcpBusy: boolean;
   /** 「阅读收件箱」（RSS 订阅 + 网页剪藏）对话框是否打开。 */
   readerOpen: boolean;
   /** 「书架」（电子书与 PDF）对话框是否打开（PLAN §132）。 */
@@ -450,6 +457,9 @@ const initialState: AppState = {
   webdavHasPassword: false,
   webdavSyncedCount: 0,
   webdavBusy: false,
+  mcpOpen: false,
+  mcpStatus: null,
+  mcpBusy: false,
   readerOpen: false,
   booksOpen: false,
   briefingOpen: false,
