@@ -381,7 +381,7 @@ pnpm smoke                 # 单独跑发布包冒烟（node scripts/smoke-relea
 pnpm package            # = tauri build + NSIS 完整性校验
 ```
 
-产物：`src-tauri/target/release/bundle/nsis/KN_0.11.0_x64-setup.exe`
+产物：`src-tauri/target/release/bundle/nsis/KN_0.12.0_x64-setup.exe`
 
 ### GitHub Actions 自动出包（Windows AMD64）
 
@@ -393,7 +393,7 @@ pnpm package            # = tauri build + NSIS 完整性校验
 
 步骤：检出 → `pnpm/action-setup@v6.1.1`（pnpm 12.8.1）→ `actions/setup-node@v7.2.0`（Node 22）→ `dtolnay/rust-toolchain@v1`（Rust 1.96.1 MSVC）→ `Swatinem/rust-cache@v2.9.3`（Cargo 缓存）→ `pnpm install --frozen-lockfile` → `pnpm package`（`tauri build` 出 NSIS + `scripts/verify-setup.mjs` 校验 CRC）→ 复制到 `src-tauri/target/ci-artifact/windows-amd64/`、生成 `SHA256SUMS.txt`、写运行摘要 → `actions/upload-artifact@v7.0.2` 上传 Artifact `kn-windows-amd64-setup`（保留 30 天，找不到安装包直接失败）。所有 action 固定在上面的版本标签，构建 job 权限只有 `contents: read`（发布 job 的权限见下），没有使用任何 secrets；`CARGO_BUILD_JOBS=2`、`CARGO_INCREMENTAL=0` 沿用本机踩坑后的编译参数。
 
-**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.11.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
+**GitHub Release 自动发布**：第二个 job `publish-release`（`needs: windows-amd64`，仅在 `main` 的 `push` 或 `workflow_dispatch` 且 `refs/heads/main` 时运行，PR 不触发）下载本次运行的 `kn-windows-amd64-setup`，重新校验 `SHA256SUMS.txt` 与 `scripts/verify-setup.mjs` 的 NSIS CRC 后，用 `softprops/action-gh-release@v3.1.1` 创建或更新 tag `v<package.json version>`（当前 `v0.12.0`，名称为 `KN v<版本>`）的 Release，附件为 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`，标为最新版并自动生成变更说明（GitHub Releases 页面即可见）；同名版本重复合并会覆盖同名附件。工作流默认权限仍为只读，只有 `publish-release` 声明 `contents: write` 与 `actions: read`，使用 `GITHUB_TOKEN`，不使用 secrets、不写本地路径。
 
 下载与校验：在 Actions 页面打开对应运行 → Artifacts → 下载 `kn-windows-amd64-setup`，内含 `KN_<版本>_x64-setup.exe` 与 `SHA256SUMS.txt`；也可以直接在 GitHub Releases 页面下载 `v<版本>` 的安装包与 `SHA256SUMS.txt`（合并到 `main` 后自动发布；仓库已公开，无需登录即可下载）。解压后在 PowerShell 里 `Get-FileHash .\KN_0.1.0_x64-setup.exe -Algorithm SHA256` 与 `SHA256SUMS.txt` 对照，再双击安装（安装包仍未签名，SmartScreen 提示同本机版）。CI 只做构建与完整性校验，不代替真机安装冒烟。
 
