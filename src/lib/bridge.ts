@@ -151,6 +151,11 @@ export function readBinaryFile(path: string): Promise<number[]> {
   return invoke<number[]>("read_binary_file", { path });
 }
 
+/** 写二进制文件（如知识卡片 PNG）；父目录不存在时由 Rust 侧自动创建。 */
+export function writeBinaryFile(path: string, bytes: number[]): Promise<void> {
+  return invoke<void>("write_binary_file", { path, bytes });
+}
+
 /**
  * 把粘贴的图片存到文档旁的附件目录，返回相对笔记的路径（assets/name、assets/文档名/name 或 文档名.assets/name；
  * 空格等按 ArcMD imagePathEscaper 转义）。mode 见 lib/attachmentDir.ts。

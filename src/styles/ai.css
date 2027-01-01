@@ -1466,3 +1466,212 @@ html.dark .kn-agent-tool-summary.is-stopped {
   font-size: 12px;
   text-align: center;
 }
+
+/* ── 知识卡片（PLAN §145） ─────────────────────────────── */
+
+.kn-ai-card-chips {
+  margin-top: 4px;
+}
+
+.kn-cards {
+  margin: 8px 0 2px;
+  border: 1px solid var(--kn-border);
+  border-radius: 10px;
+  background: var(--kn-raised);
+  overflow: hidden;
+}
+
+.kn-cards-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--kn-border);
+  font-size: 12px;
+}
+
+.kn-cards-kind {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-cards-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--kn-text);
+}
+
+.kn-cards-count {
+  flex: 0 0 auto;
+  color: var(--kn-muted);
+}
+
+.kn-cards-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--kn-border);
+}
+
+.kn-cards-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kn-cards-bar .kn-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.kn-cards-bar .kn-btn.is-on {
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  border-color: transparent;
+}
+
+.kn-cards-actions {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.kn-cards-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  background: var(--kn-bg);
+}
+
+.kn-cards-preview {
+  flex: 0 1 auto;
+  max-width: min(260px, 100%);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: zoom-in;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+
+.kn-cards-preview svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.kn-cards-prev,
+.kn-cards-next {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.kn-cards-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--kn-border);
+  font-size: 11px;
+  color: var(--kn-muted);
+}
+
+.kn-cards-dots {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kn-cards-dot {
+  padding: 1px 6px;
+  border: 1px solid var(--kn-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--kn-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.kn-cards-dot.is-on {
+  background: var(--kn-accent);
+  border-color: var(--kn-accent);
+  color: var(--kn-on-accent, #fff);
+}
+
+.kn-cards-meta {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+  align-items: center;
+}
+
+.kn-cards-kind-label {
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-weight: 600;
+}
+
+.kn-cards-status {
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--kn-border);
+  color: var(--kn-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.kn-cards-pending {
+  color: var(--kn-muted);
+  font-size: 12px;
+}
+
+.kn-cards-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(8, 10, 14, 0.82);
+}
+
+.kn-cards-lightbox-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-height: 100%;
+  max-width: 100%;
+}
+
+.kn-cards-lightbox-svg {
+  max-height: calc(100vh - 100px);
+  max-width: min(92vw, 760px);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.kn-cards-lightbox-svg svg {
+  display: block;
+  max-height: calc(100vh - 100px);
+  width: auto;
+  height: auto;
+}

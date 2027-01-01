@@ -33,6 +33,8 @@ import {
 import { AI_HISTORY_TURNS, type AiContextScope } from "../lib/ai";
 import type { AiChatMessage, AiSource } from "../lib/aiChat";
 import { ARTIFACT_PROMPTS, splitArtifactSegments } from "../lib/artifacts";
+import { CARD_PROMPTS, isCardDeckPending, parseCardDeck } from "../lib/knowledgeCards";
+import { KnowledgeCardsCard } from "./KnowledgeCardsCard";
 import { useStore } from "../lib/store";
 import { AiOrganizeCard } from "./AiOrganizeCard";
 import { ArtifactCard } from "./ArtifactCard";
@@ -144,8 +146,18 @@ function renderReply(text: string, sources: AiSource[] | undefined): ReactNode {
   return nodes;
 }
 
-/** 回答正文：普通文字照旧渲染出处，```mindmap / ```svg 围栏换成可预览、可导出的图形卡片。 */
+/** 回答正文：普通文字照旧渲染出处，```mindmap / ```svg 围栏换成可预览、可导出的图形卡片；
+ * 整套卡片 JSON（`{title, slides:[…]}`）换成可切比例 / 主题 / 导出 PNG 的知识卡片组。 */
 function renderReplyBody(text: string, sources: AiSource[] | undefined, streaming: boolean): ReactNode {
+  const deck = parseCardDeck(text);
+  if (deck) return <KnowledgeCardsCard deck={deck} />;
+  if (streaming && isCardDeckPending(text)) {
+    return (
+      <span className="kn-ai-text kn-cards-pending" aria-live="polite">
+        正在整理知识卡片…
+      </span>
+    );
+  }
   const segments = splitArtifactSegments(text, streaming);
   if (!segments.some((segment) => segment.kind === "artifact")) return renderReply(text, sources);
   return segments.map((segment, index) =>
@@ -537,6 +549,20 @@ export function AiPanel() {
                   key={item.id}
                   type="button"
                   className="kn-ai-chip kn-ai-artifact-chip"
+                  disabled={Boolean(busy) || organizing}
+                  title={item.ask}
+                  onClick={() => void runText(item.ask)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="kn-ai-chips kn-ai-card-chips" aria-label="知识卡片">
+              {CARD_PROMPTS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="kn-ai-chip kn-ai-card-chip"
                   disabled={Boolean(busy) || organizing}
                   title={item.ask}
                   onClick={() => void runText(item.ask)}

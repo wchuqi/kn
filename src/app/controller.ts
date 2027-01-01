@@ -92,6 +92,19 @@ import {
   artifactRelPath,
   type Artifact,
 } from "../lib/artifacts";
+import {
+  CARD_DIR,
+  cardDeckDirName,
+  cardDeckMarkdown,
+  cardDeckRelDir,
+  cardNoteRelPath,
+  cardSlideRelPath,
+  normalizedCardRatio,
+  parseCardDeck,
+  type CardDeck,
+  type CardRatio,
+  type CardThemeId,
+} from "../lib/knowledgeCards";
 import { buildBilingualMessages, parseTranslationResponse } from "../lib/bilingual";
 import {
   buildSelectionPrompt,
@@ -4707,6 +4720,93 @@ export async function exportArtifact(artifact: Artifact): Promise<string | null>
   return path;
 }
 
+/**
+ * 把 AI 回复里的知识卡片导出到库里的「卡片/<套标题>/」：逐页 PNG（主进程文件树可读），
+ * 外加一份带「知识卡片」标签的伴随笔记。同名覆盖；返回伴随笔记的绝对路径。
+ *
+ * 光栅化在 WebView 的离屏 canvas 里做（见 lib/cardRaster.ts），字节交给 Rust write_binary_file。
+ */
+export async function exportCardDeck(
+  deck: CardDeck,
+  options: { ratio?: CardRatio | string; theme?: CardThemeId | string } = {},
+): Promise<string | null> {
+  const { vault } = getState();
+  if (!vault) {
+    toast("先打开一个库");
+    return null;
+  }
+  if (!deck || !deck.slides.length) {
+    toast("卡片内容为空，无法导出");
+    return null;
+  }
+  const ratio = normalizedCardRatio(options.ratio);
+  const theme = options.theme;
+  const root = vault.replace(/[\\/]+$/, "");
+  const dirName = cardDeckDirName(deck.title);
+  const dir = `${root}/${CARD_DIR}/${dirName}`;
+  const base = { ratio, theme };
+  try {
+    if (!(await bridge.pathExists(dir))) await bridge.createDir(dir);
+    const { renderCardPng } = await import("../lib/cardRaster");
+    const fileNames: string[] = [];
+    for (let index = 0; index < deck.slides.length; index += 1) {
+      const png = await renderCardPng(deck, index, base);
+      fileNames.push(png.fileName);
+      await bridge.writeBinaryFile(`${dir}/${png.fileName}`, Array.from(png.bytes));
+    }
+    const notePath = `${root}/${cardNoteRelPath(deck.title)}`;
+    await bridge.writeTextFile(notePath, cardDeckMarkdown(deck, fileNames, base), false, false);
+    touchSelf(notePath);
+    for (const fileName of fileNames) touchSelf(`${dir}/${fileName}`);
+    await refreshTree();
+    toast(`已导出卡片：${cardDeckRelDir(deck.title)} · ${fileNames.length} 张`);
+    return notePath;
+  } catch (err) {
+    toast(errorMessage(err));
+    return null;
+  }
+}
+
+/** 导出单张卡片 PNG 到库里的「卡片/<套标题>/」，返回绝对路径与相对路径。 */
+export async function exportCardSlide(
+  deck: CardDeck,
+  index: number,
+  options: { ratio?: CardRatio | string; theme?: CardThemeId | string } = {},
+): Promise<{ path: string; rel: string } | null> {
+  const { vault } = getState();
+  if (!vault) {
+    toast("先打开一个库");
+    return null;
+  }
+  if (!deck || !deck.slides.length) {
+    toast("卡片内容为空，无法导出");
+    return null;
+  }
+  const ratio = normalizedCardRatio(options.ratio);
+  const root = vault.replace(/[\\/]+$/, "");
+  const dir = `${root}/${CARD_DIR}/${cardDeckDirName(deck.title)}`;
+  try {
+    if (!(await bridge.pathExists(dir))) await bridge.createDir(dir);
+    const { renderCardPng } = await import("../lib/cardRaster");
+    const png = await renderCardPng(deck, index, { ratio, theme: options.theme });
+    const abs = `${dir}/${png.fileName}`;
+    await bridge.writeBinaryFile(abs, Array.from(png.bytes));
+    touchSelf(abs);
+    await refreshTree();
+    const rel = cardSlideRelPath(deck.title, png.page, deck.slides[png.page]?.title ?? "");
+    toast(`已导出卡片：${rel}`);
+    return { path: abs, rel };
+  } catch (err) {
+    toast(errorMessage(err));
+    return null;
+  }
+}
+
+/** 从一段 AI 回复里解析知识卡片（验收 / 调试用；回复里没有合法卡片时返回 null）。 */
+export function parseReplyCards(raw: string): CardDeck | null {
+  return parseCardDeck(raw);
+}
+
 /* ── 专注 / 打字机 / 编辑区宽度 ─────────────────────────── */
 
 /**
@@ -6737,10 +6837,16 @@ interface KnDebug {
     /** 导出回复里的图形 Artifact 到「图形/」目录（验收脚本用）。 */
     exportArtifact: typeof exportArtifact;
   };
-  /** 图形 Artifact（PLAN §144；验收脚本用）。 */
-  artifacts: {
-    export: typeof exportArtifact;
-  };
+    /** 图形 Artifact（PLAN §144；验收脚本用）。 */
+    artifacts: {
+      export: typeof exportArtifact;
+    };
+    /** 知识卡片（PLAN §145；验收脚本用）：解析回复里的卡片 JSON、导出整套或单张 PNG。 */
+    cards: {
+      parse: typeof parseReplyCards;
+      exportDeck: typeof exportCardDeck;
+      exportSlide: typeof exportCardSlide;
+    };
   /** 原文引用的 AI 伴读（PLAN §143；验收脚本用）。 */
   companion: {
     ask: typeof companionAskStream;
@@ -7053,6 +7159,11 @@ window.__kn = {
   },
   artifacts: {
     export: exportArtifact,
+  },
+  cards: {
+    parse: parseReplyCards,
+    exportDeck: exportCardDeck,
+    exportSlide: exportCardSlide,
   },
   companion: {
     ask: companionAskStream,
