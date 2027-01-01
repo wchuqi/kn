@@ -16,6 +16,7 @@ import {
   openReaderDialog,
   openBooksDialog,
   openBriefingDialog,
+  openHnDialog,
   openVocabWindow,
   commitWorkspace,
   revealInExplorer,
@@ -348,6 +349,19 @@ export function TitleBar() {
               >
                 <Icon name="sun" size={15} />
                 今日阅读（简报 / 探索目录）…
+              </button>
+              <button
+                type="button"
+                className="kn-menu-item"
+                role="menuitem"
+                disabled={!vault}
+                onClick={() => {
+                  setMoreOpen(false);
+                  openHnDialog();
+                }}
+              >
+                <Icon name="flame" size={15} />
+                Hacker News 精读…
               </button>
               <button
                 type="button"

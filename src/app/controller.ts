@@ -1931,6 +1931,19 @@ export function closeBriefingDialog(): void {
   setState({ briefingOpen: false });
 }
 
+/* ── Hacker News 精读（PLAN §141） ── */
+
+/** 打开「Hacker News 精读」对话框。 */
+export function openHnDialog(): void {
+  if (!getState().vault) return;
+  setState({ hnOpen: true });
+}
+
+/** 关掉「Hacker News 精读」对话框。 */
+export function closeHnDialog(): void {
+  setState({ hnOpen: false });
+}
+
 export interface SubscribeFeedResult {
   state: bridge.ReaderState;
   added: boolean;
@@ -6440,6 +6453,15 @@ interface KnDebug {
   briefing: {
     subscribe: (url: string) => Promise<SubscribeFeedResult>;
   };
+  /** Hacker News 精读（PLAN §141）：打开 / 关闭对话框与 Rust 命令（验收脚本用）。 */
+  openHnDialog: typeof openHnDialog;
+  closeHnDialog: typeof closeHnDialog;
+  hn: {
+    endpoints: () => Promise<bridge.HnEndpoints>;
+    setEndpoints: (apiBase?: string | null, webBase?: string | null) => Promise<bridge.HnEndpoints>;
+    list: (kind?: string | null, limit?: number | null) => Promise<bridge.HnListResult>;
+    story: (id: string) => Promise<bridge.HnStoryDetail>;
+  };
   /** 摸鱼背单词：打开小窗 + 本地词库命令（验收脚本用；界面走 VocabWindow）。 */
   openVocabWindow: typeof openVocabWindow;
   vocab: {
@@ -6709,6 +6731,14 @@ window.__kn = {
   closeBriefingDialog,
   briefing: {
     subscribe: (url) => subscribeReaderUrl(url),
+  },
+  openHnDialog,
+  closeHnDialog,
+  hn: {
+    endpoints: () => bridge.hnEndpoints(),
+    setEndpoints: (apiBase, webBase) => bridge.hnSetEndpoints(apiBase, webBase),
+    list: (kind, limit) => bridge.hnList(kind, limit),
+    story: (id) => bridge.hnStory(id),
   },
   openVocabWindow,
   vocab: {
