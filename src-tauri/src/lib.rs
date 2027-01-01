@@ -918,6 +918,7 @@ pub fn run() {
             memory::memory_maybe_backup,
             ai::ai_chat,
             ai::ai_chat_stream,
+            ai::companion_ask_stream,
             ai::ai_cancel,
             ai::ai_image,
             ai::ai_download,

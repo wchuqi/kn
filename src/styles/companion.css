@@ -1,0 +1,295 @@
+/* ── AI 伴读（原文引用，PLAN §143） ──
+   阅读收件箱预览列底部的可折叠栏：快捷提问、自由提问、流式回答与 [S#] 引用。
+   复用 .kn-dialog-input / .kn-btn 的按钮与输入外观，这里只补伴读的排版。 */
+
+.kn-companion {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  margin: 0 18px 16px;
+  border: 1px solid var(--kn-border);
+  border-radius: 10px;
+  background: var(--kn-raised);
+  overflow: hidden;
+}
+
+.kn-companion-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--kn-border);
+  background: var(--kn-surface-soft);
+}
+
+.kn-companion.is-collapsed .kn-companion-head {
+  border-bottom: none;
+}
+
+.kn-companion-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kn-companion-toggle:hover {
+  background: var(--kn-hover);
+}
+
+.kn-companion-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.kn-companion-badge {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kn-companion-chevron {
+  margin-left: auto;
+  color: var(--kn-muted);
+  font-size: 11px;
+}
+
+.kn-companion-head-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kn-companion-settings,
+.kn-companion-open-saved {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kn-accent);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.kn-companion-settings:hover,
+.kn-companion-open-saved:hover {
+  background: var(--kn-accent-soft);
+}
+
+.kn-companion-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kn-companion-saved-label {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.kn-companion-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+}
+
+.kn-companion-hint {
+  margin: 0;
+  color: var(--kn-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.kn-companion-error {
+  margin: 0;
+}
+
+.kn-companion-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kn-companion-quick-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--kn-border);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.kn-companion-quick-btn:hover:not(:disabled) {
+  border-color: var(--kn-accent);
+  background: var(--kn-accent-soft);
+}
+
+.kn-companion-quick-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.kn-companion-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.kn-companion-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 52px;
+  max-height: 110px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.kn-companion-ask,
+.kn-companion-stop {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.kn-companion-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.kn-companion-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--kn-surface);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.kn-companion-ask {
+  background: var(--kn-surface-soft);
+}
+
+.kn-companion-who {
+  color: var(--kn-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.kn-companion-text {
+  white-space: pre-wrap;
+}
+
+.kn-companion-waiting,
+.kn-companion-nocite {
+  color: var(--kn-muted);
+}
+
+.kn-companion-cite {
+  display: inline-block;
+  height: 19px;
+  margin: 0 1px;
+  padding: 0 5px;
+  border: 1px solid var(--kn-accent);
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  color: var(--kn-accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+.kn-companion-cite.is-focused {
+  background: var(--kn-accent);
+  color: var(--kn-raised);
+}
+
+.kn-companion-cite.is-unverified {
+  border-color: var(--kn-border-strong);
+  background: transparent;
+  color: var(--kn-muted);
+  cursor: default;
+  text-decoration: line-through;
+}
+
+.kn-companion-msg-error {
+  color: var(--kn-danger);
+  font-size: 11.5px;
+}
+
+.kn-companion-round-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.kn-companion-save {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--kn-border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.kn-companion-save:hover:not(:disabled) {
+  background: var(--kn-hover);
+}
+
+.kn-companion-save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.kn-companion-round-saved {
+  color: var(--kn-muted);
+  font-size: 11.5px;
+}
+
+/* 正文里被 [S#] 定位到的那一段：只临时描边高亮，不动正文布局。 */
+.kn-reader-preview-body .kn-companion-hit {
+  border-radius: 5px;
+  background: var(--kn-accent-soft);
+  box-shadow: 0 0 0 1px var(--kn-accent);
+}

@@ -52,6 +52,7 @@ import "./styles/reader.css";
 import "./styles/books.css";
 import "./styles/briefing.css";
 import "./styles/hn.css";
+import "./styles/companion.css";
 
 /** 鼠标离窗口右边缘这么近就临时浮出右侧面板（像素）。 */
 const EDGE_REVEAL = 6;

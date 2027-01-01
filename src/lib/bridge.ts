@@ -205,6 +205,11 @@ export function aiChatStream(request: AiChatRequest): Promise<boolean> {
   return invoke<boolean>("ai_chat_stream", { request });
 }
 
+/** 原文引用的 AI 伴读（PLAN §143）：复用流式回答与 `ai-stream` 事件，单独走一个命令。 */
+export function companionAskStream(request: AiChatRequest): Promise<boolean> {
+  return invoke<boolean>("companion_ask_stream", { request });
+}
+
 export function aiCancel(): Promise<void> {
   return invoke<void>("ai_cancel");
 }

@@ -3202,3 +3202,34 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - 幂等键 `local_feed_id` 在哈希前必须做路径归一（去尾斜杠 + 小写），否则 `/a/b` 与 `/a/b/` 会登记成两个订阅源。
 - 本地库不能出现在 OPML 导出里：`exportableFeedCount` 与 Rust `export_opml` 只认 http(s)，天然排除 `obsidian://`，验收里务必断言一次。
 - 验收里「只读」要对比源文件前后字节与 mtime（不要只看没有报错）；刷新用一个新增文件证明真的重扫，而不是只断言 toast。
+
+## 143. 原文引用的 AI 伴读（KN 自研，2027-01-01）
+
+**定位**：Sip 路线图 P6「AI 创作与同步」的第一项。在阅读收件箱的正文预览下方加一条可折叠的「AI 伴读」栏：把当前原文切成带编号的 `[S#]` 段落，和提问、历史一起送进写作模型的**流式**通路，回答里的 `[S#]` 引用按本地段落核对——能查到的在正文里定位并高亮，查不到的标「未核实」。**不碰写作面板的对话历史与状态**（伴读的上下文与多轮只活在这篇原文的伴读栏里），**不改预览正文的 DOM 结构**（`.kn-reader-preview-body .milkdown .ProseMirror` 保持原样）。决策：伴读不另起一条 AI 通路（复用 `ai_read` 的接口配置与密钥、复用 `ai-stream` 事件与 `ai_cancel`），不搬 Sip 的云端讨论摘要 / 伴读服务。
+
+**来源**：伴读的意图（在原文上提问、引用原文段落）对应 Sip 的阅读伴读 / AI 笔记思路（`ext/sip-native/src/ai_notes.rs`、`knowledge.rs`）；KN 的段落切分、`[S#]` 核对、抛给写作模型的提示词、伴读栏界面与存盘格式都是 KN 自研，**没有复制或改写 Sip 代码**（记入 `third_party/sip/README.md` 的「KN 自有、非 Sip 来源」）。
+
+**Rust `src-tauri/src/ai.rs`**（不新增依赖）
+- 新增命令 `companion_ask_stream(app, state, request)`：`state.reset()` 后走 `chat_stream(request, app, &state)`，与 `ai_chat_stream` 完全同一条流式通路（同样的 `ai-stream` 增量事件与 `ai_cancel`）；之所以单独一个命令而不是复用 `ai_chat_stream`，是为了给伴读留自己的取消与预算口径，也让验收能单独打点。
+- `ChatRequest` 的 `messages` 就是 `companion.ts` 拼好的 system + 原文段落 + 历史；`context_tokens` 由前端按 `COMPANION_CONTEXT_CHARS / 2.5` 给出下限 2048。`fit_messages` 的「保留 system 与最后一条提问」行为由单测 `fit_messages_keeps_companion_question_and_system`（30000 字上下文 + 4000 预算）锁住。
+- `src-tauri/src/lib.rs` 的 `invoke_handler` 注册 `ai::companion_ask_stream,`。
+- **Rust 单测**：`cargo test --lib ai:: --offline` 9 passed / 0 failed（含上面新增那条）。
+
+**前端**
+- `src/lib/companion.ts`（纯函数）：常量 `COMPANION_MAX_SOURCES=48`、`COMPANION_CHUNK_CHARS=420`、`COMPANION_CONTEXT_CHARS=24000`、`COMPANION_QUESTION_CHARS=2000`、`COMPANION_DIR="伴读"`；`companionPlainText`、`companionSources`（标题 / 引用 / 列表 / 代码围栏 / 表格各自成段，超长按 420 切，段号 `S1…S48`）、`companionContext`（包成 `[S#] 段落` 并预算截断）、`splitCompanionCites`（回答拆成文字与引用片段）、`companionCites`（去重汇总，带 `verified` / `quote`）、`unverifiedCompanionCites`、`COMPANION_QUICK`（5 个快捷提问：概括 / 要点 / 术语 / 质疑 / 怎么用）、`COMPANION_SYSTEM_PROMPT`、`companionMessages`、`companionHistory`（只带完整问答，最近 10 轮）、`companionNoteTitle` / `companionNotePath` / `companionNoteMarkdown`。
+- `src/lib/bridge.ts`：`companionAskStream(request)` → invoke `companion_ask_stream`。
+- `src/app/controller.ts`：`companionAskStream(article, question, markdown, history, onChunk)` 校验写作模型的接口地址与模型、挂 `bridge.onAiStream`、调 `bridge.companionAskStream`；`saveCompanionNote(input)` 写当前库 `伴读/伴读 · <标题>.md`（重名加 ` 2`、` 3`…）、`touchSelf` + `refreshTree` + toast；`window.__kn.companion` 暴露 `ask` / `save` / `sources`（验收钩子）。
+- `src/components/CompanionBar.tsx` 挂在 `ReaderDialog.tsx` 的 `.kn-reader-preview` 里、`.kn-reader-preview-body` 之后（`key={文章 URL + 标题}`，换文章清空对话与已存状态）：根 `.kn-companion[aria-label="AI 伴读"]`（折叠加 `is-collapsed`），标题栏 `.kn-companion-toggle`（`aria-expanded`、`aria-label="收起 / 展开 AI 伴读"`、徽标 `原文引用 · N 段`）、未配置写作模型时 `.kn-companion-settings[aria-label="去 AI 设置"]`、已存时 `.kn-companion-saved` + `.kn-companion-open-saved[aria-label="打开已存伴读笔记"]`（关阅读收件箱并打开笔记）；状态行 `.kn-companion-hint[role=status][aria-label="伴读状态"]`；错误 `.kn-dialog-error.kn-companion-error[role=alert]`；快捷提问组 `.kn-companion-quick[role=group][aria-label="快捷提问"]` 的 `.kn-companion-quick-btn[aria-label="快捷提问：<标签>"]`；输入 `.kn-companion-input[aria-label="向伴读提问"]`（Enter 发送、Shift+Enter 换行）、发送 `.kn-companion-ask[aria-label="发送伴读提问"]`、生成中换成 `.kn-companion-stop[aria-label="停止伴读回答"]`（触 `cancelAi`）；对话 `.kn-companion-thread[role=log][aria-label="伴读对话"]`，消息 `.kn-companion-msg[data-message-id][data-role=ask|reply]`（生成中 `is-streaming`、出错 `is-error`），回复里的引用按钮 `.kn-companion-cite`（已验证 `aria-label="原文引用 S#，跳到正文对应段落"`，未核实 `is-unverified`、`disabled`、`aria-label="未核实引用 S#，原文段落里找不到这个编号"`、`title` 写明原因；无引用时 `.kn-companion-nocite`）；最后一条回复下 `.kn-companion-save[aria-label="存为伴读笔记"]`（保存中「保存中…」）与已存 `.kn-companion-round-saved` / `.kn-companion-open-saved`。点已验证的引用：在 `.kn-reader-preview-body` 的文本节点里找段落前 48 字、父元素加 `.kn-companion-hit` 并 `scrollIntoView`；换文章 / 再点别处清掉旧高亮。
+- `src/styles/companion.css`：伴读栏（10px 圆角、复用 `--kn-raised` / `--kn-surface-soft` / `--kn-surface` / `--kn-accent` / `--kn-accent-soft` / `--kn-border` / `--kn-border-strong` / `--kn-danger` / `--kn-hover` / `--kn-muted`），引用按钮 5px 圆角、未核实划线置灰，正文高亮 `.kn-reader-preview-body .kn-companion-hit` 只描边不改布局。
+- **存为笔记**：`伴读/伴读 · <标题>.md`（标题去 `\/:*?"<>|`、压空白、截 80，空则「伴读 · 原文」），frontmatter `title` / `date`（本地日期）/ `tags: [伴读]` / `source`，正文 `# 伴读 · <标题>`、`> 原文：<url>（<siteName>）`、`## 提问`、`## 回答`（保留 `[S#]`）、`## 原文引用`（每条 `- S#（未核实）：段落`，未核实的给空提示）。
+
+**验收（2027-01-01）**：`node scripts/companion-check.mjs` 49/49、`node scripts/companion-accept.mjs` 57/57（真窗口，内嵌 dist 的调试版 + 本机假 OpenAI 流式 `/chat/completions`，支持 `KN_EXE=1`）；`cargo test --lib ai:: --offline` 9 passed / 0 failed；`node node_modules\typescript\bin\tsc --noEmit` 0 错误；`space-check` 556/556、`geometry-accept` 109/109、`reader-check` 198/198、`reader-accept` 68/68、`agents-check` 9/9、`node node_modules\vite\bin\vite.js build` 通过。条数同步写进 README 的验收脚本清单。
+
+**踩坑**：
+- `companion.ts` 的 import 要带 `.ts` 后缀（`./ai.ts`、`./paths.ts`），否则 `node scripts/companion-check.mjs` 直接 import TS 时 ESM 解析不到模块。
+- `CompanionMessage.id` 是自增数字（不是字符串），流式增量按 id 定位同一条回复；先写死一条 `__companion_pending` 再在 `setMessages` 里改写会拿到旧值，直接在建消息时生成 `replyId` 并闭包使用。
+- 引用按钮要按段落 `sources` 核对后决定 `disabled`：模型编出来的 `[S9]` 不能可点，免得跳到不存在的段落；`companionCites` 是去重汇总，`splitCompanionCites` 才保留每个引用标记。
+- 伴读栏挂在 `.kn-reader-preview` 里但**不能替换** `.kn-reader-preview-body` 中的 `.milkdown .ProseMirror`（`reader-accept` 有 count===1 的断言）；高亮只在文本节点父元素上加类，不改正文 DOM。
+- 验收的假写作模型用 SSE `data: {"choices":[{"delta":{"content":"…"}}]}` 推两段再 `[DONE]`，要放慢的用例用分段计时；`ai.settings` 要在打开阅读收件箱之前用 `window.__kn.ai.settings(settings, secrets)` 配好本机假接口地址。
+- 从伴读栏「去 AI 设置」打开的 AI 设置对话框也在捕获阶段处理 Esc，但同一个 `document` 上的其他捕获监听不会因为 `stopPropagation` 被拦住；`ReaderDialog` 的 Esc 处理要先看 `aiSettingsOpen`（用 ref 跟住 `useStore((s) => s.aiSettingsOpen)`，自定义 `useStore` 没有 `getState`），否则 Esc 会把设置与阅读收件箱一起关掉（`companion-accept` 的「关掉 AI 设置后阅读收件箱仍在」锁住）。
+- `companion-accept` 的慢速停止用例要等服务端写出「慢速片段二」再点停止，断言只保留已到达的片段、不出现后面的片段；假模型按请求是否含 `OTHER-MARK` 区分第二篇回答（带 `[S1]` 与编造的 `[S9]`），才能验到存盘 `## 原文引用` 的已验证 + 未核实两行；等第二篇存盘 toast 要匹配「伴读第二篇文章」，不要匹配会被上一轮残留 toast 立即命中的通用前缀。
