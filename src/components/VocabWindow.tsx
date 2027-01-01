@@ -11,6 +11,7 @@ import {
   vocabAnkiImport,
   vocabAnkiPull,
   vocabAnkiSync,
+  vocabAnkiSyncProgress,
   vocabAnkiTsvExport,
   vocabExamples,
   vocabImage,
@@ -187,6 +188,7 @@ export default function VocabWindow() {
         setOpenFile: (path: string | null) => void;
         exportApkg: (path: string, deck?: string | null) => Promise<AnkiExportResult>;
         pullAnki: (url?: string | null, deck?: string | null) => Promise<import("../lib/vocab").AnkiPullResult>;
+        syncProgress: (url?: string | null, deck?: string | null) => Promise<import("../lib/vocab").AnkiProgressResult>;
         importAnki: (path: string, name?: string | null) => Promise<AnkiFileImportResult>;
         tsvExport: (path: string) => Promise<TsvExportResult>;
       };
@@ -200,6 +202,7 @@ export default function VocabWindow() {
       },
       exportApkg: (path, deck) => vocabAnkiExport(path, deck ?? null),
       pullAnki: (url, deck) => vocabAnkiPull(url, deck ?? null),
+      syncProgress: (url, deck) => vocabAnkiSyncProgress(url, deck ?? null),
       importAnki: (path, name) => vocabAnkiImport(path, name ?? null),
       tsvExport: (path) => vocabAnkiTsvExport(path),
     };
@@ -1364,6 +1367,27 @@ function VocabManager({
     }
   };
 
+  // 同步 FSRS 复习进度到 Anki（PLAN §149）：只更新 Anki 里已存在的卡片（到期日 + kn-fsrs* 标签）。
+  const syncAnkiProgress = async () => {
+    setAnkiBusy(true);
+    onError(null);
+    setAnkiMessage(null);
+    try {
+      const result = await vocabAnkiSyncProgress(ankiUrl.trim(), ankiDeck.trim());
+      setAnkiMessage(
+        result.total === 0
+          ? "还没有学过任何词，先背几个词再同步复习进度"
+          : `已同步复习进度到 Anki 牌组「${result.deck}」：更新 ${result.updated} 张，跳过 ${result.skipped} 张（共 ${result.total} 个已学词）`,
+      );
+      onSnap(await vocabState());
+    } catch (e) {
+      setAnkiMessage(null);
+      onError(String(e));
+    } finally {
+      setAnkiBusy(false);
+    }
+  };
+
   // 导出 Anki 牌组包（PLAN §125）：只读词库、把全部生词写成本机 .apkg 文件，不发任何网络请求。
   const exportAnkiApkg = async () => {
     setAnkiBusy(true);
@@ -1727,6 +1751,14 @@ function VocabManager({
           >
             从 Anki 导入
           </button>
+          <button
+            type="button"
+            className="kn-vocab-btn kn-vocab-anki-progress"
+            disabled={busy || ankiBusy}
+            onClick={() => void syncAnkiProgress()}
+          >
+            同步复习进度到 Anki
+          </button>
         </div>
         {ankiMessage ? (
           <div className="kn-vocab-message" role="status">
@@ -1780,7 +1812,7 @@ function VocabManager({
           需要 Anki 桌面端已打开并安装 AnkiConnect 插件（2055492159）。同步时会把词库里的全部生词卡片推成 Anki
           笔记（Word / Meaning / Context 三个字段，牌组不存在会自动创建），已存在的卡片会跳过；学习、进度与例句仍然完全离线，只有点「测试连接」或「同步生词到 Anki」才会访问上面的地址。
           也可以不装 AnkiConnect：点「导出 .apkg 牌组包」把全部生词写成本机 Anki 牌组包文件，再在 Anki 里导入（不需要 Anki 桌面端正在运行，也不访问网络）。
-          点「从 Anki 导入」会把牌组里的笔记拉回来合并到「Anki 导入」词本（已学词的 FSRS 进度不变）；「导出 TSV」把已学词写成 10 列词表，「导入 .apkg / TSV」读取本机文件另建词本，这两种都不访问网络。
+          点「从 Anki 导入」会把牌组里的笔记拉回来合并到「Anki 导入」词本（已学词的 FSRS 进度不变）；「同步复习进度到 Anki」把已学词的 FSRS 到期日与进度标签（kn-fsrs*）写回 Anki 里已存在的卡片（不新建笔记）；「导出 TSV」把已学词写成 10 列词表，「导入 .apkg / TSV」读取本机文件另建词本，这两种都不访问网络。
         </p>
       </section>
 

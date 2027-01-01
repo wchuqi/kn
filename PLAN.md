@@ -3388,3 +3388,35 @@ ArcMD 的首页在「最近编辑」下面还有一排「文件夹近况」卡�
 - CLI 单测的临时库只有两篇 `.md`（没有库根 README），`noteCount` 是 2；MCP 单测的临时库多一篇 `README.md`，`noteCount` 是 3——`mcp::walk_notes` 不排除库根 README（与 `lib.rs::is_ignored_rel` 不同口径），写断言前先数清楚。
 - `kn-cli.exe` 调试版约 6.6 MB，`cargo build --bin kn-cli --offline` 约 48 秒；验收脚本只跑已构建的 exe，不负责构建（找不到时第一条检查就失败并提示先构建）。
 - 安装包（NSIS）只装 `kn.exe`，`kn-cli.exe` 不在里面；README 已写明需要单独 `cargo build --release --bin kn-cli`。
+
+## 149. 同步 FSRS 复习进度到 Anki（KN 自研，2027-01-01）
+
+**定位**：Sip 路线图 P2「双语与词汇」里 Anki 方向最后一项「同步 FSRS 复习进度」。KN 的「摸鱼背单词」用 FSRS-6 调度（`vocab.rs` 的 `Card`：`stability` / `difficulty` / `due` / `reps` / `lapses` / `state`），AnkiConnect 同步（PLAN §122）只把生词推成 Anki 笔记，`.apkg` 导出（PLAN §125）与反向导入 / TSV（PLAN §131）也不写复习进度。本项把**已学过（`reps > 0`）的词**的 FSRS 到期日与进度标签写回 Anki 里**已存在**的卡片：按 `Word` 字段在牌组里找到卡片，先移除上次写进去的 `kn-fsrs*` 标签，再写新的进度标签，并用 `setDueDate` 把卡片到期日设成 KN 的 FSRS 到期日。决策：**Sip 没有这项实现**（`book_ai.rs:1308-1441` 的 `anki_sync` 只 `canAddNotes` / `addNotes`，`subcast-core/src/anki.rs` 只写 `.apkg`），所以这是 KN 自有扩展，不记入「已复制 / 改写的代码」；**不新建笔记**（新建走「同步生词到 Anki」），找不到对应卡片就跳过；**不写 Anki 自己的 FSRS 稳定度 / 难度**（AnkiConnect 不开放写入，只同步到期日与进度标签）；不新增依赖（复用 `vocab_anki.rs` 已有的 `reqwest` 客户端与 `chrono`）。
+
+**来源**：无 Sip 对应实现（Sip 的 AnkiConnect 客户端 `book_ai.rs:1308-1441` 与 `.apkg` 导出 `subcast-core/src/anki.rs` 已在 PLAN §122 / §125 记入 `third_party/sip/README.md`）；本项的进度计划、标签、搜索查询、命令与界面均为 KN 自写，记入 `third_party/sip/README.md` 的「KN 自有、非 Sip 来源」。
+
+**落地**：
+- `src-tauri/src/vocab_anki.rs`：`AnkiProgressItem`（`word` / `dueMs` / `dueDate` / `reps` / `lapses` / `stability` / `difficulty` / `state`）、`AnkiProgressResult`（`ok` / `total` / `matched` / `updated` / `skipped` / `deck` / `url`）、`due_date_string(due_ms, fallback_ms)`（毫秒 → 本地 `YYYY-MM-DD`，`due <= 0` 用当前时间兜底）、`build_progress_plan(cards, now_ms)`（只收 `reps > 0` 且词非空的卡片、按小写去重保留先出现的）、`progress_tags(item)`（`kn-fsrs`、`kn-fsrs-reps-N`、`kn-fsrs-lapses-N`、`kn-fsrs-state-N`、`kn-fsrs-due-YYYYMMDD`、`kn-fsrs-stability-X.XX`、`kn-fsrs-difficulty-X.XX`）、`old_fsrs_tags(tags)`（只挑 `kn-fsrs*` 并去重）、`anki_search_query(deck, word)`（`deck:"…" Word:"…"`，引号 / 反斜杠转义）、命令 `vocab_anki_sync_progress(url, deck)`（`findCards` → `cardsInfo` → 有旧标签时 `removeTags` → `addTags` → `setDueDate`；找不到卡片 `skipped += 1`；成功后 `vocab::save_anki_config`）；新增 4 个单测（进度计划 / 标签 / 旧标签过滤 / 搜索转义），`vocab_anki` 共 10 个单测。
+- `src-tauri/src/lib.rs`：注册 `vocab_anki::vocab_anki_sync_progress`。
+- `src/lib/vocab.ts`：`AnkiProgressResult` 接口与 `vocabAnkiSyncProgress(url, deck)` invoke。
+- `src/components/VocabWindow.tsx`：引入 `vocabAnkiSyncProgress`；`syncAnkiProgress` 处理函数；Anki 区第一排按钮新增 `.kn-vocab-anki-progress`「同步复习进度到 Anki」；结果文案「已同步复习进度到 Anki 牌组「…」：更新 N 张，跳过 N 张（共 N 个已学词）」/「还没有学过任何词，先背几个词再同步复习进度」；提示文案补充说明；`__knVocab.syncProgress(url, deck)` 验收钩子。
+- `scripts/vocab-progress-check.mjs`、`scripts/vocab-progress-accept.mjs`。
+
+**行为**：
+- 只处理 `reps > 0` 且词非空的卡片，按小写去重（保留先出现的）；`due <= 0` 时到期日用当前本地日期兜底。
+- 在 Anki 牌组里按 `Word` 字段找卡片：`deck:"<牌组>" Word:"<单词>"`（牌组名与单词里的 `"` / `\` 会转义）；找不到就跳过，不新建笔记；找到多张卡片（同词多卡）时全部更新。
+- 先 `cardsInfo` 读现有标签，把上次写进去的 `kn-fsrs*` 标签用 `removeTags` 移除（保留 `kn-vocab` 等其它标签），再 `addTags` 写新的 7 个进度标签；最后 `setDueDate` 把到期日设成 KN 的 FSRS 到期日（本地 `YYYY-MM-DD`）。旧标签不会越积越多。
+- 只在点击「同步复习进度到 Anki」时访问 AnkiConnect；连接失败 / AnkiConnect 返回 error 时显示中文错误（与「测试连接」同文案），不覆盖已保存的地址与牌组；成功后保存本次地址与牌组。
+- 不写 Anki 自己的 FSRS 稳定度 / 难度（AnkiConnect 不开放写入）；Anki 的到期日会被设成 KN 的 FSRS 到期日，Anki 自己的调度参数保持不变。
+
+**验收**（2027-01-01）：
+- `node scripts/vocab-progress-check.mjs`：**18/18** 通过——Rust 源码（进度计划 / 标签 / 旧标签过滤 / 搜索转义 / 命令动作）、前端接线（`vocab.ts` / `VocabWindow` / `__knVocab`）、文档与脚本清单断言。
+- `cargo test --lib vocab_anki:: --offline`：**10 passed**（原有 6 个 + 进度计划只收已学词并去重 / 进度标签 / 旧标签过滤去重 / 搜索查询转义）。
+- `node scripts/vocab-progress-accept.mjs`：**32/32** 通过——真窗口验收（内嵌 dist 调试版，支持 `KN_EXE=1`）——本机假 AnkiConnect 记录请求：学一张卡（aged）→ 同步生词 → 点「同步复习进度到 Anki」→ 依次 `findCards`（`deck:"KN · 生词本" Word:"aged"`）/ `cardsInfo` / `addTags` / `setDueDate`，笔记写入 `kn-fsrs` 与 reps / lapses / state / due / stability / difficulty 标签、到期日等于 KN 的 FSRS 到期日、`kn-vocab` 保留；再学第二张但不同步生词 → 更新 1 张、跳过 1 张、共 2 个已学词，aged 先 `removeTags` 旧 `kn-fsrs*` 再 `addTags`（标签仍只有一组 7 个），第二张只 `findCards` 后跳过、不新建笔记；同步生词后再同步进度 → 更新 2 张、跳过 0 张，两张到期日各自等于 KN 卡片到期日；连接失败（`http://127.0.0.1:1`）提示「无法连接本机 AnkiConnect…插件 2055492159」且不覆盖已保存配置；全程 0 外部请求、0 控制台错误；报告 `samples/reports/vocab-progress-accept.json`、截图 `samples/reports/vocab-progress-accept.png`。
+
+**踩坑**：
+- `Card.state` 是 `u8` 不是 `i64`：`AnkiProgressItem.state` 一开始写成 `i64`，单测构造 `Card` 时编译报 mismatched types；改成 `u8` 后通过。
+- PowerShell 双引号字符串里反引号是转义符：锚点里带 `` `.apkg` `` 或 `\"` 时会被吃掉 / 解析失败，多行锚点与替换串一律用单引号 here-string（`@' … '@`）。
+- 插入处理函数时锚点带走了注释行末尾的换行，导致注释与下一行 `const exportAnkiApkg` 粘在同一行、tsc 报 `Declaration or statement expected`；替换串结尾要保留换行。
+- 假 AnkiConnect 的 `findCards` 要按 `deck:"…" Word:"…"` 解析并做引号 / 反斜杠反转义；`cardsInfo` 返回的 `tags` 是数组，`removeTags` / `addTags` 的 `tags` 是空格分隔字符串，`setDueDate` 的 `days` 是 `YYYY-MM-DD` 字符串——三种形状别混。
+- 验收里「同步生词到 Anki」与「同步复习进度到 Anki」两个按钮的 `hasText` 有包含关系（前者是后者的子串），定位时用 `.kn-vocab-anki-progress` 类名或完整文案，别用 `hasText: "同步"` 这种宽匹配。

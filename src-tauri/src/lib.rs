@@ -974,6 +974,7 @@ pub fn run() {
             vocab_preset::vocab_preset_images,
             vocab_preset::vocab_preset_stats,
             vocab_anki::vocab_anki_sync,
+            vocab_anki::vocab_anki_sync_progress,
             vocab_apkg::vocab_anki_export,
             vocab_reverse::vocab_anki_pull,
             vocab_reverse::vocab_anki_import,
