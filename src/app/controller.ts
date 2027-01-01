@@ -179,6 +179,12 @@ import {
   mcpSelfTestLine,
   type McpTokenKind,
 } from "../lib/mcp";
+import {
+  socialNoteArticle,
+  socialSavedMessage,
+  socialTargetError,
+  type SocialItem,
+} from "../lib/social";
 import { replaceFold } from "../lib/replace";
 import {
   findNode,
@@ -2278,6 +2284,61 @@ export async function copyMcpConfig(
   } catch (err) {
     toast(`复制失败：${errorMessage(err)}`);
     return false;
+  }
+}
+/* ── 社交连接器（PLAN §150） ─────────────────────────── */
+
+/** 打开「社交连接器」对话框。 */
+export function openSocialDialog(): void {
+  setState({ socialOpen: true });
+}
+
+/** 关掉「社交连接器」对话框。 */
+export function closeSocialDialog(): void {
+  setState({ socialOpen: false });
+}
+
+/** 抓取一个社交连接器的公开条目（只读、不登录）；失败 toast 并返回 null。 */
+export async function loadSocialFeed(
+  platform: string,
+  target: string,
+  limit = 20,
+): Promise<bridge.SocialFeed | null> {
+  const error = socialTargetError(platform, target);
+  if (error) {
+    toast(error);
+    return null;
+  }
+  setState({ socialBusy: true });
+  try {
+    const feed = await bridge.socialList(platform, target.trim(), limit);
+    setState({ socialFeed: feed });
+    debug("social-list", { platform, target, count: feed.items.length });
+    return feed;
+  } catch (err) {
+    toast(`抓取失败：${errorMessage(err)}`);
+    return null;
+  } finally {
+    setState({ socialBusy: false });
+  }
+}
+
+/** 把一条社交条目存成库内笔记（复用 reader_save_clip，落到 `剪藏/社交：<标题>.md`）。 */
+export async function saveSocialNote(item: SocialItem): Promise<string | null> {
+  const vault = getState().vault;
+  if (!vault) {
+    toast("先打开一个库");
+    return null;
+  }
+  try {
+    const article = socialNoteArticle(item);
+    const saved = await bridge.readerSaveClip(vault, article, ["社交"]);
+    toast(socialSavedMessage(saved.title, saved.chars));
+    void refreshTree();
+    return saved.path;
+  } catch (err) {
+    toast(`存为笔记失败：${errorMessage(err)}`);
+    return null;
   }
 }
 
@@ -7175,6 +7236,16 @@ interface KnDebug {
     selfTest: typeof selfTestMcp;
     copyConfig: typeof copyMcpConfig;
   };
+  /** 社交连接器（PLAN §150；验收脚本用）。 */
+  social: {
+    open: typeof openSocialDialog;
+    close: typeof closeSocialDialog;
+    load: typeof loadSocialFeed;
+    save: typeof saveSocialNote;
+    state: () => bridge.SocialFeed | null;
+    setEndpoints: typeof bridge.socialSetEndpoints;
+    endpoints: typeof bridge.socialEndpoints;
+  };
   /** 把「在资源管理器中显示」的落点换成给定的函数（验收用）；传 null 恢复 tauri opener。 */
   setRevealFile: typeof setRevealFile;
   /** 把「复制路径」的剪贴板写入换成给定的函数（验收用）；传 null 恢复 navigator.clipboard。 */
@@ -7537,6 +7608,15 @@ window.__kn = {
     stop: stopMcpServer,
     selfTest: selfTestMcp,
     copyConfig: copyMcpConfig,
+  },
+  social: {
+    open: openSocialDialog,
+    close: closeSocialDialog,
+    load: loadSocialFeed,
+    save: saveSocialNote,
+    state: () => getState().socialFeed,
+    setEndpoints: bridge.socialSetEndpoints,
+    endpoints: bridge.socialEndpoints,
   },
   refreshGitStatus,
   checkAutoCommit,

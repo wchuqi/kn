@@ -4,6 +4,7 @@ import type { Backlink, DirEntry, GitStatus, GraphData, IndexStatus, NoteSummary
 import type { GitConfig } from "./git";
 import type { WebDavConfig } from "./webdav";
 import type { McpStatus } from "./mcp";
+import type { SocialFeed } from "./social";
 import type {
   BackupInfo,
   DueItem,
@@ -307,6 +308,12 @@ export interface AppState {
   mcpStatus: McpStatus | null;
   /** 正在启动 / 停止 / 自检 MCP。 */
   mcpBusy: boolean;
+  /** 「社交连接器」对话框是否打开（PLAN §150）。 */
+  socialOpen: boolean;
+  /** 最近一次抓取的社交条目。 */
+  socialFeed: SocialFeed | null;
+  /** 正在抓取社交条目。 */
+  socialBusy: boolean;
   /** 「阅读收件箱」（RSS 订阅 + 网页剪藏）对话框是否打开。 */
   readerOpen: boolean;
   /** 「书架」（电子书与 PDF）对话框是否打开（PLAN §132）。 */
@@ -460,6 +467,9 @@ const initialState: AppState = {
   mcpOpen: false,
   mcpStatus: null,
   mcpBusy: false,
+  socialOpen: false,
+  socialFeed: null,
+  socialBusy: false,
   readerOpen: false,
   booksOpen: false,
   briefingOpen: false,

@@ -496,6 +496,58 @@ export function mcpSetVault(vault: string): Promise<void> {
 export function mcpSelfTest(): Promise<{ ok: boolean; toolsCount: number }> {
   return invoke<{ ok: boolean; toolsCount: number }>("mcp_self_test");
 }
+/* ── 社交连接器（src-tauri/src/social.rs，PLAN §150） ── */
+
+export interface SocialItem {
+  id: string;
+  platform: string;
+  title: string;
+  author: string;
+  authorHandle: string;
+  url: string;
+  score: number | null;
+  comments: number | null;
+  createdAt: string | null;
+  excerpt: string;
+  content: string;
+  tags: string[];
+}
+
+export interface SocialFeed {
+  platform: string;
+  target: string;
+  label: string;
+  items: SocialItem[];
+  fetchedAt: string;
+}
+
+export interface SocialEndpoints {
+  reddit: string;
+  github: string;
+  bluesky: string;
+  v2ex: string;
+  mastodon: string;
+}
+
+/** 调试 / 验收钩子：覆盖五个连接器的端点（传空则恢复默认值）。 */
+export function socialSetEndpoints(endpoints: Partial<SocialEndpoints> = {}): Promise<SocialEndpoints> {
+  return invoke<SocialEndpoints>("social_set_endpoints", {
+    reddit: endpoints.reddit ?? null,
+    github: endpoints.github ?? null,
+    bluesky: endpoints.bluesky ?? null,
+    v2ex: endpoints.v2ex ?? null,
+    mastodon: endpoints.mastodon ?? null,
+  });
+}
+
+export function socialEndpoints(): Promise<SocialEndpoints> {
+  return invoke<SocialEndpoints>("social_endpoints");
+}
+
+/** 抓取一个社交连接器的公开条目（只读、不登录）。 */
+export function socialList(platform: string, target: string, limit?: number): Promise<SocialFeed> {
+  return invoke<SocialFeed>("social_list", { platform, target, limit: limit ?? null });
+}
 
 /* ── 索引与搜索（src-tauri/src/index.rs） ── */
 

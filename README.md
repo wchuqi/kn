@@ -104,6 +104,17 @@ kn-cli help / version                 # 帮助 / 版本
 - **安全**：写命令与 MCP 写工具走同一条 `safe_note_rel` 校验——只接受库内相对路径的 `.md` / `.markdown`，拒绝 `..`、绝对路径、盘符、隐藏项与依赖 / 构建目录；不访问网络。
 
 命令行形态（子命令 + 全局 `--json` / `--vault`、`mcp` 子命令走 stdio JSON-RPC、`doctor` 诊断、退出码 0 / 1 / 2、`--help` / `--version`）改写自 Sip（细品）`ext/sip-native/src/cli/mod.rs` 与 `cli/cmd/ops.rs`（`run_mcp` / `run_doctor`）的 KN 适配版，来源记在 `third_party/sip/README.md`；Sip 的 20+ 子命令与 clap 依赖未搬，KN 手写参数解析、不新增依赖。
+## 社交连接器
+
+标题栏「更多」→「**社交连接器…**」打开一个只读的社交源浏览对话框（PLAN §150）：五个**公开、无需登录**的社交源——**Reddit**（子版块热帖 / 用户投稿）、**GitHub**（仓库搜索，按星数倒序）、**Bluesky**（公开作者动态）、**V2EX**（热门 / 节点主题）、**Mastodon**（账号公开动态）。只读抓取公开 JSON 接口，不登录、不读 Cookie、不写任何远端；不搬 Sip 的 X / 微博 / 即刻 / 知乎 / 小红书 / Threads / B 站 / YouTube 等需要登录态或第三方付费 API 的连接器。
+
+- **平台与目标**：顶部五枚平台按钮（Reddit / GitHub / Bluesky / V2EX / Mastodon），切换时目标框自动填该平台的默认目标：Reddit `rust`（也可 `r/rust` 或 `u/用户名`）、GitHub `language:rust stars:>1000`（任意 GitHub 仓库搜索语法）、Bluesky `bsky.app`（可带 `@`）、V2EX `hot`（或节点名如 `tech`）、Mastodon `Gargron@mastodon.social`（`user@instance`）。目标为空 / 格式不对时「抓取」按钮禁用并提示。
+- **抓取**：点「抓取」（或目标框里按 Enter）按平台请求公开接口：Reddit `GET /r/<sub>/hot.json?limit=20`（用户 `GET /user/<name>/submitted.json?limit=20&sort=new`）；GitHub `GET /search/repositories?q=<条件>&sort=stars&order=desc&per_page=20`；Bluesky `GET /xrpc/app.bsky.feed.getAuthorFeed?actor=<handle>&limit=20`；V2EX `GET /api/topics/hot.json` 或 `GET /api/topics/show.json?node_name=<node>`；Mastodon 先 `GET /api/v1/accounts/lookup?acct=<user>` 再 `GET /api/v1/accounts/<id>/statuses?limit=20&exclude_replies=true`。每次最多 20 条（上限 50），响应上限 4 MB、超时 12 秒；失败时 toast「抓取失败：HTTP …」或网络错误文案，不覆盖上一次成功的结果。
+- **列表与详情**：左列每条显示标题、元信息（作者 · 分数 / 评论 · 时间，按平台用「分 / ★ / 赞 / 收藏」「评论 / 开放 issue / 回复」）与摘要；点一条在右列看标题、元信息、标签、正文（V2EX / Mastodon 的 HTML 已去标签并解码常见实体）与原帖链接。状态行显示「平台 · 目标 · N 条 · 抓取于 HH:mm」。
+- **存为笔记**：右列「存为笔记」把当前条目写进当前库 `剪藏/社交：<平台> · <标题>.md`（复用阅读收件箱的 `reader_save_clip`，frontmatter `title` / `source` / `date` / `tags: [剪藏, 社交]`，正文含来源行、元信息、`## 正文`、标签与原帖链接），toast「已存为笔记：社交：…（N 字）」并刷新文件树；存好后显示路径与「打开笔记」（关闭对话框并打开该笔记）。「打开原帖」走系统浏览器。没有合法 http(s) 链接时 `source` 用 `social://<平台>/<id>` 兜底、不写原帖行。
+- **边界**：只读公开接口；不登录、不读 Cookie、不写远端、不抓取需要登录的内容；不搬 Sip 的 `social_discover.rs` / `social_filter.rs` 与流式视图。端点可用调试钩子 `social_set_endpoints` 覆盖（验收指向本机假服务，与 Hacker News 精读同一做法）。
+
+连接器清单与「平台 → 目标」的交互形态参考 Sip（细品）`ext/sip-native/src/social.rs` 的 `SocialTarget` / `list_platform_specs` 与 `src/components/SocialPlatformTab.tsx`；抓取、解析、去 HTML、时间格式化、存笔记 Markdown 与界面为 KN 自写，来源记在 `third_party/sip/README.md`。不新增依赖（复用 `reqwest` / `serde_json` / `percent-encoding`）。
 ## 阅读收件箱（RSS / Atom 订阅 + 网页剪藏）
 
 标题栏「更多」菜单里的「阅读收件箱（订阅 / 剪藏）…」打开一个三栏浮层。参考软件 Sip（细品）的订阅与剪藏功能；个人自用范围内直接复用 / 改编了 Sip 的 OPML、JSON Feed 与网页自动发现订阅代码（来源见 `third_party/sip/README.md`，许可与使用说明见 [LICENSE.md](LICENSE.md)，调研与分期见 [Sip-调研与移植.md](Sip-调研与移植.md)）：
@@ -531,6 +542,8 @@ node scripts/mcp-check.mjs      # 内嵌本机 MCP Server 纯计算与接线自�
 node scripts/mcp-accept.mjs    # 内嵌本机 MCP Server 真窗口验收：内嵌 dist 调试版 + 本机 127.0.0.1 MCP 端口，标题栏「更多」→ MCP Server、状态行 / 两条令牌 / 8 个工具、只读与读写令牌分离、搜 / 读 / 标签 / 新建 / 追加 / 覆盖笔记、路径穿越被拒、资源与提示词、Origin 白名单与 CORS、自检、复制配置、停止 / 再启动、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 node scripts/cli-check.mjs      # KN 命令行自检：`src-tauri/src/cli.rs` 的子命令 / 选项 / 退出码 / 库定位 / stdio MCP / 复用 MCP 工具引擎、`src/bin/kn-cli.rs`、`lib.rs` 接线与文档（见 PLAN §148 的通过条数）
 node scripts/cli-accept.mjs    # KN 命令行验收：直接跑 `src-tauri/target/debug/kn-cli.exe`（不启动窗口），`--version` / `--help`、`vault` / `list` / `search` / `read` / `tags` / `new` / `write` / `doctor` 的文本与 `--json`、`--vault` / `KN_VAULT` / 当前目录、同名后缀、路径穿越与隐藏目录被拒、退出码 1 / 2、`mcp` stdio 只读与 `--write`
+node scripts/social-check.mjs     # 社交连接器纯计算与接线自检：`social.ts` 全部纯函数（五平台规格、目标校验、条目元信息、时间、状态行、存笔记标题与 ReaderArticle、提示）、`bridge` / `controller` / `store` / `SocialDialog` / `social.css` / Rust `social.rs` 接线与文档（见 PLAN §150 的通过条数）
+node scripts/social-accept.mjs   # 社交连接器真窗口验收：内嵌 dist 调试版 + 本机假社交接口（Reddit / GitHub / Bluesky / V2EX / Mastodon），标题栏「更多」→ 社交连接器、五平台切换与默认目标、逐个抓取与请求路径、条目与详情、存为笔记写 `剪藏/社交：…md` 并打开、HTTP 500 错误提示、空目标禁用、Esc 关闭、0 外部请求、0 控制台错误（支持 `KN_EXE=1`）
 
 node scripts/ci-check.mjs         # GitHub Actions Windows AMD64 出包工作流 / PR 模板 / 文档一致性自检（不需要起窗口）
 
