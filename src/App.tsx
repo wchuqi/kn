@@ -21,6 +21,7 @@ import { ReplaceAllDialog } from "./components/ReplaceAllDialog";
 import { GitDialog } from "./components/GitDialog";
 import { WebDavDialog } from "./components/WebDavDialog";
 import { McpDialog } from "./components/McpDialog";
+import { SocialDialog } from "./components/SocialDialog";
 import { ReaderDialog } from "./components/ReaderDialog";
 import { BooksDialog } from "./components/BooksDialog";
 import { BriefingDialog } from "./components/BriefingDialog";
@@ -52,6 +53,7 @@ import "./styles/space.css";
 import "./styles/git.css";
 import "./styles/webdav.css";
 import "./styles/mcp.css";
+import "./styles/social.css";
 import "./styles/reader.css";
 import "./styles/books.css";
 import "./styles/briefing.css";
@@ -227,6 +229,7 @@ export default function App() {
       <GitDialog />
       <WebDavDialog />
       <McpDialog />
+      <SocialDialog />
       <ReaderDialog />
       <BooksDialog />
       <BriefingDialog />

@@ -30,6 +30,7 @@ mod watcher;
 mod webdav;
 pub mod mcp;
 pub mod cli;
+mod social;
 
 /// 超过这个大小的文本文件不打开，避免把编辑器卡死。
 const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
@@ -1003,7 +1004,10 @@ pub fn run() {
             mcp::mcp_stop,
             mcp::mcp_status,
             mcp::mcp_set_vault,
-            mcp::mcp_self_test
+            mcp::mcp_self_test,
+            social::social_set_endpoints,
+            social::social_endpoints,
+            social::social_list
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
