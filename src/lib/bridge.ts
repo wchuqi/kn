@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ReaderProgress } from "./reader";
+import type { HnEndpoints, HnListResult, HnStoryDetail } from "./hn";
 import type {
   BookContent,
   BookImportResult,
@@ -13,6 +14,7 @@ import type {
 } from "./books";
 
 export type { BookContent, BookHighlight, BookImportResult, BooksState, HighlightRect } from "./books";
+export type { HnComment, HnEndpoints, HnListResult, HnStory, HnStoryDetail } from "./hn";
 
 /** 读一个文本文件：正文 + 原有 BOM / 换行风格，保存时原样写回。 */
 export interface TextFile {
@@ -825,4 +827,26 @@ export function booksRemoveHighlight(vault: string, bookId: string, highlightId:
 /** 从书架删除一本书：连带删掉库内副本、封面与它的高亮。 */
 export function booksDelete(vault: string, bookId: string): Promise<BooksState> {
   return invoke<BooksState>("books_delete", { vault, bookId });
+}
+
+/* ── Hacker News 精读（PLAN §141） ───────────────────── */
+
+/** 拉取 Hacker News 榜单（top / best / new / ask / show；不传按默认首页热帖 30 条）。 */
+export function hnList(kind?: string | null, limit?: number | null): Promise<HnListResult> {
+  return invoke<HnListResult>("hn_list", { kind: kind ?? null, limit: limit ?? null });
+}
+
+/** 拉取单条帖子及其评论树与高信号评论。 */
+export function hnStory(id: string): Promise<HnStoryDetail> {
+  return invoke<HnStoryDetail>("hn_story", { id });
+}
+
+/** 当前生效的 HN 端点（验收脚本与本机替身 Firebase 用）。 */
+export function hnEndpoints(): Promise<HnEndpoints> {
+  return invoke<HnEndpoints>("hn_endpoints");
+}
+
+/** 覆盖 HN 端点（传空恢复环境变量 / 默认值）；只在调试与验收时用。 */
+export function hnSetEndpoints(apiBase?: string | null, webBase?: string | null): Promise<HnEndpoints> {
+  return invoke<HnEndpoints>("hn_set_endpoints", { apiBase: apiBase ?? null, webBase: webBase ?? null });
 }

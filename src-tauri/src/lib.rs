@@ -13,6 +13,7 @@ mod git;
 mod reader;
 mod transcript;
 mod books;
+mod hn;
 mod vocab;
 mod vocab_speech;
 mod vocab_image;
@@ -945,6 +946,10 @@ pub fn run() {
             books::books_add_highlight,
             books::books_remove_highlight,
             books::books_delete,
+            hn::hn_set_endpoints,
+            hn::hn_endpoints,
+            hn::hn_list,
+            hn::hn_story,
             vocab::vocab_state,
             vocab::vocab_select_book,
             vocab::vocab_rate,
