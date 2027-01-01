@@ -32,8 +32,10 @@ import {
 } from "../app/controller";
 import { AI_HISTORY_TURNS, type AiContextScope } from "../lib/ai";
 import type { AiChatMessage, AiSource } from "../lib/aiChat";
+import { ARTIFACT_PROMPTS, splitArtifactSegments } from "../lib/artifacts";
 import { useStore } from "../lib/store";
 import { AiOrganizeCard } from "./AiOrganizeCard";
+import { ArtifactCard } from "./ArtifactCard";
 import { Icon } from "./icons";
 
 interface Quick {
@@ -140,6 +142,21 @@ function renderReply(text: string, sources: AiSource[] | undefined): ReactNode {
   if (!nodes.length) return text;
   if (last < text.length) nodes.push(text.slice(last));
   return nodes;
+}
+
+/** 回答正文：普通文字照旧渲染出处，```mindmap / ```svg 围栏换成可预览、可导出的图形卡片。 */
+function renderReplyBody(text: string, sources: AiSource[] | undefined, streaming: boolean): ReactNode {
+  const segments = splitArtifactSegments(text, streaming);
+  if (!segments.some((segment) => segment.kind === "artifact")) return renderReply(text, sources);
+  return segments.map((segment, index) =>
+    segment.kind === "artifact" ? (
+      <ArtifactCard key={`artifact-${segment.artifact.index}-${index}`} artifact={segment.artifact} />
+    ) : (
+      <span key={`text-${index}`} className="kn-ai-text">
+        {renderReply(segment.content, sources)}
+      </span>
+    ),
+  );
 }
 
 interface MentionState {
@@ -514,6 +531,20 @@ export function AiPanel() {
                 </button>
               ))}
             </div>
+            <div className="kn-ai-chips kn-ai-artifact-chips" aria-label="图形 Artifact">
+              {ARTIFACT_PROMPTS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="kn-ai-chip kn-ai-artifact-chip"
+                  disabled={Boolean(busy) || organizing}
+                  title={item.ask}
+                  onClick={() => void runText(item.ask)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
             {templates.length > 0 && (
               <div className="kn-ai-templates" aria-label="AI 提示词模板">
                 {templates.map((item) => (
@@ -551,7 +582,7 @@ export function AiPanel() {
                   </p>
                 ) : (
                   <div className="kn-ai-output">
-                    {renderReply(message.content, message.sources)}
+                    {renderReplyBody(message.content, message.sources, Boolean(message.streaming))}
                     {message.streaming && <span className="kn-ai-cursor">▍</span>}
                   </div>
                 )}
